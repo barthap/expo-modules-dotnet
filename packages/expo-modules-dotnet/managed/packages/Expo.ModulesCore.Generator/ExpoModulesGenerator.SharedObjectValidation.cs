@@ -74,6 +74,32 @@ public sealed partial class ExpoModulesGenerator
         : functions.Where(function => !inaccessibleMethodSignatures.Contains(GetMethodSignature(function.MethodName, function.Parameters.Values.Select(parameter => parameter.TypeName)))).ToList();
   }
 
+  // @ref docs/specs/modules-core-shared-objects.md "Unexported Shared-Object Members Are Build Diagnostics"
+  // A module or shared-object model reads only the members its own class declares, so a [JS]
+  // member of any other class that derives from SharedObject reaches no model. This provider is
+  // the only place that sees it.
+  private static ExpoDiagnosticModel? CreateUnexportedSharedObjectMemberDiagnostic(
+      GeneratorAttributeSyntaxContext context,
+      CancellationToken cancellationToken)
+  {
+    cancellationToken.ThrowIfCancellationRequested();
+    var member = context.TargetSymbol;
+    if (member.ContainingType is not INamedTypeSymbol type ||
+        !DerivesFromSharedObject(type) ||
+        type.GetAttributes().Any(attribute =>
+            attribute.AttributeClass?.ToDisplayString() is
+                ExpoModuleAttributeMetadataName or ExpoSharedObjectAttributeMetadataName))
+    {
+      return null;
+    }
+
+    var memberName = member is IMethodSymbol { MethodKind: MethodKind.Constructor } ? type.Name : member.Name;
+    var reason = type.IsAbstract
+        ? $"it is declared on the abstract shared-object base '{type.Name}', and only a sealed [ExpoSharedObject] class exports [JS] members"
+        : $"its class '{type.Name}' derives from SharedObject and is not marked [ExpoSharedObject]";
+    return CreateUnsupportedSharedObjectUsage(memberName, reason, member.Locations.FirstOrDefault());
+  }
+
   private static string GetMethodSignature(string methodName, IEnumerable<string> parameterTypeNames) => $"{methodName}({string.Join(", ", parameterTypeNames)})";
 
   private static ExpoDiagnosticModel TranslateSharedObjectMemberDiagnostic(ExpoDiagnosticModel diagnostic, string typeName)

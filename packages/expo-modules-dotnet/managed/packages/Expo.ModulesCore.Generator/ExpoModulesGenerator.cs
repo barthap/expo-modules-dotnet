@@ -53,6 +53,18 @@ public sealed partial class ExpoModulesGenerator : IIncrementalGenerator
         static (sourceContext, model) => EmitOrphanEvent(sourceContext, model!)
     );
 
+    var unexportedSharedObjectMembers = context.SyntaxProvider.ForAttributeWithMetadataName(
+        JSAttributeMetadataName,
+        static (node, _) => node is MethodDeclarationSyntax or PropertyDeclarationSyntax or ConstructorDeclarationSyntax,
+        static (syntaxContext, cancellationToken) =>
+            CreateUnexportedSharedObjectMemberDiagnostic(syntaxContext, cancellationToken)
+    ).Where(static diagnostic => diagnostic is not null);
+
+    context.RegisterSourceOutput(
+        unexportedSharedObjectMembers,
+        static (sourceContext, diagnostic) => sourceContext.ReportDiagnostic(ToDiagnostic(diagnostic!))
+    );
+
     var unionDeclarations = context.SyntaxProvider.ForAttributeWithMetadataName(
         UnionAttributeMetadataName,
         static (node, _) => node is TypeDeclarationSyntax,

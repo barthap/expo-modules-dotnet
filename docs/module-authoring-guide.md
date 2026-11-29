@@ -782,7 +782,8 @@ abstract base of several shared classes: a top-level, non-generic
 JavaScript passed. A base parameter cannot be nullable, and returns and
 properties still use the exact sealed class. The `SharedObject`/`SharedRef<T>`
 bases, with or without `?`, are rejected. `[JS]` members must be declared on the
-sealed class; a `[JS]` member inherited from the abstract base is not exported.
+sealed class; a `[JS]` member declared on the abstract base is a build error
+(`EXPOJSI023`).
 
 ### Shared objects in lists, dictionaries, and records
 
