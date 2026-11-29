@@ -81,6 +81,14 @@ public sealed class OptionalArgumentTests
     );
   }
 
+  // A caller that reads `length` to learn how many arguments it must pass gets the same answer
+  // for a class as for a function: the two trailing nullable parameters do not count.
+  [Fact]
+  public void SharedObjectConstructorLengthIsTheRequiredCount()
+  {
+    Assert.Equal("1", Run("String(m.OptionalBox.length)"));
+  }
+
   [Fact]
   public void SpanFunctionOmitsATrailingNullableArgument()
   {
