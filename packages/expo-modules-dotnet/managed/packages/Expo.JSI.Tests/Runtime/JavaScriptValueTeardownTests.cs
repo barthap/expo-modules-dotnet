@@ -88,6 +88,19 @@ public sealed class JavaScriptValueTeardownTests
     retained.Dispose();
   }
 
+  // A teardown test can evaluate a script after it released the bridge runtime
+  // handle. The testhost must report an error, because a crash there ends the
+  // whole test process.
+  [Fact]
+  public void EvaluateAfterRuntimeHandleReleaseFailsWithError()
+  {
+    using var fixture = HermesRuntimeFixture.Create();
+    fixture.ReleaseBridgeRuntimeHandle();
+
+    var error = Assert.Throws<InvalidOperationException>(() => fixture.Evaluate("1 + 1"));
+    Assert.Contains("Runtime handle is released", error.Message);
+  }
+
   [Fact]
   public void PropertyReadAfterTeardownFailsWithError()
   {

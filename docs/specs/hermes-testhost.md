@@ -362,6 +362,13 @@ value handles abandoned, and owned value handles still tracked.
 - **AND** with bare invalidation instead of preparation, they SHALL report zero
   swept values and one abandoned value
 
+#### Scenario: Test evaluates a script after it released the bridge handle
+- **GIVEN** a test released the bridge runtime handle
+- **WHEN** it asks the testhost to evaluate a script
+- **THEN** the testhost SHALL return an error result
+- **AND** it SHALL NOT crash the test process, because a crash hides the
+  results of every other test in the run
+
 ### Requirement: Deterministic Garbage Collection And Weak Counters
 
 The testhost SHALL expose a synchronous test-only Hermes garbage-collection
