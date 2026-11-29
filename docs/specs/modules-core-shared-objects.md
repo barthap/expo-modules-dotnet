@@ -306,7 +306,7 @@ per-instance own functions or accessors. The one exception is the cached value
 of a `[Constant]` property, an own, non-enumerable data property of the
 instance that the first read defines
 (`### Requirement: Constant Properties Read Their Getter Once` in
-`modules-core-functions-and-properties.md`). `release`, `constructor`, and
+`modules-core-properties.md`). `release`, `constructor`, and
 `__proto__` SHALL be reserved on generated shared-object prototypes. Authored
 members SHALL NOT replace or shadow those lifetime and prototype surfaces.
 
@@ -666,7 +666,7 @@ exception to escape through a native release callback.
 - **AND** a constant that was read before the release SHALL stay readable as
   plain data, while one that was not read SHALL fail like any property
   (`### Requirement: Constant Properties Read Their Getter Once` in
-  `modules-core-functions-and-properties.md`)
+  `modules-core-properties.md`)
 
 #### Scenario: JavaScript collection releases an object
 

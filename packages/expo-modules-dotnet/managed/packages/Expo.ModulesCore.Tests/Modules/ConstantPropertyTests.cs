@@ -6,7 +6,7 @@ namespace Expo.ModulesCore.Tests.Modules;
 // A constant runs its authored getter on the first successful read and then lives on the JavaScript
 // receiver as plain data. These tests encode why: a repeated read must not cross into C#, and every
 // failure path must stay retryable and leak-free.
-// @ref docs/specs/modules-core-functions-and-properties.md "Constant Properties Read Their Getter Once"
+// @ref docs/specs/modules-core-properties.md "Constant Properties Read Their Getter Once"
 public sealed class ConstantPropertyTests
 {
   private const string Strict = "'use strict'; ";

@@ -40,9 +40,10 @@ below:
 - `hermes-testhost.md`: Hermes-backed native testhost and managed test suite.
 - `modules-core-boundary.md`: `Expo.ModulesCore` package boundary, module
   registry, runtime context, and module test ownership.
-- `modules-core-functions-and-properties.md`: Generated sync and async
-  functions, `[JS]` properties, `[Constant]` properties, module errors, and
-  signature diagnostics.
+- `modules-core-functions.md`: Generated sync and async functions, module
+  errors, and signature diagnostics.
+- `modules-core-properties.md`: Generated `[JS]` property accessors and
+  `[Constant]` properties.
 - `modules-core-records-and-enums.md`: Record and string enum codecs.
 - `modules-core-codecs.md`: Typed conversion policy, leaf release protocol,
   binary codecs, and named unions.
