@@ -193,7 +193,7 @@ public sealed partial class ExpoModulesGenerator
       SpecialType.System_Double => "System.Double",
       SpecialType.System_String => "System.String",
       SpecialType.System_Decimal => "System.Decimal",
-      _ => typeSymbol.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
+      _ => typeSymbol.ToDisplayString(CodecTypeArgumentFormat),
     };
   }
 
