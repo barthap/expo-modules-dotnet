@@ -207,4 +207,123 @@ public sealed partial class LeafReleaseModuleTests
         ReadCounted(leaf, "k.callInsideBorrow(new Float32Array(2), () => ++calls) + '|' + calls", 1));
     Assert.Equal("ran:2", leaf.ReadString("k.callInsideNativeBorrow(() => ++calls)"));
   }
+
+  [Fact]
+  public void ListsDictionariesAndRecordsReleaseEachLeaseOnce()
+  {
+    using var leaf = LeafReleaseFixture.Create();
+    leaf.Run(KindsSetup);
+
+    // Each element is its own decode, so each holds its own lease.
+    Assert.Equal("true,true", ReadCounted(leaf,
+        "(() => { const a = new Float32Array([1.5]); const r = k.echoFloat32List([a, new Float32Array([2.5])]); "
+        + "return [r[0].buffer === a.buffer, r[1][0] === 2.5].join(); })()", 2));
+    Assert.Equal("true,true", ReadCounted(leaf,
+        "(() => { const r = k.echoBigInt64List([new BigInt64Array([1n]), new BigInt64Array([-1n])]); "
+        + "return [r[0][0] === 1n, r[1][0] === -1n].join(); })()", 2));
+    Assert.Equal("true,true", ReadCounted(leaf,
+        "(() => { const r = k.echoDataViewList([new DataView(new ArrayBuffer(2)), new DataView(new ArrayBuffer(3))]); "
+        + "return [r[0].byteLength === 2, r[1].byteLength === 3].join(); })()", 2));
+    Assert.Equal("true,true", ReadCounted(leaf,
+        "(() => { const r = k.echoInt16Map({ x: new Int16Array([7]), y: new Int16Array([-7]) }); "
+        + "return [r.x[0] === 7, r.y[0] === -7].join(); })()", 2));
+    Assert.Equal("true,true", ReadCounted(leaf,
+        "(() => { const r = k.echoBigInt64Map({ x: new BigInt64Array([2n ** 63n - 1n]), y: new BigInt64Array([-(2n ** 63n)]) }); "
+        + "return [r.x[0] === 2n ** 63n - 1n, r.y[0] === -(2n ** 63n)].join(); })()", 2));
+    Assert.Equal("true,true", ReadCounted(leaf,
+        "(() => { const r = k.echoDataViewMap({ x: new DataView(new ArrayBuffer(2)), y: new DataView(new ArrayBuffer(3)) }); "
+        + "return [r.x.byteLength === 2, r.y.byteLength === 3].join(); })()", 2));
+    Assert.Equal("true,true,true,true", ReadCounted(leaf,
+        "(() => { const r = k.echoFrame({ samples: new Float64Array([0.5]), header: new DataView(new ArrayBuffer(2)), "
+        + "stamps: new BigInt64Array([3n]), levels: new Float32Array([1]) }); "
+        + "return [r.samples[0] === 0.5, r.header instanceof DataView, r.stamps[0] === 3n, r.levels[0] === 1].join(); })()", 4));
+    // A null DataView? field holds no lease.
+    Assert.Equal("null", ReadCounted(leaf,
+        "String(k.echoFrame({ samples: new Float64Array(1), header: null, stamps: new BigInt64Array(1), levels: new Float32Array(1) }).header)", 3));
+  }
+
+  [Fact]
+  public void ALaterDecodeFailureReleasesTheEarlierLeases()
+  {
+    using var leaf = LeafReleaseFixture.Create();
+    leaf.Run(KindsSetup);
+
+    Assert.Contains(
+        "Expected a Float32Array, but got a Uint8Array",
+        ReadCounted(leaf, "err(() => k.echoFloat32List([new Float32Array(1), new Uint8Array(1)]))", 1));
+    Assert.Contains(
+        "Expected a BigInt64Array, but got a Uint8Array",
+        ReadCounted(leaf,
+            "err(() => k.echoFrame({ samples: new Float64Array(1), header: null, stamps: new Uint8Array(1), levels: new Float32Array(1) }))",
+            1));
+  }
+
+  [Theory]
+  [InlineData("Samples", "samples", "new Float32Array([1, 2])", "Float32Array")]
+  [InlineData("Stamps", "stamps", "new BigInt64Array([1n, 2n])", "BigInt64Array")]
+  [InlineData("Header", "header", "new DataView(new ArrayBuffer(2))", "DataView")]
+  public void ViewsInEventsAndCallbacksStayWithTheAuthor(string member, string eventName, string source, string constructor)
+  {
+    using var leaf = LeafReleaseFixture.Create();
+    leaf.Run(KindsSetup);
+    leaf.Run(
+        $"globalThis.events = []; k.addListener('{eventName}', x => {{ events.push(x === null ? 'null' : String(x instanceof {constructor})); }}); "
+        + $"globalThis.v = {source}; true");
+
+    // The author reads the view after the event and the callback, so only the parameter decode
+    // releases a lease.
+    Assert.Equal(
+        "true:2|true",
+        ReadCounted(leaf, $"[k.forward{member}(v, x => x instanceof {constructor} && x.buffer === v.buffer), events.join(',')].join('|')", 1));
+    // A null view reaches the event and the callback as JavaScript null and holds no lease.
+    Assert.Equal(
+        "true:null|true,null",
+        ReadCounted(leaf, $"[k.forward{member}(null, x => x === null), events.join(',')].join('|')", 0));
+
+    Assert.Equal("2", ReadCounted(leaf, $"k.take{member}(() => v)", 1));
+    Assert.Equal("null", ReadCounted(leaf, $"k.take{member}(() => null)", 0));
+  }
+
+  [Fact]
+  public void UnionsWithViewCasesDecodeByKindAndAttempt()
+  {
+    using var leaf = LeafReleaseFixture.Create();
+    leaf.Run(KindsSetup);
+    const string Mismatch = "ERR_UNION_CASE_MISMATCH|'Samples' expected Float32Array or Int16Array or string, but received ";
+
+    Assert.Equal(
+        "floats:2|shorts:3|text:x",
+        ReadCounted(leaf, "[k.describeSamples(new Float32Array(2)), k.describeSamples(new Int16Array(3)), k.describeSamples('x')].join('|')", 2));
+    // Both view cases were attempted; the last failure is the cause. A failed attempt holds no lease.
+    Assert.Equal(
+        Mismatch + "object\n→ Caused by: Expected an Int16Array, but got a Uint8Array",
+        ReadCounted(leaf, "err(() => k.describeSamples(new Uint8Array(2)))", 0));
+    // No case takes the ArrayBuffer kind, so nothing was attempted and there is no cause.
+    Assert.Equal(Mismatch + "ArrayBuffer", ReadCounted(leaf, "err(() => k.describeSamples(new ArrayBuffer(2)))", 0));
+
+    Assert.Equal(
+        "point:1:2|view:Float32Array",
+        ReadCounted(leaf, "[k.describeSamplesOrPoint({ x: 1, y: 2 }), k.describeSamplesOrPoint(new Float32Array(2))].join('|')", 1));
+  }
+
+  [Fact]
+  public void SharedObjectConstructorAndMembersTakeViewsAndReleaseEachOnce()
+  {
+    using var leaf = LeafReleaseFixture.Create();
+    leaf.Run(KindsSetup);
+
+    Assert.Equal(
+        "2:3:4",
+        ReadCounted(leaf,
+            "globalThis.e = new k.TypedArrayKindsEntry(new Float32Array(2), new BigInt64Array(3), new DataView(new ArrayBuffer(4))); e.readSeed()",
+            3));
+    Assert.Equal("6", ReadCounted(leaf, "String(e.sum(new Int32Array([1, 2, 3])))", 1));
+    Assert.Equal(
+        "2:true",
+        ReadCounted(leaf,
+            "globalThis.v = new Float32Array(2); globalThis.seen = false; "
+            + "e.addListener('samples', x => { seen = x instanceof Float32Array && x.buffer === v.buffer; }); "
+            + "[e.emitSamples(v), seen].join(':')",
+            1));
+  }
 }

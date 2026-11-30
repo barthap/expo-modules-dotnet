@@ -458,6 +458,114 @@ public sealed partial class TypedArrayKindsModule : Module, IDisposable
     return samples.WithElements(_ => $"ran:{callback.Invoke()}");
   }
 
+  [JS]
+  public IReadOnlyList<Float32Array> EchoFloat32List(IReadOnlyList<Float32Array> views) =>
+      views.Select(view => view.Retain()).ToArray();
+
+  [JS]
+  public IReadOnlyList<BigInt64Array> EchoBigInt64List(IReadOnlyList<BigInt64Array> views) =>
+      views.Select(view => view.Retain()).ToArray();
+
+  [JS]
+  public IReadOnlyList<DataView> EchoDataViewList(IReadOnlyList<DataView> views) =>
+      views.Select(view => view.Retain()).ToArray();
+
+  [JS]
+  public Dictionary<string, Int16Array> EchoInt16Map(Dictionary<string, Int16Array> views) =>
+      views.ToDictionary(entry => entry.Key, entry => entry.Value.Retain());
+
+  [JS]
+  public Dictionary<string, BigInt64Array> EchoBigInt64Map(Dictionary<string, BigInt64Array> views) =>
+      views.ToDictionary(entry => entry.Key, entry => entry.Value.Retain());
+
+  [JS]
+  public Dictionary<string, DataView> EchoDataViewMap(Dictionary<string, DataView> views) =>
+      views.ToDictionary(entry => entry.Key, entry => entry.Value.Retain());
+
+  [JS]
+  public SampleFrame EchoFrame(SampleFrame frame) =>
+      new(frame.Samples.Retain(), frame.Header?.Retain(), frame.Stamps.Retain(), frame.Levels.Retain());
+
+  [JS]
+  public string DescribeSamples(Samples samples) => samples switch
+  {
+    Samples.Floats(var floats) => $"floats:{floats.Length}",
+    Samples.Shorts(var shorts) => $"shorts:{shorts.Length}",
+    Samples.Text(var text) => $"text:{text}",
+    _ => throw new ArgumentOutOfRangeException(nameof(samples)),
+  };
+
+  [JS]
+  public string DescribeSamplesOrPoint(SamplesOrPoint value) => value switch
+  {
+    SamplesOrPoint.View(var view) => $"view:{view.Kind}",
+    SamplesOrPoint.Point(var point) => string.Create(CultureInfo.InvariantCulture, $"point:{point.X}:{point.Y}"),
+    _ => throw new ArgumentOutOfRangeException(nameof(value)),
+  };
+
+  [Event]
+  public partial Func<Float32Array?, Task> OnSamples { get; }
+
+  [Event]
+  public partial Func<BigInt64Array?, Task> OnStamps { get; }
+
+  [Event]
+  public partial Func<DataView?, Task> OnHeader { get; }
+
+  private static string Size(TypedArray? view) =>
+      view is null ? "null" : view.Length.ToString(CultureInfo.InvariantCulture);
+
+  private static string Size(DataView? view) =>
+      view is null ? "null" : view.ByteLength.ToString(CultureInfo.InvariantCulture);
+
+  // The view, or null, goes to the event and to the callback and stays with the author, who still
+  // reads it afterwards.
+  [JS]
+  public string ForwardSamples(Float32Array? samples, JavaScriptCallback<ValueTuple<Float32Array?>, bool> callback)
+  {
+    OnSamples(samples).GetAwaiter().GetResult();
+    var seen = callback.Invoke(ValueTuple.Create(samples));
+    return $"{(seen ? "true" : "false")}:{Size(samples)}";
+  }
+
+  [JS]
+  public string ForwardStamps(BigInt64Array? stamps, JavaScriptCallback<ValueTuple<BigInt64Array?>, bool> callback)
+  {
+    OnStamps(stamps).GetAwaiter().GetResult();
+    var seen = callback.Invoke(ValueTuple.Create(stamps));
+    return $"{(seen ? "true" : "false")}:{Size(stamps)}";
+  }
+
+  [JS]
+  public string ForwardHeader(DataView? header, JavaScriptCallback<ValueTuple<DataView?>, bool> callback)
+  {
+    OnHeader(header).GetAwaiter().GetResult();
+    var seen = callback.Invoke(ValueTuple.Create(header));
+    return $"{(seen ? "true" : "false")}:{Size(header)}";
+  }
+
+  // A view returned by the callback belongs to the author, who disposes it.
+  [JS]
+  public string TakeSamples(JavaScriptCallback<Float32Array?> callback)
+  {
+    using var samples = callback.Invoke();
+    return Size(samples);
+  }
+
+  [JS]
+  public string TakeStamps(JavaScriptCallback<BigInt64Array?> callback)
+  {
+    using var stamps = callback.Invoke();
+    return Size(stamps);
+  }
+
+  [JS]
+  public string TakeHeader(JavaScriptCallback<DataView?> callback)
+  {
+    using var header = callback.Invoke();
+    return Size(header);
+  }
+
   public void Dispose()
   {
     storedInt8Array?.Dispose();
@@ -492,5 +600,56 @@ public sealed partial class TypedArrayKindsModule : Module, IDisposable
 [ExpoSharedObject]
 public sealed partial class TypedArrayKindsEntry : SharedObject
 {
-  [JS] public TypedArrayKindsEntry() { }
+  private readonly string seed;
+
+  [JS]
+  public TypedArrayKindsEntry(Float32Array samples, BigInt64Array stamps, DataView header)
+  {
+    seed = string.Create(CultureInfo.InvariantCulture, $"{samples.Length}:{stamps.Length}:{header.ByteLength}");
+  }
+
+  [JS]
+  public string ReadSeed() => seed;
+
+  [JS]
+  public int Sum(Int32Array values) => values.WithReadOnlyElements(elements =>
+  {
+    var total = 0;
+    foreach (var value in elements)
+    {
+      total += value;
+    }
+    return total;
+  });
+
+  [Event]
+  public partial Func<Float32Array?, Task> OnSamples { get; }
+
+  [JS]
+  public int EmitSamples(Float32Array samples)
+  {
+    OnSamples(samples).GetAwaiter().GetResult();
+    return samples.Length;
+  }
+}
+
+public sealed record SampleFrame(Float64Array Samples, DataView? Header, BigInt64Array Stamps, Float32Array Levels);
+
+public sealed record TypedArrayPoint(double X, double Y);
+
+[Union]
+public abstract record Samples
+{
+  public sealed record Floats(Float32Array Value) : Samples;
+  public sealed record Shorts(Int16Array Value) : Samples;
+  public sealed record Text(string Value) : Samples;
+}
+
+// The TypedArray case comes first, so a record value fails the TypedArray attempt (one pre-check)
+// before it decodes as the record case.
+[Union]
+public abstract record SamplesOrPoint
+{
+  public sealed record View(TypedArray Value) : SamplesOrPoint;
+  public sealed record Point(TypedArrayPoint Value) : SamplesOrPoint;
 }
