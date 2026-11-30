@@ -443,6 +443,12 @@ typedef expo_jsi_weak_object_lock_result (*expo_jsi_weak_object_lock_fn)(
 
 typedef void (*expo_jsi_weak_object_release_fn)(expo_jsi_weak_object_handle weak_object);
 
+// Reports `amount` bytes of native memory that the object keeps alive. A later call replaces the
+// amount. The runtime may ignore the amount; that is not an error. Returns an error only for an
+// invalid runtime handle, a null value handle, or a value that is not an object.
+typedef expo_jsi_error (*expo_jsi_object_set_external_memory_pressure_fn)(
+  expo_jsi_runtime_handle runtime, expo_jsi_value_handle object, uint64_t amount);
+
 typedef struct expo_jsi_api {
   uint32_t size;
   uint32_t version;
@@ -507,6 +513,7 @@ typedef struct expo_jsi_api {
   expo_jsi_object_create_weak_fn object_create_weak;
   expo_jsi_weak_object_lock_fn weak_object_lock;
   expo_jsi_weak_object_release_fn weak_object_release;
+  expo_jsi_object_set_external_memory_pressure_fn object_set_external_memory_pressure;
 } expo_jsi_api;
 
 #ifdef __cplusplus
