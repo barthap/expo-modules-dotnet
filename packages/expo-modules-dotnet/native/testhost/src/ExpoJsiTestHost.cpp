@@ -781,6 +781,19 @@ expo_jsi_weak_object_lock_result countedWeakObjectLock(expo_jsi_runtime_handle r
   return result;
 }
 
+expo_jsi_error countedSetExternalMemoryPressure(expo_jsi_runtime_handle runtime,
+                                                expo_jsi_value_handle object,
+                                                uint64_t amount)
+{
+  auto *testhost = runtimeFor(runtime);
+  if (testhost != nullptr) {
+    testhost->counters.external_memory_pressure_calls++;
+    testhost->counters.external_memory_pressure_last_amount = amount;
+  }
+  const auto *api = testhost != nullptr ? testhost->innerApi : expo::dotnet::api();
+  return api->object_set_external_memory_pressure(runtime, object, amount);
+}
+
 const expo_jsi_api *makeCountedApi(expo_jsi_testhost_runtime_t &runtime)
 {
   runtime.innerApi = expo::dotnet::api();
@@ -819,6 +832,7 @@ const expo_jsi_api *makeCountedApi(expo_jsi_testhost_runtime_t &runtime)
   runtime.countedApi.array_buffer_as_value = countedArrayBufferAsValue;
   runtime.countedApi.mutable_buffer_as_value = countedMutableBufferAsValue;
   runtime.countedApi.weak_object_lock = countedWeakObjectLock;
+  runtime.countedApi.object_set_external_memory_pressure = countedSetExternalMemoryPressure;
   return &runtime.countedApi;
 }
 

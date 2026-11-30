@@ -49,6 +49,8 @@ typedef struct expo_jsi_testhost_counters {
   uint32_t owned_values_created_linked;
   uint32_t owned_values_created_unlinked;
   uint32_t borrowed_values_created;
+  uint32_t external_memory_pressure_calls;
+  uint64_t external_memory_pressure_last_amount;
 } expo_jsi_testhost_counters;
 
 EXPO_JSI_TESTHOST_EXPORT expo_jsi_testhost_create_result expo_jsi_testhost_create_runtime(void);

@@ -91,6 +91,8 @@ internal static unsafe class NativeTestHost
     public readonly uint OwnedValuesCreatedLinked;
     public readonly uint OwnedValuesCreatedUnlinked;
     public readonly uint BorrowedValuesCreated;
+    public readonly uint ExternalMemoryPressureCalls;
+    public readonly ulong ExternalMemoryPressureLastAmount;
   }
 
   internal static CreateResult CreateRuntime()
