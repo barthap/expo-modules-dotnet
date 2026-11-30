@@ -132,6 +132,33 @@ public sealed class JavaScriptObject : IJavaScriptValueRepresentable, IDisposabl
   }
 
   /// <summary>
+  /// Tells the JavaScript runtime that this object keeps <paramref name="byteCount" /> bytes of
+  /// native memory alive. A later call replaces the amount.
+  /// </summary>
+  /// <remarks>
+  /// This operation requires an active access frame for this object's originating runtime on the
+  /// calling thread. The runtime may ignore the amount, for example an amount that is too large or
+  /// a host runtime that does not track external memory; that is not an error. The call creates,
+  /// retains, and releases no value handle.
+  /// </remarks>
+  /// <exception cref="ObjectDisposedException">
+  /// Thrown when this object wrapper has already been disposed.
+  /// </exception>
+  /// <exception cref="ArgumentOutOfRangeException">
+  /// Thrown when <paramref name="byteCount" /> is negative.
+  /// </exception>
+  /// <exception cref="InvalidOperationException">
+  /// Thrown when the calling thread has no active access frame for this object's runtime.
+  /// </exception>
+  public void SetExternalMemoryPressure(long byteCount)
+  {
+    ThrowIfDisposed();
+    ArgumentOutOfRangeException.ThrowIfNegative(byteCount);
+    JavaScriptHandleScope.CurrentFor(context);
+    Inner.SetExternalMemoryPressure((ulong)byteCount);
+  }
+
+  /// <summary>
   /// Releases the owned native object value handle.
   /// </summary>
   public void Dispose()
