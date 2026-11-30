@@ -155,4 +155,46 @@ public sealed partial class ExpoModulesGeneratorTests
         "Union 'Expo.TestModules.Choice' cases 'A' and 'B' have the same payload type 'Expo.ModulesCore.Float32Array'",
         result.GeneratorDiagnostics!.Single().GetMessage());
   }
+
+  // A codec return of a span method is encoded after the byte callback returns, because the borrow
+  // guard refuses the property writes and constructor calls of an encode while bytes are borrowed.
+  [Theory]
+  [InlineData(
+      "public sealed record SpanSummary(int Length);",
+      "[JS] public SpanSummary Summarize(ReadOnlySpan<byte> bytes) => new(bytes.Length);",
+      ".Encode(__expoSpanBuffer0.WithReadOnlyBytes(__expoArg0 => module.Summarize(__expoArg0)), runtime, __expoRuntimeContext);")]
+  [InlineData(
+      "",
+      "[JS] public Uint8Array CopyView(ReadOnlySpan<byte> bytes) => Uint8Array.CopyFrom(bytes);",
+      "__expoResult = __expoSpanBuffer0.WithReadOnlyBytes(__expoArg0 => module.CopyView(__expoArg0));")]
+  [InlineData(
+      "",
+      "[JS] public string Label(Span<byte> bytes) => \"x\";",
+      "return StringCodec.Encode(__expoSpanBuffer0.WithBytes(__expoArg0 => module.Label(__expoArg0)), runtime, __expoRuntimeContext);")]
+  public void SpanMethodEncodesItsCodecReturnAfterTheBorrow(string declarations, string member, string expectedFragment)
+  {
+    var result = GeneratorTestHost.Run(ModuleSource(declarations, member));
+
+    Assert.Empty(GeneratorDiagnosticIds(result));
+    AssertNoCompilerDiagnostics(result);
+    var text = GeneratedText(result);
+    Assert.Contains(expectedFragment, text, StringComparison.Ordinal);
+    Assert.DoesNotContain("return __expoSpanBuffer0.", text, StringComparison.Ordinal);
+  }
+
+  // A span return cannot leave the callback, and a void method returns undefined; both keep the
+  // callback body.
+  [Theory]
+  [InlineData("[JS] public ReadOnlySpan<byte> Echo(ReadOnlySpan<byte> bytes) => bytes;", "return ArrayBufferCodec.EncodeCopy(module.Echo(__expoArg0), runtime);")]
+  [InlineData("[JS] public void Fill(Span<byte> bytes) => bytes.Fill(1);", "return runtime.CreateUndefined();")]
+  public void SpanMethodWithASpanOrVoidReturnKeepsItsCallbackBody(string member, string expectedFragment)
+  {
+    var result = GeneratorTestHost.Run(ModuleSource(string.Empty, member));
+
+    Assert.Empty(GeneratorDiagnosticIds(result));
+    AssertNoCompilerDiagnostics(result);
+    var text = GeneratedText(result);
+    Assert.Contains("return __expoSpanBuffer0.", text, StringComparison.Ordinal);
+    Assert.Contains(expectedFragment, text, StringComparison.Ordinal);
+  }
 }

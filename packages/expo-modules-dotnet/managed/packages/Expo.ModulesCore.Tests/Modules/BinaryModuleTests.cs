@@ -206,4 +206,27 @@ public sealed class GeneratedBinaryModuleTests
       return true;
     });
   }
+
+  // A record and a view returned from a span method are encoded after the borrow, so they work for a
+  // JavaScript-created buffer while the borrow guard is on.
+  [Fact]
+  public void GeneratedSpanMethodsEncodeRecordAndViewReturns()
+  {
+    using var fixture = HermesRuntimeFixture.Create();
+    fixture.Runtime.Execute(runtime =>
+    {
+      using var context = new DotnetRuntimeContext(runtime);
+      using var modules = context.ModuleRegistry.GetOrCreateDotnetModulesObject();
+      ExpoModulesProvider_Expo_ModulesCore_Tests.Register(context, modules);
+      using var result = fixture.Evaluate(
+          "const b = new Uint8Array([7, 8, 9]).buffer; " +
+          "const s = globalThis._expoDotnet.modules.Binary.summarize(b); " +
+          "const v = globalThis._expoDotnet.modules.Binary.copyView(b); " +
+          "[s.length, s.first, v instanceof Uint8Array, v.length, v[2]].join(':')",
+          "binary-span-encode.js"
+      );
+      Assert.Equal("3:7:true:3:9", result.AsString());
+      return true;
+    });
+  }
 }

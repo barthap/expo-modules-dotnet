@@ -301,7 +301,7 @@ public sealed partial class ExpoModulesGeneratorTests
     Assert.Contains("module.Sum(__expoArg0)", source);
     // Returned buffers are encoded and then released in finally.
     Assert.Contains("__expoResult = module.Echo(__expoArg0);", source);
-    Assert.Contains("__expoResult = module.Transform(__expoArg0);", source);
+    Assert.Contains("__expoResult = __expoSpanBuffer0.WithReadOnlyBytes(__expoArg0 => module.Transform(__expoArg0));", source);
     Assert.Contains("return ArrayBufferCodec.Encode(__expoResult, runtime, __expoRuntimeContext);", source);
     Assert.Contains(
         "CodecRelease.Release<global::Expo.ModulesCore.ArrayBuffer, ArrayBufferCodec>(__expoResult, ref __expoReleaseFailures);",
@@ -5452,11 +5452,9 @@ public sealed partial class ExpoModulesGeneratorTests
     Assert.Empty(GeneratorDiagnosticIds(result));
     AssertNoCompilerErrors(result);
     var source = GeneratedText(result);
-    var spanCall = source.IndexOf("WithReadOnlyBytes(", StringComparison.Ordinal);
-    Assert.True(spanCall >= 0);
     Assert.Contains(
-        "SharedObjectCodec<global::Expo.TestModules.Entry>.Encode(module.Make(__expoArg0), runtime, __expoRuntimeContext)",
-        source[spanCall..],
+        "SharedObjectCodec<global::Expo.TestModules.Entry>.Encode(__expoSpanBuffer0.WithReadOnlyBytes(__expoArg0 => module.Make(__expoArg0)), runtime, __expoRuntimeContext)",
+        source,
         StringComparison.Ordinal
     );
   }

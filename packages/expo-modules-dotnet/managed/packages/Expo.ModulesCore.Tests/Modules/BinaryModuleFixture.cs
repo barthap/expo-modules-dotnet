@@ -53,4 +53,12 @@ public sealed class GeneratedBinaryModule
   [JS]
   public Task<ReadOnlyMemory<byte>> ReadOnlySliceAsync(ReadOnlyMemory<byte> value) =>
       Task.FromResult(value.Slice(1, 2));
+
+  [JS]
+  public BinarySummary Summarize(ReadOnlySpan<byte> bytes) => new(bytes.Length, bytes.IsEmpty ? 0 : bytes[0]);
+
+  [JS]
+  public Uint8Array CopyView(ReadOnlySpan<byte> bytes) => Uint8Array.CopyFrom(bytes);
 }
+
+public sealed record BinarySummary(int Length, int First);

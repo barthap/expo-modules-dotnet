@@ -1340,10 +1340,27 @@ public sealed partial class ExpoModulesGenerator
         builder.AppendLine($"{indent}{GetLocalDeclaration(parameter.Codec, GetParameterLocalName(index), GetParameterExpression(parameter, index, "runtime"))}");
       }
       builder.AppendLine($"{indent}using var {spanBuffer} = ArrayBufferCodec.Decode(arguments.GetValue({spanIndex}), runtime, __expoRuntimeContext);");
-      builder.AppendLine($"{indent}return {spanBuffer}.{spanMethod}(__expoArg{spanIndex} =>");
-      builder.AppendLine($"{indent}{{");
-      EmitSyncInvocation(builder, indent + "  ", function, $"module.{function.MethodName}({argumentList})");
-      builder.AppendLine($"{indent}}});");
+      var invocation = $"module.{function.MethodName}({argumentList})";
+      if (function.ReturnsVoid || function.ReturnPassingKind != ExpoReturnPassingKind.Codec)
+      {
+        // A void method and a span return stay inside the callback: a span cannot leave it, and
+        // ArrayBufferCodec.EncodeCopy and CreateUndefined run no JavaScript.
+        builder.AppendLine($"{indent}return {spanBuffer}.{spanMethod}(__expoArg{spanIndex} =>");
+        builder.AppendLine($"{indent}{{");
+        EmitSyncInvocation(builder, indent + "  ", function, invocation);
+        builder.AppendLine($"{indent}}});");
+      }
+      else
+      {
+        // A codec encode reads and writes properties and calls constructors, which the borrow guard
+        // refuses while JavaScript-backed bytes are borrowed. The managed result leaves the callback
+        // and is encoded after it.
+        EmitEncodedReturn(
+            builder,
+            indent,
+            function.ReturnCodec!,
+            $"{spanBuffer}.{spanMethod}(__expoArg{spanIndex} => {invocation})");
+      }
     });
     builder.AppendLine("  }");
   }
