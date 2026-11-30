@@ -2,59 +2,28 @@ using Expo.JSI;
 
 namespace Expo.ModulesCore.Codecs;
 
+/// <summary>Converts a JavaScript <c>Uint8Array</c>, or an instance of a subclass, to a <see cref="Uint8Array" /> view with no copy.</summary>
+/// <remarks>
+/// Decode proves the kind with <c>Uint8Array.prototype.isPrototypeOf</c> and rejects every other
+/// value before authored code runs, with <see cref="NotTypedArrayException" /> or
+/// <see cref="TypedArrayKindMismatchException" />. Encode builds a new <c>Uint8Array</c> over the
+/// encoded buffer.
+/// </remarks>
 public readonly struct Uint8ArrayCodec : IJavaScriptCodec<Uint8Array>
 {
-  public static Uint8Array Decode(JavaScriptValueRef value, JavaScriptRuntime runtime, DotnetRuntimeContext context)
-  {
-    if (!value.IsObject)
-    {
-      throw NotUint8Array();
-    }
-
-    if (!IsUint8ArrayPrototypeOf(value, runtime))
-    {
-      throw NotUint8Array();
-    }
-
-    var obj = value.AsObject();
-    var bufferRef = obj.GetProperty("buffer");
-    if (!bufferRef.IsArrayBuffer)
-    {
-      throw NotUint8Array();
-    }
-
-    var byteOffset = ReadIndex(obj.GetProperty("byteOffset"));
-    var byteLength = ReadIndex(obj.GetProperty("byteLength"));
-
-    var buffer = ArrayBufferCodec.Decode(bufferRef, runtime, context);
-    try
-    {
-      return new Uint8Array(buffer, byteOffset, byteLength);
-    }
-    catch
-    {
-      buffer.Dispose();
-      throw;
-    }
-  }
+  public static Uint8Array Decode(JavaScriptValueRef value, JavaScriptRuntime runtime, DotnetRuntimeContext context) =>
+      TypedArrayCodecCore.DecodeKind(
+          value,
+          runtime,
+          context,
+          TypedArrayKind.Uint8Array,
+          static (buffer, byteOffset, byteLength) => new Uint8Array(buffer, byteOffset, byteLength));
 
   public static Uint8Array Decode(JavaScriptValue value, JavaScriptRuntime runtime, DotnetRuntimeContext context) =>
       Decode(value.Ref, runtime, context);
 
   public static JavaScriptValue Encode(Uint8Array value, JavaScriptRuntime runtime, DotnetRuntimeContext context) =>
-      EncodeView(value, runtime);
-
-  private static JavaScriptValue EncodeView(Uint8Array value, JavaScriptRuntime runtime)
-  {
-    ArgumentNullException.ThrowIfNull(value);
-    using var bufferValue = value.Buffer.Encode(runtime);
-    using var offset = runtime.CreateNumber(value.ByteOffset);
-    using var length = runtime.CreateNumber(value.Length);
-    using var global = runtime.Global();
-    using var constructorValue = global.GetProperty("Uint8Array");
-    using var function = constructorValue.AsFunction();
-    return function.CallAsConstructor(bufferValue, offset, length);
-  }
+      TypedArrayCodecCore.EncodeTypedArray(value, runtime);
 
   /// <summary>Disposes <paramref name="value"/>. A null view does nothing.</summary>
   public static void Release(Uint8Array value) => value?.Dispose();
@@ -62,39 +31,6 @@ public readonly struct Uint8ArrayCodec : IJavaScriptCodec<Uint8Array>
   public static JavaScriptValue EncodeCopy(ReadOnlySpan<byte> bytes, JavaScriptRuntime runtime)
   {
     using var view = Uint8Array.CopyFrom(bytes);
-    return EncodeView(view, runtime);
+    return TypedArrayCodecCore.EncodeTypedArray(view, runtime);
   }
-
-  private static bool IsUint8ArrayPrototypeOf(JavaScriptValueRef value, JavaScriptRuntime runtime)
-  {
-    using var global = runtime.Global();
-    using var constructorValue = global.GetProperty("Uint8Array");
-    using var constructorObject = constructorValue.AsObject();
-    using var prototypeValue = constructorObject.GetProperty("prototype");
-    using var prototypeObject = prototypeValue.AsObject();
-    using var isPrototypeOfValue = prototypeObject.GetProperty("isPrototypeOf");
-    using var isPrototypeOf = isPrototypeOfValue.AsFunction();
-    using var candidate = value.Retain();
-    using var verdict = isPrototypeOf.CallWithThis(prototypeObject, candidate);
-    return verdict.IsBool && verdict.AsBool();
-  }
-
-  private static int ReadIndex(JavaScriptValueRef value)
-  {
-    if (!value.IsDouble)
-    {
-      throw NotUint8Array();
-    }
-
-    var number = value.AsDouble();
-    if (!(number >= 0 && number <= int.MaxValue && number == Math.Truncate(number)))
-    {
-      throw NotUint8Array();
-    }
-
-    return (int)number;
-  }
-
-  private static InvalidOperationException NotUint8Array() =>
-      new("Value is not a Uint8Array.");
 }

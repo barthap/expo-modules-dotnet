@@ -200,15 +200,17 @@ public sealed class ExpoCryptoModuleTests
   }
 
   [Theory]
-  [InlineData("new Int32Array(2)")]
-  [InlineData("new DataView(new ArrayBuffer(2))")]
-  [InlineData("new ArrayBuffer(2)")]
-  [InlineData("5")]
-  public void GetRandomValuesRejectsValuesThatAreNotUint8Arrays(string value)
+  [InlineData("new Int32Array(2)", "ERR_TYPED_ARRAY_KIND_MISMATCH", "an Int32Array")]
+  [InlineData("new DataView(new ArrayBuffer(2))", "ERR_TYPED_ARRAY_KIND_MISMATCH", "a DataView")]
+  [InlineData("new ArrayBuffer(2)", "ERR_NOT_TYPED_ARRAY", "an ArrayBuffer. Pass a view of the buffer, for example `new Uint8Array(buffer)`")]
+  [InlineData("5", "ERR_NOT_TYPED_ARRAY", "a number")]
+  public void GetRandomValuesRejectsValuesThatAreNotUint8Arrays(string value, string code, string received)
   {
     using var host = CreateHost();
 
-    AssertUncodedError(Catch(host, $"m.getRandomValues({value})"), "Value is not a Uint8Array.");
+    Assert.Equal(
+        $"true|{code}|Expected a Uint8Array, but got {received}",
+        CatchCoded(host, $"m.getRandomValues({value})"));
   }
 
   // The UTF-8 bytes of "Expo" give the upstream vectors, so digest and digestString agree.
@@ -305,8 +307,12 @@ public sealed class ExpoCryptoModuleTests
     using var host = CreateHost();
 
     Assert.EndsWith("Value is not a string.", Catch(host, "m.digest(1, new Uint8Array(32), new Uint8Array(1))"), StringComparison.Ordinal);
-    AssertUncodedError(Catch(host, "m.digest('SHA-256', new ArrayBuffer(32), new Uint8Array(1))"), "Value is not a Uint8Array.");
-    AssertUncodedError(Catch(host, "m.digest('SHA-256', new Uint8Array(32), new Int8Array(1))"), "Value is not a Uint8Array.");
+    Assert.Equal(
+        "true|ERR_NOT_TYPED_ARRAY|Expected a Uint8Array, but got an ArrayBuffer. Pass a view of the buffer, for example `new Uint8Array(buffer)`",
+        CatchCoded(host, "m.digest('SHA-256', new ArrayBuffer(32), new Uint8Array(1))"));
+    Assert.Equal(
+        "true|ERR_TYPED_ARRAY_KIND_MISMATCH|Expected a Uint8Array, but got an Int8Array",
+        CatchCoded(host, "m.digest('SHA-256', new Uint8Array(32), new Int8Array(1))"));
   }
 
   [Fact]
@@ -417,4 +423,9 @@ public sealed class ExpoCryptoModuleTests
   // Runs call and describes what it throws: "<is Error>|<has code>|<message>".
   private static string Catch(ExpoModuleTestHost host, string call) =>
       Run(host, $"try {{ {call}; return 'no error'; }} catch (e) {{ return [e instanceof Error, 'code' in e, e.message].join('|'); }}");
+
+  // Runs call and describes what it throws: "<is Error>|<code>|<message>". The typed array codecs
+  // throw coded errors, unlike the module's own errors.
+  private static string CatchCoded(ExpoModuleTestHost host, string call) =>
+      Run(host, $"try {{ {call}; return 'no error'; }} catch (e) {{ return [e instanceof Error, e.code, e.message].join('|'); }}");
 }

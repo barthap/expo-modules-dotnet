@@ -1707,7 +1707,10 @@ public sealed partial class LeafReleaseModuleTests
   // Hex of bytes 4 to 11 of the setup buffer, the bytes that the sub-view `s` covers.
   private const string S8 = "0405060708090A0B";
 
-  private const string NotU8 = "Value is not a Uint8Array.";
+  private static string ExpectedU8(string received) => $"Expected a Uint8Array, but got {received}";
+
+  private const string BufferNotU8 =
+      "an ArrayBuffer. Pass a view of the buffer, for example `new Uint8Array(buffer)`";
 
   // A Uint8Array whose prototype is a subclass prototype, accepted by prototype-chain membership.
   private const string Sub =
@@ -1821,14 +1824,14 @@ public sealed partial class LeafReleaseModuleTests
   }
 
   [Theory]
-  [InlineData("new ArrayBuffer(4)", false)]
-  [InlineData("new Int32Array(2)", false)]
-  [InlineData("new DataView(new ArrayBuffer(4))", false)]
-  [InlineData("({})", false)]
-  [InlineData("5", false)]
-  [InlineData("null", true)]
-  [InlineData("undefined", true)]
-  public void Uint8ArrayParametersRejectWrongShapes(string input, bool nullish)
+  [InlineData("new ArrayBuffer(4)", BufferNotU8, false)]
+  [InlineData("new Int32Array(2)", "an Int32Array", false)]
+  [InlineData("new DataView(new ArrayBuffer(4))", "a DataView", false)]
+  [InlineData("({})", "another object", false)]
+  [InlineData("5", "a number", false)]
+  [InlineData("null", "null", true)]
+  [InlineData("undefined", "undefined", true)]
+  public void Uint8ArrayParametersRejectWrongShapes(string input, string received, bool nullish)
   {
     using var leaf = LeafReleaseFixture.Create();
     leaf.Run(TypedArraySetup);
@@ -1850,16 +1853,16 @@ public sealed partial class LeafReleaseModuleTests
 
     var parts = result.Split('|');
     Assert.Equal(4, parts.Length);
-    Assert.Contains(NotU8, parts[0]);
-    Assert.Contains(NotU8, parts[1]);
-    Assert.Contains(NotU8, parts[2]);
+    Assert.Contains(ExpectedU8(received), parts[0]);
+    Assert.Contains(ExpectedU8(received), parts[1]);
+    Assert.Contains(ExpectedU8(received), parts[2]);
     if (nullish)
     {
       Assert.Equal("ok:null", parts[3]);
     }
     else
     {
-      Assert.Contains(NotU8, parts[3]);
+      Assert.Contains(ExpectedU8(received), parts[3]);
     }
     Assert.Equal(0, TypedArrayThingsModule.Calls);
     Assert.Equal(before, leaf.Fixture.Runtime.Execute(_ => leaf.Context.SharedObjects.Count));
@@ -1989,8 +1992,8 @@ public sealed partial class LeafReleaseModuleTests
     var parts = result.Split('|');
     Assert.Equal(3, parts.Length);
     Assert.Equal("'StringOrView' expected string or Uint8Array, but received ArrayBuffer", parts[0]);
-    Assert.Equal("'StringOrView' expected string or Uint8Array, but received object\n→ Caused by: " + NotU8, parts[1]);
-    Assert.Equal("'StringOrView' expected string or Uint8Array, but received object\n→ Caused by: " + NotU8, parts[2]);
+    Assert.Equal("'StringOrView' expected string or Uint8Array, but received object\n→ Caused by: " + ExpectedU8("another object"), parts[1]);
+    Assert.Equal("'StringOrView' expected string or Uint8Array, but received object\n→ Caused by: " + ExpectedU8("an Int32Array"), parts[2]);
     Assert.Equal(1, TypedArrayThingsModule.Calls);
   }
 
@@ -2059,7 +2062,7 @@ public sealed partial class LeafReleaseModuleTests
         "try { t.take(() => buf); 'no error'; } catch (error) { error instanceof Error ? error.message : 'not an Error'; }",
         0
     );
-    Assert.Contains(NotU8, error);
+    Assert.Contains(ExpectedU8(BufferNotU8), error);
   }
 
   private sealed class LeafReleaseFixture : IDisposable
