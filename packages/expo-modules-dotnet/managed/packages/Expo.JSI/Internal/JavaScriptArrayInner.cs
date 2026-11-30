@@ -17,6 +17,7 @@ internal readonly unsafe struct JavaScriptArrayInner
   {
     get
     {
+      JavaScriptBorrowGuard.ThrowIfBorrowed(Context);
       ExpoJsiError error;
       var length = Context.Api->GetArrayLength(Context.RuntimeHandle, Handle, &error);
       Context.ThrowIfError(error, "Failed to read JavaScript array length.");
@@ -26,6 +27,7 @@ internal readonly unsafe struct JavaScriptArrayInner
 
   public ExpoJsiValueHandle GetValue(uint index)
   {
+    JavaScriptBorrowGuard.ThrowIfBorrowed(Context);
     var result = Context.Api->GetArrayValueAtIndex(Context.RuntimeHandle, Handle, index);
     if (!result.IsOk)
     {
@@ -36,6 +38,7 @@ internal readonly unsafe struct JavaScriptArrayInner
 
   public void SetValue(uint index, ExpoJsiValueHandle value)
   {
+    JavaScriptBorrowGuard.ThrowIfBorrowed(Context);
     var error = Context.Api->SetArrayValueAtIndex(
         Context.RuntimeHandle,
         Handle,

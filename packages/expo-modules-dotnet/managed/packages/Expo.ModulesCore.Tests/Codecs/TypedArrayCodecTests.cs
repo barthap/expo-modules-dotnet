@@ -639,4 +639,52 @@ public sealed class TypedArrayCodecTests
     Assert.Equal(forUint8Array.GetType(), forView.GetType());
     Assert.Equal(forUint8Array.Message, forView.Message);
   }
+
+  // The element callbacks borrow through the same ArrayBuffer callback, so the guard covers them.
+  // Native-backed storage is held by the view itself, so JavaScript may run.
+  [Fact]
+  public void JavaScriptCannotRunDuringAnElementBorrowOfJavaScriptStorage()
+  {
+    using var fixture = HermesRuntimeFixture.Create();
+
+    fixture.Runtime.Execute(runtime =>
+    {
+      using var source = fixture.Evaluate(
+          "globalThis.calls = 0; globalThis.f = function () { return ++calls; }; new Float32Array(2)",
+          "typed-guard.js");
+      using var global = runtime.Global();
+      using var functionValue = global.GetProperty("f");
+      using var function = functionValue.AsFunction();
+
+      using (var view = Float32ArrayCodec.Decode(source.Ref, runtime, CodecTestContext.Unused))
+      {
+        var inside = view.WithElements(_ =>
+        {
+          try
+          {
+            function.Call().Dispose();
+            return "ran";
+          }
+          catch (InvalidOperationException exception)
+          {
+            return exception.Message;
+          }
+        });
+        Assert.Equal("JavaScript cannot run while ArrayBuffer bytes are borrowed.", inside);
+      }
+      function.Call().Dispose();
+
+      using (var native = Float32Array.Allocate(2))
+      {
+        Assert.Equal("ran", native.WithElements(_ =>
+        {
+          function.Call().Dispose();
+          return "ran";
+        }));
+      }
+
+      Assert.Equal("2", EvaluateString(fixture, "String(calls)"));
+      return 0;
+    });
+  }
 }

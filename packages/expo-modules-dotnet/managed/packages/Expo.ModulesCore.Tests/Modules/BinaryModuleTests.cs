@@ -229,4 +229,23 @@ public sealed class GeneratedBinaryModuleTests
       return true;
     });
   }
+
+  [Fact]
+  public void GeneratedSpanMethodCannotRunJavaScriptOverAJavaScriptCreatedBuffer()
+  {
+    using var fixture = HermesRuntimeFixture.Create();
+    fixture.Runtime.Execute(runtime =>
+    {
+      using var context = new DotnetRuntimeContext(runtime);
+      using var modules = context.ModuleRegistry.GetOrCreateDotnetModulesObject();
+      ExpoModulesProvider_Expo_ModulesCore_Tests.Register(context, modules);
+      using var result = fixture.Evaluate(
+          "globalThis.calls = 0; " +
+          "globalThis._expoDotnet.modules.Binary.callDuringSpan(new ArrayBuffer(3), () => ++calls) + '|' + calls",
+          "binary-span-guard.js"
+      );
+      Assert.Equal("JavaScript cannot run while ArrayBuffer bytes are borrowed.|0", result.AsString());
+      return true;
+    });
+  }
 }

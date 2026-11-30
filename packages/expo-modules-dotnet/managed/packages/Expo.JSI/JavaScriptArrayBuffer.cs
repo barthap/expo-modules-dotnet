@@ -73,7 +73,15 @@ public sealed class JavaScriptArrayBuffer : IDisposable
     var result = context.Api->GetArrayBufferBytes(context.RuntimeHandle, handle);
     ValidateSpanShape(result);
     var span = ReadMutableSpan(result, "Failed to access JavaScript ArrayBuffer bytes.");
-    return action(span);
+    JavaScriptBorrowGuard.Enter(context);
+    try
+    {
+      return action(span);
+    }
+    finally
+    {
+      JavaScriptBorrowGuard.Exit();
+    }
   }
 
   public void WithReadOnlyBytes(JavaScriptReadOnlyBytesAction action)
@@ -94,7 +102,15 @@ public sealed class JavaScriptArrayBuffer : IDisposable
     var result = context.Api->GetArrayBufferBytes(context.RuntimeHandle, handle);
     ValidateSpanShape(result);
     var span = ReadOnlySpanFrom(result, "Failed to access JavaScript ArrayBuffer bytes.");
-    return action(span);
+    JavaScriptBorrowGuard.Enter(context);
+    try
+    {
+      return action(span);
+    }
+    finally
+    {
+      JavaScriptBorrowGuard.Exit();
+    }
   }
 
   public Task WithBytesAsync(

@@ -59,6 +59,20 @@ public sealed class GeneratedBinaryModule
 
   [JS]
   public Uint8Array CopyView(ReadOnlySpan<byte> bytes) => Uint8Array.CopyFrom(bytes);
+
+  // Runs a JavaScript callback while the span borrows the argument's bytes.
+  [JS]
+  public string CallDuringSpan(ReadOnlySpan<byte> bytes, JavaScriptCallback<int> callback)
+  {
+    try
+    {
+      return $"ran:{callback.Invoke()}:{bytes.Length}";
+    }
+    catch (InvalidOperationException exception)
+    {
+      return exception.Message;
+    }
+  }
 }
 
 public sealed record BinarySummary(int Length, int First);
