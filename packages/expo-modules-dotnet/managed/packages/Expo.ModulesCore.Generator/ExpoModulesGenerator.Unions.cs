@@ -397,7 +397,7 @@ public sealed partial class ExpoModulesGenerator
       return ExpoJavaScriptKinds.ArrayBuffer;
     }
 
-    if (name == Uint8ArrayMetadataName || payloadType is INamedTypeSymbol { IsRecord: true })
+    if (ViewCodecs.ContainsKey(name) || payloadType is INamedTypeSymbol { IsRecord: true })
     {
       return ExpoJavaScriptKinds.Object;
     }
@@ -454,9 +454,10 @@ public sealed partial class ExpoModulesGenerator
       "global::System.Collections.Generic.IReadOnlyList<global::Expo.JSI.JavaScriptValue>";
 
   // True when `earlier` always takes every value that `later` could take, so `later` is never
-  // chosen. Rules 1 to 8 of the delta spec; rule 8 also reads the record field kind, because a
-  // defaulted or optional earlier field does not make the earlier record fail where a later one
-  // would decode.
+  // chosen. Rules 1 to 9 of the unreachable-case list in
+  // `### Requirement: Named Unions Decode Cases In Declaration Order`; rule 8 also reads the record
+  // field kind, because a defaulted or optional earlier field does not make the earlier record fail
+  // where a later one would decode.
   private static bool AlwaysTakesFirst(
       UnionCaseCandidate earlier,
       UnionCaseCandidate later,
@@ -520,6 +521,13 @@ public sealed partial class ExpoModulesGenerator
         laterType is INamedTypeSymbol laterNamed &&
         laterNamed.ConstructedFrom.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat) ==
         "global::System.Collections.Generic.IReadOnlyList<T>")
+    {
+      return true;
+    }
+
+    // 9. A TypedArray payload takes every typed array of the eleven kinds.
+    if (earlierName == TypedArrayMetadataName &&
+        IsTypedArrayKindName(laterType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)))
     {
       return true;
     }
