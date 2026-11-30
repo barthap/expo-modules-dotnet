@@ -17,6 +17,7 @@ internal static unsafe class NativeTestHost
   private static delegate* unmanaged[Cdecl]<nint, void> drainTasks;
   private static delegate* unmanaged[Cdecl]<nint, ExpoJsiError> waitUntilIdle;
   private static delegate* unmanaged[Cdecl]<nint, ExpoJsiError> collectGarbage;
+  private static delegate* unmanaged[Cdecl]<nint, ulong*, ExpoJsiError> getExternalMemoryBytes;
   private static delegate* unmanaged[Cdecl]<nint, void> pauseRuntimeExecutor;
   private static delegate* unmanaged[Cdecl]<nint, void> resumeRuntimeExecutor;
   private static delegate* unmanaged[Cdecl]<nint, int, void> dropNextRuntimeTask;
@@ -167,6 +168,18 @@ internal static unsafe class NativeTestHost
     {
       ThrowNativeError(error, "Failed to collect Hermes garbage.");
     }
+  }
+
+  internal static ulong GetExternalMemoryBytes(nint testHostRuntime)
+  {
+    EnsureLoaded();
+    ulong bytes;
+    var error = getExternalMemoryBytes(testHostRuntime, &bytes);
+    if (error.Code != 0)
+    {
+      ThrowNativeError(error, "Failed to read the Hermes external byte count.");
+    }
+    return bytes;
   }
 
   internal static void SetSyncExecutionSupported(nint testHostRuntime, bool supported)
@@ -398,6 +411,11 @@ internal static unsafe class NativeTestHost
       (delegate* unmanaged[Cdecl]<nint, ExpoJsiError>)LoadExport(
           library,
           "expo_jsi_testhost_collect_garbage"
+      );
+    getExternalMemoryBytes =
+      (delegate* unmanaged[Cdecl]<nint, ulong*, ExpoJsiError>)LoadExport(
+          library,
+          "expo_jsi_testhost_get_external_memory_bytes"
       );
     pauseRuntimeExecutor =
       (delegate* unmanaged[Cdecl]<nint, void>)LoadExport(

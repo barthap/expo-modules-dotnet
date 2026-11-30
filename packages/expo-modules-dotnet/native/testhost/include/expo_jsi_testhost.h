@@ -75,6 +75,11 @@ expo_jsi_testhost_wait_until_idle(expo_jsi_testhost_runtime_handle testhost_runt
 EXPO_JSI_TESTHOST_EXPORT expo_jsi_error
 expo_jsi_testhost_collect_garbage(expo_jsi_testhost_runtime_handle testhost_runtime);
 
+// Reads the external byte count that Hermes reports in its heap information, on the runtime
+// executor. Returns an error when Hermes does not report the value.
+EXPO_JSI_TESTHOST_EXPORT expo_jsi_error expo_jsi_testhost_get_external_memory_bytes(
+  expo_jsi_testhost_runtime_handle testhost_runtime, uint64_t *bytes);
+
 // Returns 1 when this library was compiled with NDEBUG, 0 otherwise. The default Release flags of
 // CMake define NDEBUG. This was observed on macOS with clang only. The benchmark header reports it.
 EXPO_JSI_TESTHOST_EXPORT uint8_t expo_jsi_testhost_is_optimized_build(void);
