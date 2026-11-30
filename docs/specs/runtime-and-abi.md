@@ -981,9 +981,8 @@ is a hint: an amount that the runtime rejects, or that does not fit `size_t`,
 SHALL be ignored and SHALL NOT be an error. A host runtime MAY implement the
 operation as a no-op; the entry SHALL then return success in the same way, and
 the amount has no effect on that host. Native code SHALL keep no state for the
-amount. Adding the entry SHALL increase `kApiVersion` and
-`ExpoJsiApi.ExpectedVersion` together by one, and the managed API table
-validation SHALL reject a table whose entry is null.
+amount. The managed API table validation SHALL reject a table whose entry is
+null.
 
 Reasons to keep these as they are:
 

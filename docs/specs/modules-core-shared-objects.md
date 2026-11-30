@@ -904,7 +904,6 @@ prototype.
 - **THEN** the amount from the override SHALL be reported
 - **AND** a subclass without an override SHALL report nothing
 
-
 #### Scenario: Concrete SharedRef subclass crosses the boundary
 
 - **GIVEN** a sealed non-generic `[ExpoSharedObject]` class derives from

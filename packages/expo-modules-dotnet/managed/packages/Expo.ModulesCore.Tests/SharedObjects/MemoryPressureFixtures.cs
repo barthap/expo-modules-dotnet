@@ -1,4 +1,6 @@
 using System;
+using System.Collections.Generic;
+using System.Threading.Tasks;
 using Expo.ModulesCore;
 
 namespace Expo.ModulesCore.Tests.SharedObjects;
@@ -9,12 +11,15 @@ namespace Expo.ModulesCore.Tests.SharedObjects;
 {
   typeof(PressureEntry),
   typeof(PlainPressureEntry),
+  typeof(EventPressureEntry),
   typeof(PressureRef),
   typeof(PlainPressureRef),
 })]
 public sealed partial class MemoryPressureThingsModule
 {
   public static PressureEntry? Kept;
+
+  public static EventPressureEntry? KeptWithEvent;
 
   [JS]
   public PressureEntry Make(double amount) => new(amount, 0);
@@ -25,6 +30,10 @@ public sealed partial class MemoryPressureThingsModule
 
   [JS]
   public PlainPressureEntry MakePlain() => new();
+
+  [JS]
+  public EventPressureEntry ReturnKeptWithEvent() =>
+      KeptWithEvent ?? throw new InvalidOperationException("No kept event pressure entry.");
 
   [JS]
   public PressureRef WrapWithPressure(double amount) => new(new PressureResource(), (long)amount);
@@ -68,6 +77,48 @@ public sealed partial class PressureEntry : SharedObject
   }
 
   protected override void OnRelease() => ReleaseCount++;
+}
+
+// Declares an event so that the pressure hook can observe whether event state exists yet.
+[ExpoSharedObject]
+public sealed partial class EventPressureEntry : SharedObject
+{
+  private int remainingHookFailures;
+
+  public EventPressureEntry(int hookFailures)
+  {
+    remainingHookFailures = hookFailures;
+  }
+
+  [Event]
+  public partial Func<Task> OnTick { get; }
+
+  // One entry per hook call: whether the event member was usable while the hook ran.
+  public List<bool> EventUsableInHook { get; } = new();
+
+  public bool EventUsable()
+  {
+    try
+    {
+      _ = OnTick;
+      return true;
+    }
+    catch (InvalidOperationException)
+    {
+      return false;
+    }
+  }
+
+  protected override long GetAdditionalMemoryPressure()
+  {
+    EventUsableInHook.Add(EventUsable());
+    if (remainingHookFailures > 0)
+    {
+      remainingHookFailures--;
+      throw new CodedException("ERR_PRESSURE_HOOK", "pressure hook failed");
+    }
+    return 0;
+  }
 }
 
 [ExpoSharedObject]

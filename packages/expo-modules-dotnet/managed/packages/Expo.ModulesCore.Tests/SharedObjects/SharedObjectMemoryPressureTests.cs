@@ -223,6 +223,41 @@ public sealed class SharedObjectMemoryPressureTests
   }
 
   [Fact]
+  public void HookFailureLeavesNoEventStateOnTheUnpairedInstance()
+  {
+    using var fixture = HermesRuntimeFixture.Create();
+    ResetFixtures();
+
+    fixture.Runtime.Execute(runtime =>
+    {
+      using var context = CreateContext(runtime);
+      var kept = new EventPressureEntry(1);
+      MemoryPressureThingsModule.KeptWithEvent = kept;
+      using var result = fixture.Evaluate(
+          "(() => { try { " + Module + ".returnKeptWithEvent(); return 'no error'; } " +
+              "catch (e) { return String(e.code); } })()",
+          "pressure-hook-failure-no-event-state.js"
+      );
+      Assert.Equal("ERR_PRESSURE_HOOK", result.AsString());
+
+      // The hook runs before the events are initialized, so it sees no event state, and the
+      // failed attempt leaves none behind.
+      Assert.Equal(new[] { false }, kept.EventUsableInHook);
+      Assert.False(kept.EventUsable());
+      Assert.Equal(0, context.SharedObjects.Count);
+
+      using var retried = fixture.Evaluate(
+          $"globalThis.__kept = {Module}.returnKeptWithEvent(); 'paired'",
+          "pressure-hook-failure-no-event-state-retry.js"
+      );
+      Assert.Equal("paired", retried.AsString());
+      Assert.Equal(new[] { false, false }, kept.EventUsableInHook);
+      Assert.True(kept.EventUsable());
+      return true;
+    });
+  }
+
+  [Fact]
   public void ReleaseMakesNoReport()
   {
     using var fixture = HermesRuntimeFixture.Create();
@@ -272,6 +307,7 @@ public sealed class SharedObjectMemoryPressureTests
   {
     PressureEntry.LastConstructed = null;
     MemoryPressureThingsModule.Kept = null;
+    MemoryPressureThingsModule.KeptWithEvent = null;
   }
 
   private static DotnetRuntimeContext CreateContext(JavaScriptRuntime runtime)
