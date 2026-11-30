@@ -211,6 +211,8 @@ public sealed partial class ExpoModulesGeneratorTests
   // The text of one generated static method, from its name to the next blank-line-separated member.
   private static string GetMethodText(string generated, string methodName)
   {
+    // The generated text has CRLF line ends on Windows.
+    generated = generated.Replace("\r\n", "\n", StringComparison.Ordinal);
     var start = generated.IndexOf(methodName + "(", StringComparison.Ordinal);
     Assert.True(start >= 0, $"{methodName} was not generated");
     var end = generated.IndexOf("\n  }\n", start, StringComparison.Ordinal);
