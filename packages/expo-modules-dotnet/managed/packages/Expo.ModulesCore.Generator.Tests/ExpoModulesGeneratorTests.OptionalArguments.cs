@@ -35,7 +35,7 @@ public sealed partial class ExpoModulesGeneratorTests
         $"GeneratedFunction.RequireArgumentCount(\"Optional.run\", arguments, {required}, {parameterCount});",
         source
     );
-    Assert.Matches($@"\n\s+""run"",\s+{required},\n", source);
+    Assert.Matches($@"\n\s+""run"",\s+{required},\r?\n", source);
   }
 
   [Theory]
