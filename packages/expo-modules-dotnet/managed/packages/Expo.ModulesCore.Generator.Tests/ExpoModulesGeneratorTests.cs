@@ -3086,6 +3086,54 @@ public sealed partial class ExpoModulesGeneratorTests
   }
 
   [Fact]
+  public void GeneratorIgnoresTheMemoryPressureOverride()
+  {
+    var result = GeneratorTestHost.Run(
+        """
+        using Expo.ModulesCore;
+
+        namespace Expo.TestModules;
+
+        [ExpoSharedObject]
+        public sealed partial class CacheEntry : SharedObject
+        {
+          [JS]
+          public CacheEntry()
+          {
+          }
+
+          protected override long GetAdditionalMemoryPressure() => 4096;
+        }
+
+        [ExpoSharedObject]
+        public sealed partial class ImageRef : SharedRef<string>
+        {
+          public ImageRef(string reference) : base(reference)
+          {
+          }
+
+          protected override long GetAdditionalMemoryPressure() => Ref.Length;
+        }
+
+        [ExpoModule(Classes = new[] { typeof(CacheEntry), typeof(ImageRef) })]
+        public sealed partial class CacheModule
+        {
+        }
+        """
+    );
+
+    Assert.DoesNotContain(result.Diagnostics, diagnostic => diagnostic.Severity == DiagnosticSeverity.Error);
+    Assert.DoesNotContain(
+        result.Diagnostics,
+        diagnostic => diagnostic.GetMessage().Contains("AdditionalMemoryPressure", StringComparison.Ordinal)
+    );
+    Assert.All(
+        result.GeneratedSources,
+        source => Assert.DoesNotContain("AdditionalMemoryPressure", source.Text)
+    );
+  }
+
+  [Fact]
   public void SharedObjectSharedRefRefPropertyIsReadOnly()
   {
     var result = GeneratorTestHost.Run(
@@ -3442,6 +3490,7 @@ public sealed partial class ExpoModulesGeneratorTests
   [InlineData("[JS] public static int GetSize() => 1;", "GetSize", "static")]
   [InlineData("[JS] public T Identity<T>(T value) => value;", "Identity", "generic")]
   [InlineData("[JS] internal protected int GetSize() => 1;", "GetSize", "public or internal")]
+  [InlineData("[JS] protected override long GetAdditionalMemoryPressure() => 1;", "GetAdditionalMemoryPressure", "public or internal")]
   [InlineData("[JS] public static bool Ready => true;", "Ready", "static")]
   [InlineData("[JS] public bool this[int index] => true;", "this[]", "indexed")]
   [InlineData("[JS] public bool Ready { set { } }", "Ready", "setter-only")]

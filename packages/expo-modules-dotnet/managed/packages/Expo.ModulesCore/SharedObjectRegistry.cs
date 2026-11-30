@@ -205,8 +205,12 @@ internal sealed class SharedObjectRegistry : IDisposable
         return LockExistingEntry(existing);
       }
 
+      long additionalMemoryPressure;
       try
       {
+        // The hook runs before any event state or JavaScript object exists, so a throwing hook
+        // needs no JSI cleanup and its own exception reaches JavaScript.
+        additionalMemoryPressure = instance.ReadAdditionalMemoryPressure();
         registration.InitializeEvents(instance);
       }
       catch
@@ -221,7 +225,13 @@ internal sealed class SharedObjectRegistry : IDisposable
         }
         throw;
       }
-      return BuildAndCommitReservation(instance, registration, reservationId, constructorOwned);
+      return BuildAndCommitReservation(
+          instance,
+          registration,
+          reservationId,
+          constructorOwned,
+          additionalMemoryPressure
+      );
     }
     catch (Exception pairingFailure) when (constructorOwned)
     {
@@ -290,7 +300,8 @@ internal sealed class SharedObjectRegistry : IDisposable
       SharedObject instance,
       SharedObjectClassRegistration registration,
       long reservationId,
-      bool constructorOwned)
+      bool constructorOwned,
+      long additionalMemoryPressure)
   {
     JavaScriptObject? value = null;
     JavaScriptWeakObject? weak = null;
@@ -300,6 +311,10 @@ internal sealed class SharedObjectRegistry : IDisposable
     {
       value = registration.CreateInstanceObject();
       PairingStepForTesting?.Invoke(SharedObjectPairingStep.InstanceObjectCreated);
+      if (additionalMemoryPressure > 0)
+      {
+        value.SetExternalMemoryPressure(additionalMemoryPressure);
+      }
       var nativeState = new SharedObjectNativeState(this, reservationId);
       value.SetNativeState(nativeState);
       attached = true;
