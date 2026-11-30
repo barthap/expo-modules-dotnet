@@ -185,6 +185,7 @@ public sealed partial class ExpoModulesGenerator
           ? location
           : member.Locations.FirstOrDefault();
 
+  // @ref docs/specs/modules-core-functions.md "Diagnostic Type Names Keep Nullable Annotations"
   private static string GetDiagnosticTypeName(ITypeSymbol typeSymbol)
   {
     return typeSymbol.SpecialType switch
