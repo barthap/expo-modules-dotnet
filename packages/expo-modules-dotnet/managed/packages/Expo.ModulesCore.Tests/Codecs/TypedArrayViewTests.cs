@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using Expo.ModulesCore.Tests.Fixtures;
 using Xunit;
@@ -111,5 +112,94 @@ public sealed class TypedArrayViewTests
     Assert.Throws<ArgumentOutOfRangeException>(
         () => ArrayBufferViews.CheckedByteLength(int.MaxValue / 8 + 1, 8, "length"));
     Assert.Equal(int.MaxValue, ArrayBufferViews.CheckedByteLength(int.MaxValue, 1, "length"));
+  }
+
+  // Allocate for each of the ten new kinds, by name, without reflection.
+  private static TypedArray Allocate(string kind, int length) => kind switch
+  {
+    "Int8Array" => Int8Array.Allocate(length),
+    "Uint8ClampedArray" => Uint8ClampedArray.Allocate(length),
+    "Int16Array" => Int16Array.Allocate(length),
+    "Uint16Array" => Uint16Array.Allocate(length),
+    "Int32Array" => Int32Array.Allocate(length),
+    "Uint32Array" => Uint32Array.Allocate(length),
+    "Float32Array" => Float32Array.Allocate(length),
+    "Float64Array" => Float64Array.Allocate(length),
+    "BigInt64Array" => BigInt64Array.Allocate(length),
+    "BigUint64Array" => BigUint64Array.Allocate(length),
+    _ => throw new ArgumentOutOfRangeException(nameof(kind)),
+  };
+
+  [Theory]
+  [InlineData("Int8Array", 1)]
+  [InlineData("Uint8ClampedArray", 1)]
+  [InlineData("Int16Array", 2)]
+  [InlineData("Uint16Array", 2)]
+  [InlineData("Int32Array", 4)]
+  [InlineData("Uint32Array", 4)]
+  [InlineData("Float32Array", 4)]
+  [InlineData("Float64Array", 8)]
+  [InlineData("BigInt64Array", 8)]
+  [InlineData("BigUint64Array", 8)]
+  public void AllocateMakesAZeroFilledViewOfItsKind(string kind, int size)
+  {
+    using var fixture = HermesRuntimeFixture.Create();
+    using var view = Allocate(kind, 3);
+
+    Assert.Equal(kind, TypedArrayKinds.NameOf(view.Kind));
+    Assert.Equal(size, view.BytesPerElement);
+    Assert.Equal(3, view.Length);
+    Assert.Equal(3 * size, view.ByteLength);
+    Assert.Equal(0, view.ByteOffset);
+    Assert.Equal(new byte[3 * size], view.Buffer.ToArray());
+    using var retained = view.Retain();
+    Assert.Same(view.GetType(), retained.GetType());
+  }
+
+  [Fact]
+  public void AllocationLengthOverflowThrowsBeforeAllocating()
+  {
+    // No fixture: an allocation would fail with "No JavaScript runtime has initialized the
+    // MutableBuffer ABI." if the length check did not come first.
+    Assert.Throws<ArgumentOutOfRangeException>(() => Float64Array.Allocate(int.MaxValue / 8 + 1));
+    Assert.Throws<ArgumentOutOfRangeException>(() => BigInt64Array.Allocate(-1));
+    Assert.Throws<ArgumentOutOfRangeException>(() => Float64Array.CopyFrom(
+        MemoryMarshal.CreateReadOnlySpan(ref Unsafe.NullRef<double>(), int.MaxValue / 8 + 1)));
+  }
+
+  [Fact]
+  public void NativeBackedViewsWriteRetainAndCopy()
+  {
+    using var fixture = HermesRuntimeFixture.Create();
+
+    var shorts = Int16Array.Allocate(3);
+    shorts.WithElements(elements =>
+    {
+      elements[0] = short.MaxValue;
+      elements[2] = short.MinValue;
+    });
+    using var retainedShorts = shorts.Retain();
+    shorts.Dispose();
+    Assert.IsType<Int16Array>(retainedShorts);
+    Assert.Equal(new short[] { short.MaxValue, 0, short.MinValue }, retainedShorts.ToArray());
+
+    var source = new[] { 1.5, 2.5 };
+    using var doubles = Float64Array.CopyFrom(source);
+    source[0] = 9;
+    Assert.Equal(new[] { 1.5, 2.5 }, doubles.ToArray());
+    Assert.Equal(2.5, doubles.WithReadOnlyElements(elements => elements[1]));
+  }
+
+  [Theory]
+  [InlineData(2, 4)]
+  [InlineData(0, 6)]
+  [InlineData(0, 16)]
+  public void KindConstructorChecksRangeAndAlignment(int byteOffset, int byteLength)
+  {
+    using var fixture = HermesRuntimeFixture.Create();
+    using var buffer = ArrayBuffer.CopyFrom(new byte[8]);
+
+    Assert.Throws<ArgumentOutOfRangeException>(() => new Float32Array(buffer, byteOffset, byteLength));
+    Assert.Equal(8, buffer.ByteLength);
   }
 }
