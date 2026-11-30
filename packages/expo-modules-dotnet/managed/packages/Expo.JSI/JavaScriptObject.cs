@@ -154,6 +154,7 @@ public sealed class JavaScriptObject : IJavaScriptValueRepresentable, IDisposabl
   {
     ThrowIfDisposed();
     ArgumentOutOfRangeException.ThrowIfNegative(byteCount);
+    // @ref docs/specs/managed-jsi-wrappers.md "Object Wrapper Reports External Memory Pressure"
     JavaScriptHandleScope.CurrentFor(context);
     Inner.SetExternalMemoryPressure((ulong)byteCount);
   }

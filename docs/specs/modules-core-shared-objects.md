@@ -726,6 +726,135 @@ exception to escape through a native release callback.
 - **AND** cleanup SHALL continue after any hook failure
 - **AND** later use SHALL fail without touching invalid runtime state
 
+### Requirement: Shared Objects Report Additional Memory Pressure
+
+`SharedObject` SHALL expose a protected virtual `GetAdditionalMemoryPressure()`
+hook that returns a `long` byte count of native memory that the instance holds
+and that the JavaScript collector cannot see. The default SHALL be zero. The
+registered-class pairing route SHALL call the hook exactly once for each first
+pairing attempt of an instance, on the thread that pairs, before it initializes
+the instance's events and before it creates the JavaScript instance object, and
+outside the registry gate and weak-wrapper locks. When the result is greater
+than zero, the route SHALL report it for the new JavaScript instance object
+through `JavaScriptObject.SetExternalMemoryPressure` before it attaches the
+registry NativeState. When the result is zero or less, the route SHALL make no
+report. The value is a snapshot: the runtime SHALL NOT call the hook again for a
+paired instance, and release SHALL NOT make a report. The effect of a report on
+the collector depends on the host runtime, as
+`### Requirement: Object External Memory Pressure ABI` in `runtime-and-abi.md`
+states.
+
+A hook that throws SHALL be a pairing failure. On the constructor-owned route
+the rules of `### Requirement: Generated Constructors Create Registry-Paired Instances`
+apply: the instance becomes terminal and `OnRelease` runs exactly once. On the
+ordinary encoding route the instance SHALL go back to unpaired, `OnRelease`
+SHALL NOT run, and a later encode SHALL call the hook again. The registry SHALL
+rethrow the hook's exception itself, not an aggregate that wraps it, so that
+the module error conversion keeps a `CodedException` code. The one exception
+is the constructor-owned route when `OnRelease` also throws: the registry SHALL
+then throw an aggregate that holds both failures. An amount that the
+JavaScript runtime rejects SHALL NOT fail pairing.
+
+The hook SHALL be a direct virtual call with no generator support, no
+per-class flag, and no reflection. The hook SHALL NOT access JSI, call
+JavaScript, or encode the same instance.
+
+Reasons to keep these as they are:
+
+- The hook is read once, as both upstream registries read it once when they
+  pair the object. A later change of the native size is not reported.
+- The hook runs before the JavaScript object exists, so a throwing hook needs
+  no JSI cleanup and JavaScript gets the original exception. A read after the
+  object exists looks equivalent, but every failure at that point is wrapped in
+  an aggregate, and the module error conversion reads `CodedException.Code`
+  only from the outermost exception, so the code would be lost.
+- A result of zero or less makes no report, as on both upstream platforms.
+  Throwing for a negative result would fail object creation for a value that is
+  only a hint.
+- A throwing hook is a pairing failure, not a zero report, so a defect in
+  authored code stays visible.
+- There is no per-class flag and no generator support. A class that does not
+  override the hook costs one virtual call that returns zero, and the ABI call
+  is skipped.
+- Release does not write zero. Collection and teardown have no JavaScript
+  object to write to, so an explicit `release()` that cleared the amount would
+  behave differently from the other two release sources. An amount that stays
+  makes the collector run sooner, and the collector then frees the object.
+
+#### Scenario: A module-returned instance reports its amount
+
+- **GIVEN** an owned shared-object class overrides the hook and returns
+  `5_000_000`
+- **WHEN** a generated member returns a new instance and the codec pairs it
+- **THEN** the hook SHALL run once
+- **AND** the registry SHALL make exactly one report through the ABI entry,
+  with amount `5_000_000`, for the returned JavaScript object
+
+#### Scenario: A constructed instance reports its amount
+
+- **GIVEN** the same class has a valid `[JS]` constructor
+- **WHEN** JavaScript evaluates `new module.DecodedImage(...)`
+- **THEN** the hook SHALL run once, after the authored constructor returns
+- **AND** the registry SHALL make exactly one report through the ABI entry with
+  the returned amount
+
+#### Scenario: A paired instance is encoded again
+
+- **GIVEN** an instance is paired and its amount was reported
+- **WHEN** a generated member returns the same instance again
+- **THEN** JavaScript SHALL get the same object by strict equality
+- **AND** the hook SHALL NOT run again and no new report SHALL be made
+
+#### Scenario: A class does not override the hook
+
+- **GIVEN** a shared-object class does not override the hook, or returns zero
+  or a negative number
+- **WHEN** an instance is paired
+- **THEN** no report SHALL be made
+- **AND** pairing SHALL succeed
+
+#### Scenario: The runtime rejects the amount
+
+- **GIVEN** the hook returns an amount of 4 GiB or more on Hermes
+- **WHEN** an instance is paired
+- **THEN** the registry SHALL make one report with that amount
+- **AND** pairing SHALL succeed and the object SHALL work as any shared object
+
+#### Scenario: The hook throws during construction
+
+- **GIVEN** the hook of a class with a `[JS]` constructor throws a
+  `CodedException`
+- **WHEN** JavaScript evaluates `new module.DecodedImage(...)`
+- **THEN** JavaScript SHALL catch an error with that message and `code`
+- **AND** the managed instance SHALL be terminal and `OnRelease` SHALL have run
+  exactly once
+- **AND** the registry SHALL hold no entry and no pending reservation for it
+- **AND** no report SHALL have been made
+
+#### Scenario: The hook throws for a module-returned instance
+
+- **GIVEN** a module keeps an instance whose hook throws on the first call and
+  returns an amount on the second call
+- **WHEN** a generated member returns the instance directly, two times
+- **THEN** the first call SHALL fail in JavaScript and `OnRelease` SHALL NOT run
+- **AND** the second call SHALL pair the instance, call the hook again, and
+  report the amount
+
+#### Scenario: The hook runs outside the registry gate
+
+- **GIVEN** a test hook reads whether the registry gate is entered
+- **WHEN** the registry calls `GetAdditionalMemoryPressure` during pairing
+- **THEN** the gate SHALL NOT be entered
+
+#### Scenario: Release does not clear the amount
+
+- **GIVEN** a paired instance reported an amount
+- **WHEN** JavaScript calls `release()` and keeps the object
+- **THEN** `OnRelease` SHALL run once as before
+- **AND** no report SHALL be made for the release, so on a host runtime that
+  implements the operation the amount stays counted until the runtime collects
+  the object
+
 ### Requirement: SharedRef Is A Non-Owning SharedObject
 
 `Expo.ModulesCore` SHALL expose a public derivable `SharedRef<T>` that extends
@@ -737,6 +866,9 @@ reference to `T` for the lifetime of the `SharedRef<T>` instance.
 `IDisposable` or `IAsyncDisposable`, or dispose `T` automatically. Its default
 release behavior SHALL be a no-op for `T`. A subclass that owns the resource
 MAY override `OnRelease` and perform allowed cleanup explicitly.
+`SharedRef<T>` SHALL NOT compute additional memory pressure from `T`; its
+inherited `GetAdditionalMemoryPressure` SHALL return zero unless a subclass
+overrides it.
 
 `SharedRef<T>` itself SHALL be a managed carrier base, not a generated codec
 surface. A generated parameter, return, constructor parameter, or property
@@ -763,6 +895,15 @@ prototype.
   work
 - **AND** repeated JavaScript release and later teardown SHALL not repeat the
   hook
+
+#### Scenario: A SharedRef subclass reports memory
+
+- **GIVEN** a concrete sealed attributed subclass of `SharedRef<T>` overrides
+  `GetAdditionalMemoryPressure`
+- **WHEN** an instance is paired
+- **THEN** the amount from the override SHALL be reported
+- **AND** a subclass without an override SHALL report nothing
+
 
 #### Scenario: Concrete SharedRef subclass crosses the boundary
 

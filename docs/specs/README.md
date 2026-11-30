@@ -18,7 +18,8 @@ Read these before designing any capability, because they constrain every spec
 below:
 
 - **Prefer .NET built-ins over new ABI surface.** The ABI carries only host
-  identity, host-supplied policy, and host-owned handles. Filesystem I/O, HTTP,
+  identity, host-supplied policy, and host-owned handles, including operations
+  that only the host can perform on those handles. Filesystem I/O, HTTP,
   hashing, culture, and time belong in managed code. Normative in
   `### Requirement: ABI Carries Only Host Knowledge`
   (`runtime-and-abi.md`), and repeated as a constraint in `AGENTS.md`.

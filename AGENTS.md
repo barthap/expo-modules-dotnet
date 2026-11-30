@@ -90,7 +90,8 @@ commit it.
   host-owned handles. Anything portable .NET can compute from inputs it already
   holds — filesystem I/O, HTTP, hashing, culture, time — stays in managed code.
   Any plan or delta spec proposing new ABI surface SHALL name which of those three
-  categories the value falls into and why .NET cannot answer it. Normative in
+  categories each new value or operation falls into and why .NET cannot answer it
+  or perform it. Normative in
   `### Requirement: ABI Carries Only Host Knowledge` in
   `docs/specs/runtime-and-abi.md`.
 - Point surprising code to its requirement with a `@ref` comment, and keep

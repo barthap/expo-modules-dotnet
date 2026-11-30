@@ -834,6 +834,25 @@ Three cases stay unsupported, and the generator reports each one:
   whichever comes first. It runs synchronously and must be thread-agnostic:
   keep it short, idempotent, and free of JavaScript/runtime calls.
 - JavaScript `release()` is idempotent; repeated calls are no-ops.
+- Override `GetAdditionalMemoryPressure()` when the instance holds native
+  memory that the JavaScript garbage collector cannot see, such as a decoded
+  image, and return the byte count:
+  `protected override long GetAdditionalMemoryPressure() => pixels.LongLength;`.
+  The runtime calls it once, when it first pairs the instance with its
+  JavaScript object, and reports a positive result to the JavaScript runtime.
+  The value is a snapshot: a later change of the native size is not reported.
+  Zero or a negative number reports nothing. Return a stored number, and do not
+  call JavaScript, use JSI wrappers, or return the same instance to JavaScript
+  from it.
+- If `GetAdditionalMemoryPressure()` throws, the pairing fails and JavaScript
+  gets the exception as an error. An instance from a `[JS]` constructor is then
+  released, and `OnRelease` runs once. An instance that a module returns stays
+  unpaired, and the next return calls the method again.
+- The amount is a hint. Hermes ignores an amount of 4 GiB or more, and an
+  amount above its maximum heap size, without an error. The amount stays until
+  the collector frees the JavaScript object, also after `release()`. A host
+  JavaScript runtime that does not track external memory ignores it; the JSI
+  ABI runtime of `react-native-windows` 0.81.37 is one.
 - Calling a method on a released instance, or reading a property that is not a
   cached constant, throws a catchable error before any authored code runs. A
   constant that you read before the release stays readable. See `### Constants`
@@ -844,6 +863,8 @@ Three cases stay unsupported, and the generator reports each one:
 `SharedRef<T>` is a non-owning shared wrapper: releasing the shared object
 does NOT dispose or clean up `Ref`. Derive a sealed class and add explicit
 cleanup in `OnRelease` only if your subclass owns the resource.
+`SharedRef<T>` does not compute memory pressure from `Ref`; override
+`GetAdditionalMemoryPressure()` in the subclass that owns the resource.
 
 ### TypeScript facade and cleanup recipe
 
@@ -1401,6 +1422,7 @@ subset works. `Not yet` means it is not built.
 | Shared object | `[ExpoSharedObject]` on a `sealed partial` class | `@SharedObject` | `@ExpoSharedObject` |
 | Shared object constructor | `[JS]` constructor | `@JS init` | `@JS constructor` |
 | Shared object release | override `OnRelease()` | override `sharedObjectDidRelease()` | override `sharedObjectDidRelease()` |
+| Shared object memory pressure | override `GetAdditionalMemoryPressure()` | override `getAdditionalMemoryPressure()` | override `getAdditionalMemoryPressure()` |
 | Coded error | subclass `CodedException` | subclass `Exception` | subclass `CodedException` |
 | Record | positional `record` | `@Record` on a struct | `@Record` on a data class |
 | Enum | `enum`, `[EnumMember(Value = ...)]` for a raw value, `[JSEnum]` for numbers | enum that implements `Enumerable` | enum class that implements `Enumerable` |

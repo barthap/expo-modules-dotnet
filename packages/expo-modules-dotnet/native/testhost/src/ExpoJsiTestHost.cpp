@@ -781,6 +781,7 @@ expo_jsi_weak_object_lock_result countedWeakObjectLock(expo_jsi_runtime_handle r
   return result;
 }
 
+// @ref docs/specs/hermes-testhost.md "External Memory Pressure Observation"
 expo_jsi_error countedSetExternalMemoryPressure(expo_jsi_runtime_handle runtime,
                                                 expo_jsi_value_handle object,
                                                 uint64_t amount)

@@ -208,6 +208,7 @@ internal sealed class SharedObjectRegistry : IDisposable
       long additionalMemoryPressure;
       try
       {
+        // @ref docs/specs/modules-core-shared-objects.md "Shared Objects Report Additional Memory Pressure"
         // The hook runs before any event state or JavaScript object exists, so a throwing hook
         // needs no JSI cleanup and its own exception reaches JavaScript.
         additionalMemoryPressure = instance.ReadAdditionalMemoryPressure();
@@ -311,6 +312,7 @@ internal sealed class SharedObjectRegistry : IDisposable
     {
       value = registration.CreateInstanceObject();
       PairingStepForTesting?.Invoke(SharedObjectPairingStep.InstanceObjectCreated);
+      // @ref docs/specs/modules-core-shared-objects.md "Shared Objects Report Additional Memory Pressure"
       if (additionalMemoryPressure > 0)
       {
         value.SetExternalMemoryPressure(additionalMemoryPressure);

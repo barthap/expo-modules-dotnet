@@ -437,6 +437,49 @@ string, and a number are held, to catch drift in any part of the rule.
 - **WHEN** it reads the counters
 - **THEN** the linked counter SHALL be 1
 
+### Requirement: External Memory Pressure Observation
+
+The testhost counters SHALL report the number of calls to the
+`object_set_external_memory_pressure` entry of the counted API table and the
+amount of the last call. The count SHALL be taken in the testhost table, not in
+the bridge, for the reason given in
+`### Requirement: Value Handle Creation Counters`. Resetting the counters SHALL
+clear both values. The testhost SHALL also expose a synchronous test-only
+control that runs on its runtime executor and returns the external byte count
+that Hermes reports in its heap information. The control SHALL return a
+structured error when Hermes does not report the value.
+
+Reason to keep next to the requirement: Hermes reports the sum of all external
+memory in the runtime, including array buffer storage and external strings. An
+exact check therefore needs collection and an idle executor before the first
+read, no JavaScript between the two reads, and an object that stays strongly
+reachable until the second read. Module-layer tests run JavaScript between the
+reads, so they assert through the call counter only; the JSI-layer tests prove
+that the entry reaches Hermes.
+
+#### Scenario: A test counts reports
+
+- **GIVEN** a test has reset the counters
+- **WHEN** managed code reports amount `4096` for one object
+- **THEN** the call counter SHALL be 1 and the last amount SHALL be `4096`
+
+#### Scenario: A test proves the amount reaches Hermes
+
+- **GIVEN** a test has requested collection, waited for the executor to become
+  idle, and then read the external byte count as `B`
+- **WHEN** managed code reports an accepted amount `N` for one strongly
+  reachable object, with no JavaScript run and no other ABI call in between
+- **THEN** the next read SHALL be `B + N`
+
+#### Scenario: A test proves collection removes the amount
+
+- **GIVEN** a test read the baseline `B` under the same preconditions, then
+  reported an accepted amount for one object, and then dropped every strong
+  reference to it
+- **WHEN** the test requests collection and waits for the executor to become
+  idle
+- **THEN** the external byte count SHALL be `B`
+
 ### Requirement: Native Benchmark Controls
 
 The testhost SHALL expose a test-only export that installs native-only control

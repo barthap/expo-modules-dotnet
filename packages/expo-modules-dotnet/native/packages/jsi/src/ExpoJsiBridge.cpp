@@ -2141,6 +2141,7 @@ expo_jsi_error objectSetExternalMemoryPressure(expo_jsi_runtime_handle runtime,
         return makeOk();
       }
     }
+    // @ref docs/specs/runtime-and-abi.md "Object External Memory Pressure ABI"
     // The amount is a hint. Hermes throws for a proxy, for an amount above 32 bits, and for an
     // amount above its heap limit; the caller gets success in each case.
     try {
