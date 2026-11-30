@@ -69,6 +69,20 @@ public sealed class BenchmarkCasesTests
   }
 
   [Fact]
+  public void EveryUnionRowFollowsAPlainParameterRow()
+  {
+    var names = BenchmarkCases.All.Select(benchmarkCase => benchmarkCase.Name).ToList();
+    var unionRows = names.Where(name => name.StartsWith("union:", StringComparison.Ordinal)).ToList();
+
+    Assert.Equal(6, unionRows.Count);
+    foreach (var union in unionRows)
+    {
+      var before = names.Take(names.IndexOf(union)).Reverse().SkipWhile(name => name.StartsWith("union:", StringComparison.Ordinal));
+      Assert.StartsWith("parameter:", before.First(), StringComparison.Ordinal);
+    }
+  }
+
+  [Fact]
   public async Task EveryManagedCallVerifies()
   {
     using var host = BenchmarkCases.CreateHost();

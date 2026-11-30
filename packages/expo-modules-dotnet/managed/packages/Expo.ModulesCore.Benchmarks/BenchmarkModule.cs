@@ -28,6 +28,40 @@ public abstract record BenchMixed
   public sealed record Flag(bool Value) : BenchMixed;
 }
 
+public sealed record BenchRect(double Width, double Height);
+
+public sealed record BenchCircle(double Radius);
+
+public sealed record BenchEntry(string Name);
+
+[Union]
+public abstract record BenchAmount
+{
+  public sealed record Whole(int Value) : BenchAmount;
+  public sealed record Fraction(double Value) : BenchAmount;
+}
+
+[Union]
+public abstract record BenchShape
+{
+  public sealed record Round(BenchCircle Value) : BenchShape;
+  public sealed record Rectangle(BenchRect Value) : BenchShape;
+}
+
+[Union]
+public abstract record BenchLink
+{
+  public sealed record Address(Uri Value) : BenchLink;
+  public sealed record Text(string Value) : BenchLink;
+}
+
+[Union]
+public abstract record BenchItems
+{
+  public sealed record Numbers(IReadOnlyList<double> Value) : BenchItems;
+  public sealed record Named(BenchEntry Value) : BenchItems;
+}
+
 // Each make method builds the value that the matching native control builds. Each take method reads
 // its argument through the generated decoder and keeps a count and a checksum of the ends, so the
 // result stays observable without a traversal that the native control does not do.
@@ -206,6 +240,88 @@ public sealed partial class BenchmarkModule
       };
     }
     return result;
+  }
+
+  [JS]
+  public void TakeInt(int value)
+  {
+    receivedCount = 1;
+    receivedChecksum = value;
+  }
+
+  [JS]
+  public void TakeDouble(double value)
+  {
+    receivedCount = 1;
+    receivedChecksum = value;
+  }
+
+  [JS]
+  public void TakeRect(BenchRect value)
+  {
+    receivedCount = 2;
+    receivedChecksum = value.Width + value.Height;
+  }
+
+  // The union take methods report the number of the case that decoded, counted from 1, and a
+  // checksum of its payload, so a row that picks the wrong case does not verify.
+  [JS]
+  public void TakeAmount(BenchAmount value)
+  {
+    (receivedCount, receivedChecksum) = value switch
+    {
+      BenchAmount.Whole whole => (1, whole.Value),
+      BenchAmount.Fraction fraction => (2, fraction.Value),
+      _ => (-1, -1),
+    };
+  }
+
+  [JS]
+  public void TakeShape(BenchShape value)
+  {
+    (receivedCount, receivedChecksum) = value switch
+    {
+      BenchShape.Round round => (1, round.Value.Radius),
+      BenchShape.Rectangle rectangle => (2, rectangle.Value.Width + rectangle.Value.Height),
+      _ => (-1, -1),
+    };
+  }
+
+  [JS]
+  public void TakeLink(BenchLink value)
+  {
+    (receivedCount, receivedChecksum) = value switch
+    {
+      BenchLink.Address address => (1, address.Value.OriginalString.Length),
+      BenchLink.Text text => (2, text.Value.Length),
+      _ => (-1, -1),
+    };
+  }
+
+  [JS]
+  public void TakeItems(BenchItems value)
+  {
+    (receivedCount, receivedChecksum) = value switch
+    {
+      BenchItems.Numbers numbers => (1, numbers.Value.Count + numbers.Value[0] + numbers.Value[^1]),
+      BenchItems.Named named => (2, named.Value.Name.Length),
+      _ => (-1, -1),
+    };
+  }
+
+  [JS]
+  public void TakeAmounts(IReadOnlyList<BenchAmount> value)
+  {
+    var wholes = 0;
+    for (var i = 0; i < value.Count; i++)
+    {
+      if (value[i] is BenchAmount.Whole)
+      {
+        wholes++;
+      }
+    }
+    receivedCount = value.Count;
+    receivedChecksum = wholes;
   }
 
   [JS]
