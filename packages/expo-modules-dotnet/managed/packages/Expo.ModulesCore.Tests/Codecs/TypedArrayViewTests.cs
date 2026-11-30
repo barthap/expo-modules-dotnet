@@ -202,4 +202,62 @@ public sealed class TypedArrayViewTests
     Assert.Throws<ArgumentOutOfRangeException>(() => new Float32Array(buffer, byteOffset, byteLength));
     Assert.Equal(8, buffer.ByteLength);
   }
+
+  [Fact]
+  public void DataViewIsAByteViewThatIsNotATypedArray()
+  {
+    using var fixture = HermesRuntimeFixture.Create();
+
+    Assert.False(typeof(TypedArray).IsAssignableFrom(typeof(DataView)));
+    var view = DataView.Allocate(4);
+    Assert.Equal(new byte[4], view.ToArray());
+    view.WithBytes(bytes => bytes[1] = 7);
+    using var retained = view.Retain();
+    view.Dispose();
+    view.Dispose();
+    Assert.Equal(new byte[] { 0, 7, 0, 0 }, retained.ToArray());
+    Assert.Equal(4, retained.ByteLength);
+    Assert.Throws<ObjectDisposedException>(() => view.ByteLength);
+    Assert.Throws<ArgumentOutOfRangeException>(() => DataView.Allocate(-1));
+
+    var source = new byte[] { 1, 2 };
+    using var copied = DataView.CopyFrom(source);
+    source[0] = 9;
+    Assert.Equal(new byte[] { 1, 2 }, copied.ToArray());
+  }
+
+  [Theory]
+  [InlineData(3, 5, true)]
+  [InlineData(0, 0, true)]
+  [InlineData(4, 5, false)]
+  [InlineData(-1, 1, false)]
+  public void DataViewConstructorChecksBoundsOnly(int byteOffset, int byteLength, bool valid)
+  {
+    using var fixture = HermesRuntimeFixture.Create();
+    using var buffer = ArrayBuffer.CopyFrom(new byte[8]);
+
+    if (valid)
+    {
+      using var view = new DataView(buffer.Retain(), byteOffset, byteLength);
+      Assert.Equal(byteOffset, view.ByteOffset);
+      Assert.Equal(byteLength, view.ByteLength);
+    }
+    else
+    {
+      Assert.Throws<ArgumentOutOfRangeException>(() => new DataView(buffer, byteOffset, byteLength));
+    }
+  }
+
+  [Fact]
+  public async Task DataViewByteAccessIsSyncAndAsync()
+  {
+    var ct = TestContext.Current.CancellationToken;
+    using var fixture = HermesRuntimeFixture.Create();
+    using var view = DataView.CopyFrom(new byte[] { 0, 1, 2 });
+
+    Assert.Equal(3, view.WithReadOnlyBytes(bytes => bytes.Length));
+    await view.WithBytesAsync(bytes => bytes[0] = 5, ct);
+    Assert.Equal(new byte[] { 5, 1, 2 }, await view.ToArrayAsync(ct));
+    Assert.Equal(1, await view.WithReadOnlyBytesAsync(bytes => bytes[1], ct));
+  }
 }
