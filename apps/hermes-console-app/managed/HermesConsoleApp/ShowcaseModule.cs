@@ -45,6 +45,24 @@ internal sealed partial class ShowcaseModule : Module
     return callback.Invoke(ValueTuple.Create($"C# sent {value}"));
   }
 
+  [JS("normalizeSamples")]
+  public void NormalizeSamples(Float32Array samples) =>
+      samples.WithElements(elements =>
+      {
+        var peak = 0f;
+        foreach (var sample in elements)
+        {
+          peak = MathF.Max(peak, MathF.Abs(sample));
+        }
+        if (peak > 0f)
+        {
+          for (var index = 0; index < elements.Length; index++)
+          {
+            elements[index] /= peak;
+          }
+        }
+      });
+
   [JS("emitStatusAsync")]
   public Task EmitStatusAsync(string label)
   {
