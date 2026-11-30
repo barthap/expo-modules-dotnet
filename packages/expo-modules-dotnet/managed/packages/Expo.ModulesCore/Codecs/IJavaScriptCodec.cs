@@ -18,7 +18,8 @@ public interface IJavaScriptCodec<T>
   /// <remarks>
   /// Generated bindings call this for a decoded argument after the module call and for a returned
   /// value after it is encoded. A leaf is a <see cref="JavaScriptValue"/>, an
-  /// <see cref="ArrayBuffer"/>, or a <see cref="Uint8Array"/>. The default releases nothing.
+  /// <see cref="ArrayBuffer"/>, a <see cref="TypedArray"/> of any kind, or a
+  /// <see cref="DataView"/>. The default releases nothing.
   /// Release is idempotent and accepts a null value.
   /// </remarks>
   static virtual void Release(T value) { }

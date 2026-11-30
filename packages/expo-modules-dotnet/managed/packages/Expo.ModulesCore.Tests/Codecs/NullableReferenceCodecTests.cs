@@ -285,6 +285,39 @@ public sealed class NullableReferenceCodecTests
     });
   }
 
+  // A symbol and a bigint read as kind Undefined in the bridge, so every nullable codec decodes them
+  // to null, as it decodes null and undefined. These rows pin that limit for the typed array and
+  // DataView nullables.
+  [Theory]
+  [InlineData("null")]
+  [InlineData("undefined")]
+  [InlineData("Symbol('x')")]
+  [InlineData("5n")]
+  public void TypedArrayAndDataViewNullablesDecodeNullishToNull(string expression)
+  {
+    using var fixture = HermesRuntimeFixture.Create();
+
+    fixture.Runtime.Execute(runtime =>
+    {
+      using var value = fixture.Evaluate(expression, "nullable-typed-array.js");
+      var c = CodecTestContext.Unused;
+      Assert.Null(NullableReferenceCodec<Int8Array, Int8ArrayCodec>.Decode(value.Ref, runtime, c));
+      Assert.Null(NullableReferenceCodec<Uint8Array, Uint8ArrayCodec>.Decode(value.Ref, runtime, c));
+      Assert.Null(NullableReferenceCodec<Uint8ClampedArray, Uint8ClampedArrayCodec>.Decode(value.Ref, runtime, c));
+      Assert.Null(NullableReferenceCodec<Int16Array, Int16ArrayCodec>.Decode(value.Ref, runtime, c));
+      Assert.Null(NullableReferenceCodec<Uint16Array, Uint16ArrayCodec>.Decode(value.Ref, runtime, c));
+      Assert.Null(NullableReferenceCodec<Int32Array, Int32ArrayCodec>.Decode(value.Ref, runtime, c));
+      Assert.Null(NullableReferenceCodec<Uint32Array, Uint32ArrayCodec>.Decode(value.Ref, runtime, c));
+      Assert.Null(NullableReferenceCodec<Float32Array, Float32ArrayCodec>.Decode(value.Ref, runtime, c));
+      Assert.Null(NullableReferenceCodec<Float64Array, Float64ArrayCodec>.Decode(value.Ref, runtime, c));
+      Assert.Null(NullableReferenceCodec<BigInt64Array, BigInt64ArrayCodec>.Decode(value.Ref, runtime, c));
+      Assert.Null(NullableReferenceCodec<BigUint64Array, BigUint64ArrayCodec>.Decode(value.Ref, runtime, c));
+      Assert.Null(NullableReferenceCodec<TypedArray, TypedArrayCodec>.Decode(value.Ref, runtime, c));
+      Assert.Null(NullableReferenceCodec<DataView, DataViewCodec>.Decode(value.Ref, runtime, c));
+      return true;
+    });
+  }
+
   /// <summary>Fails on every conversion so a delegating call is impossible to miss.</summary>
   private readonly struct ThrowingStringCodec : IJavaScriptCodec<string>
   {
