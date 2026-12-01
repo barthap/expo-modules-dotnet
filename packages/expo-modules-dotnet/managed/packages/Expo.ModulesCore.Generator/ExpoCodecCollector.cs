@@ -25,6 +25,8 @@ internal sealed class ExpoCodecCollector
 
   public List<ExpoGeneratedTupleCodecModel> Tuples { get; } = new();
 
+  public List<ExpoGeneratedDelegateCodecModel> Delegates { get; } = new();
+
   // The unions whose analysis is running, and the ones that analysis reached again. Forks share
   // this state, so a union that reaches itself through any codec path is caught on re-entry.
   public UnionAnalysisState UnionAnalysis { get; private set; } = new();
@@ -37,6 +39,7 @@ internal sealed class ExpoCodecCollector
     fork.Unions.AddRange(Unions);
     fork.Enums.AddRange(Enums);
     fork.Tuples.AddRange(Tuples);
+    fork.Delegates.AddRange(Delegates);
     return fork;
   }
 
@@ -51,6 +54,8 @@ internal sealed class ExpoCodecCollector
     Enums.AddRange(fork.Enums);
     Tuples.Clear();
     Tuples.AddRange(fork.Tuples);
+    Delegates.Clear();
+    Delegates.AddRange(fork.Delegates);
   }
 }
 

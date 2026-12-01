@@ -129,6 +129,7 @@ public sealed partial class ExpoModulesGenerator
         new EquatableArray<ExpoGeneratedRecordCodecModel>(codecs.Records),
         new EquatableArray<ExpoGeneratedUnionCodecModel>(codecs.Unions),
         new EquatableArray<ExpoGeneratedTupleCodecModel>(codecs.Tuples),
+        new EquatableArray<ExpoGeneratedDelegateCodecModel>(codecs.Delegates),
         new EquatableArray<ExpoGeneratedEnumCodecModel>(codecs.Enums),
         new EquatableArray<ExpoDiagnosticModel>(diagnostics)
     );

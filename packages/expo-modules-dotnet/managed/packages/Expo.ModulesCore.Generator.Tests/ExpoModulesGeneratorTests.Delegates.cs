@@ -1,3 +1,5 @@
+using System.Security.Cryptography;
+using System.Text;
 using Microsoft.CodeAnalysis;
 using Xunit;
 
@@ -121,5 +123,96 @@ public sealed partial class ExpoModulesGeneratorTests
 
     var diagnostic = Assert.Single(result.GeneratorDiagnostics!, item => item.Id == "EXPOJSI023");
     Assert.Contains("inside a composed codec", diagnostic.GetMessage(), StringComparison.Ordinal);
+  }
+
+  // The codec type name of a delegate type: the first 16 bytes of the SHA-256 of the key's UTF-8
+  // bytes, as uppercase hex. The key is the codec type-argument text of the delegate type.
+  private static string DelegateCodecName(string key) =>
+      "DelegateCodec_" + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(key)), 0, 16);
+
+  [Theory]
+  [InlineData("[JS] public int M(Func<int, int> f) => f(1);", "global::System.Func<int, int>", "return (arg1) => callback.Invoke(global::System.ValueTuple.Create(arg1));")]
+  [InlineData("[JS] public void M(Action a) => a();", "global::System.Action", "return () => { callback.Invoke(global::System.ValueTuple.Create()); };")]
+  [InlineData("[JS] public void M(Action<string> a) => a(\"x\");", "global::System.Action<string>", "IgnoredResultCodec")]
+  [InlineData("[JS] public Task M(Func<Task> f) => f();", "global::System.Func<global::System.Threading.Tasks.Task>", "return () => callback.InvokeAndAwaitAsync(global::System.ValueTuple.Create());")]
+  [InlineData("[JS] public Task<int> M(Func<int, Task<int>> f) => f(1);", "global::System.Func<int, global::System.Threading.Tasks.Task<int>>", "callback.InvokeAndAwaitAsync(global::System.ValueTuple.Create(arg1))")]
+  [InlineData("[JS] public int M(Func<int, int, int, int, int, int, int, int, int> f) => f(1, 2, 3, 4, 5, 6, 7, 8);", "global::System.Func<int, int, int, int, int, int, int, int, int>", "(int, int, int, int, int, int, int, int)")]
+  public void EachDelegateFamilyEmitsOneCodec(string member, string key, string expectedText)
+  {
+    var result = GeneratorTestHost.Run(ModuleSource(string.Empty, member));
+
+    Assert.Empty(GeneratorDiagnosticIds(result));
+    AssertNoCompilerDiagnostics(result);
+    var text = GeneratedText(result);
+    Assert.Contains($"private static class {DelegateCodecName(key)}", text, StringComparison.Ordinal);
+    Assert.Contains(expectedText, text, StringComparison.Ordinal);
+    Assert.DoesNotContain("DynamicInvoke", text, StringComparison.Ordinal);
+    Assert.DoesNotContain("object?[]", text, StringComparison.Ordinal);
+  }
+
+  // Records, enums, nullable values and leaves resolve through the generated codecs, at every arity.
+  [Fact]
+  public void DelegateArgumentsAndResultsUseGeneratedCodecs()
+  {
+    var result = GeneratorTestHost.Run(ModuleSource(
+        "public sealed record Opts(string Label, int Count); public enum Mode { A, B }",
+        """
+        [JS] public string A(Func<Opts, string> f) => f(new Opts("a", 1));
+        [JS] public Mode B(Func<Mode, Mode> f) => f(Mode.A);
+        [JS] public int? C(Func<int?, int?> f) => f(null);
+        [JS] public void D(Action<ArrayBuffer> f, Func<JavaScriptValue> g) { }
+        [JS] public Task<Opts> E(Func<Task<Opts>> f) => f();
+        """));
+
+    Assert.Empty(GeneratorDiagnosticIds(result));
+    AssertNoCompilerDiagnostics(result);
+  }
+
+  // A delegate is context-retained: the binding never releases it at invocation end.
+  [Fact]
+  public void DelegateParametersAreNotReleased()
+  {
+    var result = GeneratorTestHost.Run(ModuleSource(
+        string.Empty, "[JS] public void M(Action<ArrayBuffer> a, Func<int, Task> b) { }"));
+
+    AssertNoCompilerDiagnostics(result);
+    Assert.DoesNotContain("CodecRelease", GeneratedText(result), StringComparison.Ordinal);
+  }
+
+  // One codec per distinct delegate type, also across modules and shared objects.
+  [Fact]
+  public void OneDelegateTypeEmitsOneCodec()
+  {
+    var result = GeneratorTestHost.Run(ModuleSource(
+        string.Empty, "[JS] public int M(Func<int, int> f) => 0; [JS] public int N(Func<int, int> g) => 0;"));
+
+    AssertNoCompilerDiagnostics(result);
+    var text = GeneratedText(result);
+    var declaration = $"private static class {DelegateCodecName("global::System.Func<int, int>")}";
+    Assert.Equal(text.IndexOf(declaration, StringComparison.Ordinal), text.LastIndexOf(declaration, StringComparison.Ordinal));
+  }
+
+  // The [Event] shapes Func<Task> and Func<T, Task> keep their event output.
+  [Fact]
+  public void EventPropertiesAreNotDelegateParameters()
+  {
+    var result = GeneratorTestHost.Run(ModuleSource(
+        string.Empty,
+        "[Event] public partial Func<string, Task> OnStatus { get; } [JS] public Task M(Func<string, Task> f) => f(\"x\");"));
+
+    Assert.Empty(GeneratorDiagnosticIds(result));
+    AssertNoCompilerDiagnostics(result);
+    var text = GeneratedText(result);
+    Assert.Contains(DelegateCodecName("global::System.Func<string, global::System.Threading.Tasks.Task>"), text, StringComparison.Ordinal);
+  }
+
+  [Fact]
+  public void SharedObjectMembersTakeDelegates()
+  {
+    var result = GeneratorTestHost.Run(SharedObjectMemberSource(
+        "[JS] public Entry(Func<int, int> seed) { } [JS] public void Report(Action<string> sink) => sink(\"x\");"));
+
+    Assert.Empty(GeneratorDiagnosticIds(result));
+    AssertNoCompilerDiagnostics(result);
   }
 }

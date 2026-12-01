@@ -22,6 +22,7 @@ internal sealed record ExpoModuleModel(
     EquatableArray<ExpoGeneratedRecordCodecModel> RecordCodecs,
     EquatableArray<ExpoGeneratedUnionCodecModel> UnionCodecs,
     EquatableArray<ExpoGeneratedTupleCodecModel> TupleCodecs,
+    EquatableArray<ExpoGeneratedDelegateCodecModel> DelegateCodecs,
     EquatableArray<ExpoGeneratedEnumCodecModel> EnumCodecs,
     EquatableArray<ExpoDiagnosticModel> Diagnostics);
 
@@ -192,6 +193,30 @@ internal sealed record ExpoGeneratedTupleCodecModel(
     bool IsLabeled,
     EquatableArray<ExpoGeneratedRecordFieldModel> Elements,
     ExpoResourceOwnership ResourceOwnership);
+
+// The four delegate families: Action, Func<..., R>, Func<..., Task> and Func<..., Task<R>>.
+internal enum ExpoDelegateFamily
+{
+  Void,
+  Value,
+  Task,
+  TaskOfResult,
+}
+
+// One generated delegate codec. DelegateTypeName is the codec type-argument text of the delegate
+// type with its nullable annotations: it is the dedupe key and the Decode return type, so a
+// delegate type and its nullable form get two codecs. ResultCodec is null for Void and Task, whose
+// JavaScript result the codec ignores through IgnoredResultCodec. The arity is the count of
+// ParameterTypeNames.
+internal sealed record ExpoGeneratedDelegateCodecModel(
+    string CodecTypeName,
+    string DelegateTypeName,
+    ExpoDelegateFamily Family,
+    bool IsNullable,
+    EquatableArray<string> ParameterTypeNames,
+    EquatableArray<ExpoCodecDescriptor> ParameterCodecs,
+    string ResultTypeName,
+    ExpoCodecDescriptor? ResultCodec);
 
 // One generated string-enum codec, deduplicated by EnumTypeName like record codecs. Members are in
 // declaration order and keep both the C# name and the JavaScript string.

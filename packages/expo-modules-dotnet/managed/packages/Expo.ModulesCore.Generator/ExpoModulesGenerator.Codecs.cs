@@ -768,6 +768,13 @@ public sealed partial class ExpoModulesGenerator
       return callbackCodec;
     }
 
+    // A delegate is a decode-only, context-retained static helper like a callback, so
+    // AsCompositeChildCodec keeps it out of every generic position.
+    if (IsDelegateType(typeSymbol))
+    {
+      return TryGetDelegateCodec(typeSymbol, diagnostics, codecs);
+    }
+
     // A shared-object type without a valid concrete class has no codec here; the analysis that owns
     // the position reports it.
     if (IsSharedObjectRelatedType(typeSymbol))
