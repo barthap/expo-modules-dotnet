@@ -354,7 +354,6 @@ public sealed partial class ExpoModulesGenerator
     return UnionCodecDescriptor(analysis.Model);
   }
 
-  // The JavaScript kinds a payload type decodes. None means the type is not a union payload.
   // A list element or dictionary value that is object or JavaScriptObject, directly or through
   // nested lists and dictionaries. A record or a tuple ends the walk: it is an ordinary payload.
   private static bool IsOrHoldsFreeFormOrObjectHandle(ITypeSymbol type) =>
@@ -378,6 +377,7 @@ public sealed partial class ExpoModulesGenerator
     };
   }
 
+  // The JavaScript kinds a payload type decodes. None means the type is not a union payload.
   private static ExpoJavaScriptKinds GetUnionPayloadKinds(ITypeSymbol payloadType, ExpoCodecCollector codecs)
   {
     var name = payloadType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);

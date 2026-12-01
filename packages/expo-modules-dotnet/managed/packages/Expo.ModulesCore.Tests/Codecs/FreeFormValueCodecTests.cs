@@ -62,8 +62,8 @@ public sealed class FreeFormValueCodecTests
     Assert.Equal(expected, Show(DecodeNullable(source)));
   }
 
-  // Owner decision 5 lists these as values that decode with no error, because their tag is
-  // [object Object]. The engine facts are pinned in FreeFormRuntimeFactsTests.
+  // These values decode with no error, because their tag is [object Object]. The engine facts are
+  // pinned in FreeFormRuntimeFactsTests.
   [Fact]
   public void APromiseDecodesFromItsEnumerableOwnProperties()
   {
@@ -133,6 +133,32 @@ public sealed class FreeFormValueCodecTests
       Assert.Equal(before, fixture.Counters.OwnedValuesTracked);
       return true;
     });
+  }
+
+  // The traversal copies an array with one call of Array.prototype.slice. A traversal that called
+  // AsArray on the value would not call it, and it would pass every other test-host test, because
+  // the test-host Hermes accepts a Proxy over an array there. The Hermes of React Native 0.81 does
+  // not. The test host Hermes slice does not read "constructor" of the value, so the test counts
+  // the calls of a replaced slice instead.
+  [Fact]
+  public void AnArrayIsCopiedWithOneSliceCallNotReadThroughAsArrayOnTheValue()
+  {
+    using var fixture = HermesRuntimeFixture.Create();
+
+    var result = fixture.Runtime.Execute(runtime =>
+    {
+      using var proxy = fixture.Evaluate(
+          "globalThis.sliceCalls = 0; globalThis.sliceThis = ''; const original = Array.prototype.slice; " +
+          "Array.prototype.slice = function (...args) { globalThis.sliceCalls++; " +
+          "globalThis.sliceThis = String(Array.isArray(this)); return original.apply(this, args); }; " +
+          "new Proxy([1, 'a'], {})",
+          "free-form-slice-spy.js");
+      var decoded = FreeFormValueCodec.Decode(proxy.Ref, runtime, CodecTestContext.Unused);
+      using var calls = fixture.Evaluate("sliceCalls + ':' + sliceThis", "free-form-slice-spy-read.js");
+      return Show(decoded) + "|" + calls.AsString();
+    });
+
+    Assert.Equal("[d:1,s:a]|1:true", result);
   }
 
   [Fact]

@@ -34,6 +34,21 @@ public sealed class FreeFormModuleTests
     Assert.Equal(0, FreeFormScenariosModule.Calls);
   }
 
+  // A read error reaches JavaScript through generated glue with the path, then the cause chain.
+  [Fact]
+  public void AJavaScriptErrorDuringTheReadReachesJavaScriptWithThePathAndTheCause()
+  {
+    FreeFormScenariosModule.Calls = 0;
+
+    var text = Read("t(() => m.bag({ user: { get a() { throw new Error('boom'); } } }))");
+
+    const string Expected =
+        "ERR:Cannot read a JavaScript value as a free-form value, because JavaScript threw an error. (path: user.a)\n→ Caused by: Native JSI error ";
+    Assert.StartsWith(Expected, text, StringComparison.Ordinal);
+    Assert.Contains("boom", text, StringComparison.Ordinal);
+    Assert.Equal(0, FreeFormScenariosModule.Calls);
+  }
+
   [Fact]
   public void ASharedObjectInstanceDecodesAsAnEmptyDictionary()
   {

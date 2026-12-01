@@ -421,10 +421,10 @@ and then the JavaScript message.
 
 The codec SHALL look up `Array.isArray`, `Array.prototype.slice`,
 `ArrayBuffer.isView`, `Object.keys` and `Object.prototype.toString` at most once
-in a decode call, and only when the value contains an object. A missing or
-replaced one of them SHALL throw at the first object. The codec SHALL dispose
-every wrapper it creates on success and on failure, the copy of an array
-included. It SHALL use no `Type.GetType`, `Activator`, `MakeGenericType`,
+in a decode call, and only when the value contains an object. A missing one of
+them, or one that is not a function, SHALL throw at the first object. The codec
+SHALL dispose every wrapper it creates on success and on failure, the copy of an
+array included. It SHALL use no `Type.GetType`, `Activator`, `MakeGenericType`,
 `MethodInfo`, `dynamic` or JSON, and no native or ABI surface SHALL be added for
 it.
 
@@ -455,9 +455,7 @@ an array with no `get` trap returns `undefined`, so a read by name decoded `new
 Proxy([1, "a"], {})` as `[null, null]`. `AsArray` with `slice` only when
 `AsArray` throws was rejected, because that path never runs on the test host and
 no test would cover it. The cost is one JavaScript call and one copy for each
-array node. Measured on the test host with a debug build and a 100-number array:
-100 property reads took about 57 us, one `slice` call with 100 indexed reads
-about 47 us, and `AsArray` with 100 indexed reads about 46 us.
+array node, so a Proxy over an array reads correctly on every engine.
 
 #### Scenario: Every accepted shape decodes
 - **GIVEN** a method `object? Echo(object? value)` that returns a description of

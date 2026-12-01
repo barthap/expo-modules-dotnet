@@ -153,7 +153,7 @@ internal sealed class FreeFormValues : IDisposable
   {
     using var copy = Slice(target);
     var length = copy.Length;
-    var result = new List<object?>((int)length);
+    var result = new List<object?>(checked((int)length));
     for (uint index = 0; index < length; index++)
     {
       path.Add(PathSegment.At((int)index));

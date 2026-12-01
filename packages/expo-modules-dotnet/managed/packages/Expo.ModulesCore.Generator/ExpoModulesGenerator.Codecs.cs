@@ -376,7 +376,6 @@ public sealed partial class ExpoModulesGenerator
   private static bool IsTypedArrayKindName(string name) =>
       name != TypedArrayMetadataName && name != DataViewMetadataName && ViewCodecs.ContainsKey(name);
 
-  // The ten numeric special types that NumberCodec<T> decodes.
   // @ref docs/specs/modules-core-codecs.md "Free-Form Values Decode To Plain Managed Values"
   // A list element or dictionary value of type object makes the container free-form: one traversal
   // decodes the whole value, so the container never composes JavaScriptArrayCodec or
@@ -391,6 +390,7 @@ public sealed partial class ExpoModulesGenerator
   private static bool IsFreeFormElement(ITypeSymbol elementType) =>
       IsObjectType(elementType) && elementType.NullableAnnotation != NullableAnnotation.NotAnnotated;
 
+  // The ten numeric special types that NumberCodec<T> decodes.
   private static bool IsNumberSpecialType(SpecialType specialType) =>
       specialType is
           SpecialType.System_SByte or
