@@ -441,4 +441,108 @@ public sealed partial class ExpoModulesGeneratorTests
         "Record 'Holder' field 'Pair' of type '(global::Expo.JSI.JavaScriptValue V, int N)' cannot have a default value because the type holds a JavaScriptValue",
         diagnostic.GetMessage());
   }
+
+  private static string TupleUnion(string cases, string declarations = "") =>
+      declarations + " [Union] public abstract record Pick { " + cases + " }";
+
+  [Fact]
+  public void TuplePayloadsAreUnionCasesOfKindObject()
+  {
+    var result = GeneratorTestHost.Run(ModuleSource(
+        TupleUnion("public sealed record Pair((double, double) Value) : Pick; public sealed record Label(string Value) : Pick; " +
+                   "public sealed record Point((double X, double Y) Value) : Pick;"),
+        "[JS] public Pick Echo(Pick value) => value;"));
+
+    Assert.Empty(GeneratorDiagnosticIds(result));
+    AssertNoCompilerErrors(result);
+    var text = GeneratedText(result);
+    Assert.Contains(TupleCodecDeclaration("(double, double)"), text, StringComparison.Ordinal);
+    // EmitUnionCodec passes the payload names as a string array to UnionCaseMismatchException.
+    Assert.Contains("new[] { \"(double, double)\", \"string\", \"(double X, double Y)\" }", text, StringComparison.Ordinal);
+  }
+
+  // EXPOJSI031 compares payload types with SymbolEqualityComparer.Default: the long form is the same
+  // type, different names are different types.
+  [Theory]
+  [InlineData("public sealed record A((int, int) Value) : Pick; public sealed record B(ValueTuple<int, int> Value) : Pick;", "EXPOJSI031")]
+  [InlineData("public sealed record A((int X, int Y) Value) : Pick; public sealed record B((int A, int B) Value) : Pick;", null)]
+  public void DuplicateTuplePayloadsCompareByTypeAndNames(string cases, string? expected)
+  {
+    var result = GeneratorTestHost.Run(ModuleSource(TupleUnion(cases), "[JS] public int Ok() => 0;"));
+
+    AssertNoCompilerErrors(result);
+    Assert.Equal(expected is null ? Array.Empty<string>() : new[] { expected }, GeneratorDiagnosticIds(result));
+  }
+
+  // Unreachable rules 6, 7, 8, and 10 for tuple payloads. Each later case decodes only values that
+  // the earlier case also decodes.
+  [Theory]
+  [InlineData("public sealed record A((JavaScriptValue X, JavaScriptValue Y) Value) : Pick; public sealed record B(Xy Value) : Pick;")]
+  [InlineData("public sealed record A(IReadOnlyList<JavaScriptValue> Value) : Pick; public sealed record B((int, int) Value) : Pick;")]
+  [InlineData("public sealed record A(IReadOnlyList<int> Value) : Pick; public sealed record B((int, int) Value) : Pick;")]
+  [InlineData("public sealed record A(IReadOnlyList<int?> Value) : Pick; public sealed record B((int, int) Value) : Pick;")]
+  [InlineData("public sealed record A((int X, int Y) Value) : Pick; public sealed record B((int X, int Y, string Z) Value) : Pick;")]
+  [InlineData("public sealed record A((int X, int Y) Value) : Pick; public sealed record B(Xy Value) : Pick;")]
+  [InlineData("public sealed record A(Xy Value) : Pick; public sealed record B((int X, int Y) Value) : Pick;")]
+  [InlineData("public sealed record A((int X, int? Y) Value) : Pick; public sealed record B((int X, int Y) Value) : Pick;")]
+  [InlineData("public sealed record A((int, int?) Value) : Pick; public sealed record B((int, int) Value) : Pick;")]
+  [InlineData("public sealed record A((JavaScriptValue, int) Value) : Pick; public sealed record B((string, int) Value) : Pick;")]
+  public void LaterTupleCaseThatTheEarlierCaseAlwaysTakesIsUnreachable(string cases)
+  {
+    var result = GeneratorTestHost.Run(ModuleSource(
+        TupleUnion(cases, "public sealed record Xy(int X, int Y);"),
+        "[JS] public int Ok() => 0;"));
+
+    AssertNoCompilerErrors(result);
+    Assert.Equal(new[] { "EXPOJSI032" }, GeneratorDiagnosticIds(result));
+    Assert.Contains("'B'", result.GeneratorDiagnostics![0].GetMessage(), StringComparison.Ordinal);
+  }
+
+  [Theory]
+  [InlineData("public sealed record A(IReadOnlyList<string> Value) : Pick; public sealed record B((int, int) Value) : Pick;")]
+  [InlineData("public sealed record A((int, int) Value) : Pick; public sealed record B((int, int, int) Value) : Pick;")]
+  [InlineData("public sealed record A((double X, double Y) Value) : Pick; public sealed record B((double, double) Value) : Pick;")]
+  [InlineData("public sealed record A((int X, int Y) Value) : Pick; public sealed record B((int X, string Y) Value) : Pick;")]
+  [InlineData("public sealed record A((int, int) Value) : Pick; public sealed record B((int, int?) Value) : Pick;")]
+  [InlineData("public sealed record A(IReadOnlyList<(int X, int Y)> Value) : Pick; public sealed record B(IReadOnlyList<(int A, int B)> Value) : Pick;")]
+  public void LaterTupleCaseThatCanStillBeChosenIsReachable(string cases)
+  {
+    var result = GeneratorTestHost.Run(ModuleSource(TupleUnion(cases), "[JS] public int Ok() => 0;"));
+
+    AssertNoCompilerErrors(result);
+    Assert.Empty(GeneratorDiagnosticIds(result));
+  }
+
+  // An invalid tuple in a payload reports only EXPOJSI030 for the case, once per union declaration,
+  // also when no member uses the union. The tuple can be the payload, in a list, or in a record field.
+  [Theory]
+  [InlineData("public sealed record Bad((int a, int) Value) : Pick;")]
+  [InlineData("public sealed record Bad(IReadOnlyList<(int a, int)> Value) : Pick;")]
+  [InlineData("public sealed record Bad(Holder Value) : Pick;")]
+  public void InvalidTupleInAUnionPayloadIsAnInvalidCase(string badCase)
+  {
+    var result = GeneratorTestHost.Run(ModuleSource(
+        TupleUnion(badCase + " public sealed record Text(string Value) : Pick;", "public sealed record Holder((int a, int) Pair);"),
+        "[JS] public int Ok() => 0;"));
+
+    AssertNoCompilerErrors(result);
+    Assert.Equal(new[] { "EXPOJSI030" }, GeneratorDiagnosticIds(result));
+    Assert.Equal(
+        "Type 'Expo.TestModules.Pick.Bad' is not a valid case of union 'Expo.TestModules.Pick': its payload holds tuple '(int a, int)', which cannot cross to JavaScript: it names some elements but not all; name every element to cross as an object, or none to cross as an array",
+        result.GeneratorDiagnostics![0].GetMessage());
+  }
+
+  [Fact]
+  public void UsedUnionWithAnInvalidTuplePayloadReportsNoEXPOJSI039()
+  {
+    var result = GeneratorTestHost.Run(ModuleSource(
+        TupleUnion("public sealed record Bad((int a, int) Value) : Pick; public sealed record Text(string Value) : Pick;"),
+        "[JS] public int M(Pick value) => 0;"));
+
+    AssertNoCompilerErrors(result);
+    var ids = GeneratorDiagnosticIds(result);
+    Assert.Single(ids, id => id == "EXPOJSI030");
+    Assert.Contains("EXPOJSI001", ids);
+    Assert.DoesNotContain("EXPOJSI039", ids);
+  }
 }

@@ -402,6 +402,12 @@ public sealed partial class ExpoModulesGenerator
       return ExpoJavaScriptKinds.Object;
     }
 
+    // A tuple payload reaches here only when its codec resolved, so it has two or more elements.
+    if (payloadType is INamedTypeSymbol { IsTupleType: true })
+    {
+      return ExpoJavaScriptKinds.Object;
+    }
+
     if (payloadType is INamedTypeSymbol namedType &&
         namedType.ConstructedFrom.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat) is
             "global::System.Collections.Generic.IReadOnlyList<T>" or
@@ -454,10 +460,10 @@ public sealed partial class ExpoModulesGenerator
       "global::System.Collections.Generic.IReadOnlyList<global::Expo.JSI.JavaScriptValue>";
 
   // True when `earlier` always takes every value that `later` could take, so `later` is never
-  // chosen. Rules 1 to 9 of the unreachable-case list in
+  // chosen. Rules 1 to 10 of the unreachable-case list in
   // `### Requirement: Named Unions Decode Cases In Declaration Order`; rule 8 also reads the record
-  // field kind, because a defaulted or optional earlier field does not make the earlier record fail
-  // where a later one would decode.
+  // field kind and the tuple element kind, because a defaulted or optional earlier field does not
+  // make the earlier record or tuple fail where a later one would decode.
   private static bool AlwaysTakesFirst(
       UnionCaseCandidate earlier,
       UnionCaseCandidate later,
@@ -506,23 +512,46 @@ public sealed partial class ExpoModulesGenerator
       return true;
     }
 
-    // 6. A JavaScriptValue dictionary, or a record of JavaScriptValue fields only, takes every object.
+    // A tuple model is found by the candidate's ValueTypeName, the tuple key, which keeps element
+    // names and nullable annotations. The FullyQualifiedFormat name drops nullable annotations.
+    var earlierTuple = codecs.Tuples.FirstOrDefault(model => model.TupleTypeName == earlier.Codec.ValueTypeName);
+    var laterTuple = codecs.Tuples.FirstOrDefault(model => model.TupleTypeName == later.Codec.ValueTypeName);
+
+    // 6. A JavaScriptValue dictionary, or a record or labeled tuple of JavaScriptValue members only,
+    //    takes every object.
     var earlierRecord = codecs.Records.FirstOrDefault(model => model.RecordTypeName == earlierName);
     if (later.Kinds == ExpoJavaScriptKinds.Object &&
         (earlierName is JavaScriptValueDictionaryName or JavaScriptValueReadOnlyDictionaryName ||
          earlierRecord is not null &&
-         earlierRecord.Fields.Values.All(field => field.Codec.ValueTypeName == JavaScriptValueMetadataName)))
+         earlierRecord.Fields.Values.All(field => field.Codec.ValueTypeName == JavaScriptValueMetadataName) ||
+         earlierTuple is { IsLabeled: true } &&
+         earlierTuple.Elements.Values.All(element => element.Codec.ValueTypeName == JavaScriptValueMetadataName)))
     {
       return true;
     }
 
-    // 7. A JavaScriptValue list takes every array.
-    if (earlierName == JavaScriptValueListName &&
-        laterType is INamedTypeSymbol laterNamed &&
+    // 7. A JavaScriptValue list takes every array, and a list of E takes an unlabeled tuple whose
+    //    every element is E or the type E is the nullable form of.
+    var laterIsList = laterType is INamedTypeSymbol laterNamed &&
         laterNamed.ConstructedFrom.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat) ==
-        "global::System.Collections.Generic.IReadOnlyList<T>")
+        "global::System.Collections.Generic.IReadOnlyList<T>";
+    if (earlierName == JavaScriptValueListName && (laterIsList || laterTuple is { IsLabeled: false }))
     {
       return true;
+    }
+
+    if (laterTuple is { IsLabeled: false } &&
+        earlierType is INamedTypeSymbol earlierNamed &&
+        earlierNamed.ConstructedFrom.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat) ==
+        "global::System.Collections.Generic.IReadOnlyList<T>")
+    {
+      var listElementName = GetCodecTypeArgumentName(earlierNamed.TypeArguments.Single());
+      if (laterTuple.Elements.Values.All(element =>
+              element.Codec.ValueTypeName == listElementName ||
+              listElementName == element.Codec.ValueTypeName + "?"))
+      {
+        return true;
+      }
     }
 
     // 9. A TypedArray payload takes every typed array of the eleven kinds.
@@ -532,16 +561,32 @@ public sealed partial class ExpoModulesGenerator
       return true;
     }
 
-    // 8. A record takes a later record when every non-JavaScriptValue field of the earlier record
-    //    has a later field with the same JavaScript name, the same type or a type it is the nullable
-    //    form of, and, when the earlier field is required, a required later field.
+    // 10. An unlabeled tuple takes a later unlabeled tuple of the same length when every earlier
+    //     element that is not JavaScriptValue has, at the same index, the same type or a type it is
+    //     the nullable form of.
+    if (earlierTuple is { IsLabeled: false } &&
+        laterTuple is { IsLabeled: false } &&
+        earlierTuple.Elements.Values.Count == laterTuple.Elements.Values.Count &&
+        earlierTuple.Elements.Values
+            .Select((element, index) => (Earlier: element.Codec.ValueTypeName, Later: laterTuple.Elements.Values[index].Codec.ValueTypeName))
+            .All(pair => pair.Earlier == JavaScriptValueMetadataName || pair.Earlier == pair.Later || pair.Earlier == pair.Later + "?"))
+    {
+      return true;
+    }
+
+    // 8. A record or labeled tuple takes a later record or labeled tuple when every
+    //    non-JavaScriptValue field of the earlier one has a later field with the same JavaScript
+    //    name, the same type or a type it is the nullable form of, and, when the earlier field is
+    //    required, a required later field.
     var laterRecord = codecs.Records.FirstOrDefault(model =>
         model.RecordTypeName == laterType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat));
-    return earlierRecord is not null &&
-        laterRecord is not null &&
-        earlierRecord.Fields.Values
+    var earlierFields = earlierRecord?.Fields.Values ?? (earlierTuple is { IsLabeled: true } ? earlierTuple.Elements.Values : null);
+    var laterFields = laterRecord?.Fields.Values ?? (laterTuple is { IsLabeled: true } ? laterTuple.Elements.Values : null);
+    return earlierFields is not null &&
+        laterFields is not null &&
+        earlierFields
             .Where(field => field.Codec.ValueTypeName != JavaScriptValueMetadataName)
-            .All(field => laterRecord.Fields.Values.Any(other =>
+            .All(field => laterFields.Any(other =>
                 other.JavaScriptName == field.JavaScriptName &&
                 (other.Codec.ValueTypeName == field.Codec.ValueTypeName ||
                  field.Codec.ValueTypeName == other.Codec.ValueTypeName + "?") &&
@@ -633,6 +678,14 @@ public sealed partial class ExpoModulesGenerator
       var ids = enumErrors.Select(item => item.DescriptorId).Distinct().OrderBy(id => id, StringComparer.Ordinal);
       return $"its payload enum '{payloadType.ToDisplayString()}' has an invalid declaration ({string.Join(", ", ids)})";
     }
+    // EXPOJSI039 is not reported from a payload: the case carries the tuple and its reason, once
+    // per union declaration, also for an unused union.
+    var tupleError = payloadDiagnostics.FirstOrDefault(item => item.DescriptorId == ExpoModulesDiagnostics.InvalidTuple.Id);
+    if (codec is null && tupleError is not null)
+    {
+      return $"its payload holds tuple '{tupleError.Arguments.Values[0]}', which cannot cross to JavaScript: {tupleError.Arguments.Values[1]}";
+    }
+
     if (codec is not
       {
         Shape: ExpoCodecShape.JavaScriptCodec,

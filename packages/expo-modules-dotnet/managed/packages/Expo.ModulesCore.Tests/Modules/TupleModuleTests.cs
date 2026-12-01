@@ -197,6 +197,32 @@ public sealed class TupleModuleTests
     Assert.Equal("[\"Red:1\",\"none\"]", await ReadAsync(host, "[m.describeColorPair(['Red', 1]), m.describeColorPair(null)]"));
   }
 
+  [Fact]
+  public async Task TuplePayloadsDecodeAndEncodeInUnions()
+  {
+    using var host = CreateHost();
+
+    Assert.Equal(
+        "[\"pair:1.5,2\",\"label:abc\",[3,0]]",
+        await ReadAsync(host, "[m.describePairOrLabel([1.5, 2]), m.describePairOrLabel('abc'), m.makePair()]"));
+    // An array is an object, so Point is tried first and fails on the missing x.
+    Assert.Equal(
+        "[\"point:1,2\",\"range:1,2\"]",
+        await ReadAsync(host, "[m.describePointOrRange({ x: 1, y: 2 }), m.describePointOrRange([1, 2])]"));
+    Assert.Equal("\"ab:1,2\"", await ReadAsync(host, "m.describeNamedLists([{ a: 1, b: 2 }])"));
+  }
+
+  [Fact]
+  public async Task UnionMismatchShowsTuplePayloadsWithTheirNames()
+  {
+    using var host = CreateHost();
+
+    Assert.Contains(
+        "'TuplePointOrRange' expected (double X, double Y) or (double, double), but received string",
+        (await CatchAsync(host, "m.describePointOrRange('x')")).Message,
+        StringComparison.Ordinal);
+  }
+
   private static ExpoModuleTestHost CreateHost() =>
       ExpoModuleTestHost.Create(ExpoModulesProvider_Expo_ModulesCore_Tests.Register);
 

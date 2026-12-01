@@ -7,6 +7,27 @@ public sealed record TupleSegment(string Name, (int Start, int End) Range);
 
 public enum TupleColor { Red, Green }
 
+[Union]
+public abstract record TuplePairOrLabel
+{
+  public sealed record Pair((double, double) Value) : TuplePairOrLabel;
+  public sealed record Label(string Value) : TuplePairOrLabel;
+}
+
+[Union]
+public abstract record TuplePointOrRange
+{
+  public sealed record Point((double X, double Y) Value) : TuplePointOrRange;
+  public sealed record Range((double, double) Value) : TuplePointOrRange;
+}
+
+[Union]
+public abstract record TupleNamedLists
+{
+  public sealed record Xy(IReadOnlyList<(int X, int Y)> Value) : TupleNamedLists;
+  public sealed record Ab(IReadOnlyList<(int A, int B)> Value) : TupleNamedLists;
+}
+
 [ExpoSharedObject]
 public sealed partial class TupleCanvas : SharedObject
 {
@@ -161,4 +182,31 @@ public sealed partial class TupleScenariosModule : Module
 
   [JS]
   public (TupleEntry, int) EchoEntry((TupleEntry, int) pair) => pair;
+
+  [JS]
+  public string DescribePairOrLabel(TuplePairOrLabel value) => value switch
+  {
+    TuplePairOrLabel.Pair(var pair) => FormattableString.Invariant($"pair:{pair.Item1},{pair.Item2}"),
+    TuplePairOrLabel.Label(var text) => $"label:{text}",
+    _ => throw new ArgumentOutOfRangeException(nameof(value)),
+  };
+
+  [JS]
+  public TuplePairOrLabel MakePair() => new TuplePairOrLabel.Pair((3, 0));
+
+  [JS]
+  public string DescribePointOrRange(TuplePointOrRange value) => value switch
+  {
+    TuplePointOrRange.Point(var point) => FormattableString.Invariant($"point:{point.X},{point.Y}"),
+    TuplePointOrRange.Range(var range) => FormattableString.Invariant($"range:{range.Item1},{range.Item2}"),
+    _ => throw new ArgumentOutOfRangeException(nameof(value)),
+  };
+
+  [JS]
+  public string DescribeNamedLists(TupleNamedLists value) => value switch
+  {
+    TupleNamedLists.Xy(var items) => $"xy:{items[0].X},{items[0].Y}",
+    TupleNamedLists.Ab(var items) => $"ab:{items[0].A},{items[0].B}",
+    _ => throw new ArgumentOutOfRangeException(nameof(value)),
+  };
 }
