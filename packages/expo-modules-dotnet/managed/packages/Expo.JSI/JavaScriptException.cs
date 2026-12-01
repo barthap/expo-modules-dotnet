@@ -8,7 +8,7 @@ namespace Expo.JSI;
 /// <see cref="Exception.Message"/> is the message of a thrown object, or the string form of a thrown
 /// primitive, without a native prefix and without the stack. For a synchronous throw, <see cref="Code"/> and
 /// <see cref="JavaScriptStack"/> are <see langword="null"/>: the native bridge carries only the
-/// message. For a rejection that <c>JavaScriptRuntime.AwaitAsync</c> reads, they are the
+/// message. For a rejection that <see cref="JavaScriptRuntime.AwaitAsync{T}"/> reads, they are the
 /// string <c>code</c> and <c>stack</c> properties of the reason, when it has them.
 /// </remarks>
 public sealed class JavaScriptException : Exception
