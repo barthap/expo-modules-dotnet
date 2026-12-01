@@ -139,6 +139,64 @@ public sealed class TupleModuleTests
         await ReadAsync(host, "m.bundle({ values: [1, 2], segment: { name: 's', range: { start: 1, end: 2 } } })"));
   }
 
+  [Fact]
+  public async Task TupleCrossesAsARecordFieldPropertyConstantAndAsyncResult()
+  {
+    using var host = CreateHost();
+
+    Assert.Equal(
+        "{\"name\":\"a\",\"range\":{\"start\":1,\"end\":4}}",
+        await ReadAsync(host, "m.echoSegment({ name: 'a', range: { start: 1, end: 4 } })"));
+    Assert.Equal(
+        "[null,{\"start\":1,\"end\":3},null]",
+        await ReadAsync(host, "(() => { const before = m.selection; m.selection = { start: 1, end: 3 }; const set = m.selection; m.selection = null; return [before, set, m.selection]; })()"));
+    Assert.Equal("{\"major\":1,\"minor\":2}", await ReadAsync(host, "m.version"));
+    Assert.Equal("[{\"name\":\"a\",\"range\":[1,4]}]", await ReadAsync(host, "m.listRangesAsync()"));
+  }
+
+  [Fact]
+  public async Task TupleCrossesAsAModuleEventPayload()
+  {
+    using var host = CreateHost();
+
+    Assert.Equal(
+        "[{\"x\":1,\"y\":2}]",
+        await ReadAsync(host, "(() => { const seen = []; m.addListener('moved', value => seen.push(value)); return m.emitMovedAsync(1, 2).then(() => seen); })()"));
+  }
+
+  [Fact]
+  public async Task TupleCrossesThroughASharedObject()
+  {
+    using var host = CreateHost();
+
+    Assert.Equal(
+        "[{\"width\":2,\"height\":3},{\"width\":4,\"height\":9},{\"width\":1,\"height\":1},[{\"width\":5,\"height\":6}]]",
+        await ReadAsync(
+            host,
+            "(() => { const c = new m.TupleCanvas({ width: 2, height: 3 }); const first = c.size; const scaled = c.scale({ x: 2, y: 3 }); " +
+            "c.size = { width: 1, height: 1 }; const set = c.size; const seen = []; c.addListener('resized', value => seen.push(value)); " +
+            "return c.resizeAsync(5, 6).then(() => [first, scaled, set, seen]); })()"));
+  }
+
+  [Fact]
+  public async Task CallbackArgumentListStaysAListAndATupleArgumentIsOneValue()
+  {
+    using var host = CreateHost();
+
+    Assert.Equal("212", await ReadAsync(host, "m.addWith((...args) => args.length * 100 + args[0] * 10 + args[1])"));
+    Assert.Equal("\"1:[1,2]\"", await ReadAsync(host, "m.oneTupleArgument((...args) => args.length + ':' + JSON.stringify(args[0]))"));
+    Assert.Equal("\"2:[\\\"a\\\",2]\"", await ReadAsync(host, "m.namedArguments((...args) => args.length + ':' + JSON.stringify(args))"));
+    Assert.Equal("\"2:1\"", await ReadAsync(host, "m.tupleResult(([a, b]) => ({ x: b, y: a }))"));
+  }
+
+  [Fact]
+  public async Task UsageLevelEnumRepresentationStopsAtATuple()
+  {
+    using var host = CreateHost();
+
+    Assert.Equal("[\"Red:1\",\"none\"]", await ReadAsync(host, "[m.describeColorPair(['Red', 1]), m.describeColorPair(null)]"));
+  }
+
   private static ExpoModuleTestHost CreateHost() =>
       ExpoModuleTestHost.Create(ExpoModulesProvider_Expo_ModulesCore_Tests.Register);
 

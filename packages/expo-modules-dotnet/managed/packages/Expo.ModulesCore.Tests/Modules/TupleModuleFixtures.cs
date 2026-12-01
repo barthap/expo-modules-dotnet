@@ -4,7 +4,35 @@ namespace Expo.ModulesCore.Tests.Modules;
 
 public sealed record TupleSegment(string Name, (int Start, int End) Range);
 
-[ExpoModule("TupleScenarios")]
+public enum TupleColor { Red, Green }
+
+[ExpoSharedObject]
+public sealed partial class TupleCanvas : SharedObject
+{
+  [JS]
+  public TupleCanvas((int Width, int Height) size)
+  {
+    Size = size;
+  }
+
+  [JS]
+  public (int Width, int Height) Size { get; set; }
+
+  [JS]
+  public (int Width, int Height) Scale((int X, int Y) factor) => (Size.Width * factor.X, Size.Height * factor.Y);
+
+  [Event]
+  public partial Func<(int Width, int Height), Task> OnResized { get; }
+
+  [JS]
+  public Task ResizeAsync(int width, int height)
+  {
+    Size = (width, height);
+    return OnResized(Size);
+  }
+}
+
+[ExpoModule("TupleScenarios", Classes = new[] { typeof(TupleCanvas) })]
 public sealed partial class TupleScenariosModule : Module
 {
   public static int SwapCalls;
@@ -52,4 +80,48 @@ public sealed partial class TupleScenariosModule : Module
 
   [JS]
   public (IReadOnlyList<int> Values, TupleSegment Segment) Bundle((IReadOnlyList<int> Values, TupleSegment Segment) bundle) => bundle;
+
+  [JS]
+  public TupleSegment EchoSegment(TupleSegment segment) => segment;
+
+  [JS]
+  public (int Start, int End)? Selection { get; set; }
+
+  [JS]
+  [Constant]
+  public (int Major, int Minor) Version => (1, 2);
+
+  [JS]
+  public Task<IReadOnlyList<(string Name, (int, int) Range)>> ListRangesAsync() =>
+      Task.FromResult<IReadOnlyList<(string Name, (int, int) Range)>>(new[] { ("a", (1, 4)) });
+
+  [Event]
+  public partial Func<(int X, int Y), Task> OnMoved { get; }
+
+  [JS]
+  public Task EmitMovedAsync(int x, int y) => OnMoved((x, y));
+
+  // TArgs is an argument list: JavaScript receives two arguments.
+  [JS]
+  public int AddWith(JavaScriptCallback<(int, int), int> add) => add.Invoke((1, 2));
+
+  // One tuple argument: JavaScript receives one array.
+  [JS]
+  public string OneTupleArgument(JavaScriptCallback<ValueTuple<(int, int)>, string> body) =>
+      body.Invoke(ValueTuple.Create((1, 2)));
+
+  // Names on TArgs have no effect on the JavaScript arguments.
+  [JS]
+  public string NamedArguments(JavaScriptCallback<(string Path, int Size), string> body) => body.Invoke(("a", 2));
+
+  [JS]
+  public string TupleResult(JavaScriptCallback<ValueTuple<(int, int)>, (int X, int Y)> body)
+  {
+    var result = body.Invoke(ValueTuple.Create((1, 2)));
+    return $"{result.X}:{result.Y}";
+  }
+
+  [JS]
+  public string DescribeColorPair([JSEnum(EnumRepresentation.Number)] (TupleColor, int)? pair) =>
+      pair is { } value ? $"{value.Item1}:{value.Item2}" : "none";
 }
