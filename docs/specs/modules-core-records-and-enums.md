@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Define how authored records and string enums cross between C# and
+Define how authored records, tuples, and string enums cross between C# and
 JavaScript.
 
 ## Requirements
@@ -193,7 +193,7 @@ enum type's `[JSEnum]` when present, else `String`. The usage-level attribute
 SHALL apply to the enum inside `Nullable<TEnum>` at that position, and a
 return attribute SHALL apply to the result of a `Task<T>` return value, with or
 without `Nullable<TEnum>` inside it. It SHALL NOT reach into a collection,
-record, callback, event, or union.
+record, tuple, callback, event, or union.
 
 Each member of a string enum SHALL have one JavaScript string: the `Value` of
 its `System.Runtime.Serialization.EnumMemberAttribute` when the attribute sets
@@ -302,6 +302,14 @@ declare SHALL fail that case's attempt, so decoding moves to the next case.
 - **THEN** authored code SHALL receive `Level.High` and JavaScript SHALL receive
   `2` back
 
+#### Scenario: Usage-level representation stops at a tuple
+- **GIVEN** an enum `Color` with no `[JSEnum]` and a parameter
+  `[JSEnum(EnumRepresentation.Number)] (Color, int)? pair`
+- **WHEN** JavaScript passes `['Red', 1]`
+- **THEN** authored code SHALL receive `(Color.Red, 1)`
+- **AND** the generator SHALL report no diagnostic, as for the attribute on
+  `IReadOnlyList<Color>` today
+
 #### Scenario: One codec per enum per provider
 - **GIVEN** two modules and a shared object in one assembly that all use
   `DigestAlgorithm` in several positions
@@ -399,3 +407,289 @@ binding SHALL be emitted for it.
 - **THEN** the case SHALL report `EXPOJSI030` naming `Bad` and `EXPOJSI034`,
   `EXPOJSI034` SHALL be reported once, and the method SHALL report `EXPOJSI001`
 - **AND** when no member uses the union, only `EXPOJSI030` SHALL be reported
+
+### Requirement: Tuples Cross As JavaScript Arrays And Objects
+
+A tuple value SHALL be a `System.ValueTuple` type with two or more elements, in
+tuple syntax or in the long generic form. A tuple in which no element has a name
+SHALL encode to a JavaScript array with one item per element, in order, and
+SHALL decode only from a JavaScript array of exactly that length. A tuple in
+which every element has a name SHALL encode to a JavaScript object with one own
+property per element, in element order, and SHALL decode from a JavaScript
+object by those property names. The property name SHALL be the lower-camel form
+of the element name, the rule of
+`### Requirement: Generated Record Codecs Use Lower-Camel JavaScript Fields`.
+There SHALL be no upper bound on the element count.
+
+Generated bindings SHALL accept a tuple wherever an ordinary codec is accepted:
+parameters, returns, async results, `[JS]` properties, `[Constant]` properties
+(when the tuple holds no leaf and no shared object), record fields, list
+elements, dictionary values, `Nullable<T>`, callback results, elements of a
+callback argument list, typed event payloads, shared-object constructors and
+members, and `[Union]` case payloads. An element SHALL be any type with an
+ordinary encode-capable codec, including another tuple, a record, a list, a
+dictionary, a nullable type, a union, a concrete shared-object class, and a leaf
+type.
+
+The generator SHALL emit one private codec per tuple shape in each provider. The
+shape SHALL be the fully qualified C# type text of the tuple with its nullable
+reference annotations and the element names of the tuple and of every tuple
+nested in it. Two tuples that differ only in element names at any depth, or only
+in nullable reference annotations, SHALL have two codecs. The codec type name
+SHALL have the same length for every tuple, and SHALL be a function of the shape
+alone. The name SHALL be `TupleCodec_` followed by the first 16 bytes of the
+SHA-256 of the shape's UTF-8 text, as 32 uppercase hexadecimal characters. Two
+shapes SHALL never share a codec. The codec SHALL call each element codec
+directly with the runtime and the context, SHALL read and build elements by
+position, and SHALL use no reflection, no `ITuple`, no `object` values, and no
+new ABI entry.
+
+One generated codec per shape covers arrays and objects with one emission path
+and keeps element names in the generated text. A library family of generic tuple
+codecs would need one public type per arity next to the callback argument
+codecs, could not go past a fixed arity, and could not know element names.
+
+The shape is the codec type-argument text of the tuple because it already keeps
+element names at every depth and nullable reference annotations. Two tuples of
+one CLR type, such as `(int A, int B)` and `(int C, int D)`, cross with
+different property names, and `(string, int)` and `(string?, int)` use different
+element codecs, so either difference needs its own codec. The fully qualified
+record text drops nullable annotations and would merge the second pair.
+
+The codec name is a digest because the name is fixed while one module is
+analyzed, before the provider sees the others, so it can depend only on the
+shape. The record naming scheme writes four characters per character of the type
+text and passes the 512-character identifier limit (CS0645) for a long tuple.
+`string.GetHashCode` is not stable between runs. The provider removes duplicates
+by the full shape text, so two shapes with one digest fail the build with CS0102
+instead of sharing a codec.
+
+Property names use the lower-camel rule of record fields, so a labeled tuple and
+a record with the same members give the same JavaScript object. Swift uses
+labels verbatim; Swift labels are lower camel by convention, and C# tuple names
+are often Pascal case.
+
+An unlabeled tuple decode SHALL fail for a value that is not an array with the
+error of the array conversion, and for an array of another length with
+`ArgumentException` and the message
+`Expected an array of <n> elements for '<tuple>', but got <m> elements`, where
+`<tuple>` is the tuple type in C# minimal form, the form of the union mismatch
+message. A labeled tuple decode SHALL read each property once and SHALL ignore
+other properties. An element whose type is not nullable and not
+`JavaScriptValue` is required: `undefined` SHALL throw `ArgumentException` with
+`Value for property '<name>' is required, got undefined` before the element
+codec runs. Every other element SHALL go to its codec. A tuple element has no
+default value. A non-nullable tuple SHALL fail for `null` and `undefined`;
+`Nullable<T>` of a tuple SHALL decode both to `null`.
+
+A missing required property fails with the record message before the element
+codec runs, so the error names the property. Passing `undefined` to every
+element codec, as Swift does, accepts and rejects the same values with a less
+useful message. The length error is an `ArgumentException`, as other bad
+argument values are; `InvalidOperationException` is for shared-object state
+errors.
+
+`JavaScriptCallback<TArgs, TResult>` SHALL keep `TArgs` as an argument list:
+each element of `TArgs` is one JavaScript argument, and names on `TArgs` SHALL
+have no effect and report no diagnostic. A tuple that is an element of `TArgs`,
+or the callback result, is a value under this requirement.
+
+Names on a callback's `TArgs` are ignored because JavaScript arguments have no
+names, and the names still help the C# author.
+
+A tuple SHALL hold leaves when an element does. Its codec SHALL then follow
+`### Requirement: Codecs Release Leaves Through One Protocol`
+(`modules-core-codecs.md`). A leaf-free tuple SHALL emit no `Release` and no
+release `try`.
+
+#### Scenario: Unlabeled tuple is an array
+- **GIVEN** `(string, int) Swap((int, string) pair)`
+- **WHEN** JavaScript calls `swap([1, 'a'])`
+- **THEN** `JSON.stringify` of the result SHALL equal `["a",1]`
+- **AND** `Array.isArray` of the result SHALL be `true`
+
+#### Scenario: Labeled tuple is an object with lower-camel names
+- **GIVEN**
+  `(double X, double Y) Scale((double X, double Y) point, double factor)`
+- **WHEN** JavaScript calls `scale({ x: 1, y: 2 }, 3)`
+- **THEN** `JSON.stringify` of the result SHALL equal `{"x":3,"y":6}`
+- **AND** decode SHALL NOT read a `X` or `Y` property
+
+#### Scenario: Long form and tuple syntax are one type
+- **GIVEN** a method takes `ValueTuple<int, string>`
+- **WHEN** JavaScript passes `[1, 'a']`
+- **THEN** authored code SHALL receive `(1, "a")`
+
+#### Scenario: Two shapes with one CLR type
+- **GIVEN** one module has a method that returns `(int A, int B)` and a method
+  that returns `(int C, int D)`
+- **WHEN** the generator runs and JavaScript calls both
+- **THEN** the provider SHALL hold two tuple codecs
+- **AND** the results SHALL be `{"a":1,"b":2}` and `{"c":1,"d":2}`
+- **AND** a generic record `Box<T>(T Value)` used as `Box<(int A, int B)>` and
+  `Box<(int C, int D)>` SHALL have two record codecs with the same two shapes
+
+#### Scenario: Long tuple of long type names
+- **GIVEN** a tuple of nine fully qualified record types, each with a type name
+  of about 100 characters
+- **WHEN** the generator runs and the output compiles
+- **THEN** the tuple codec type name SHALL be `TupleCodec_` and 32 hex
+  characters
+
+#### Scenario: Wrong array length
+- **GIVEN** a `(int, string)` parameter
+- **WHEN** JavaScript passes `[1]`, `[1, 'a', 2]`, and `[]`
+- **THEN** each call SHALL fail with a catchable JavaScript error whose message
+  contains
+  `Expected an array of 2 elements for '(int, string)', but got 1 elements`,
+  then `got 3 elements`, then `got 0 elements`
+- **AND** authored code SHALL NOT run
+
+#### Scenario: Value is not an array
+- **GIVEN** a `(int, string)` parameter
+- **WHEN** JavaScript passes `{ 0: 1, 1: 'a' }`, `'ab'`, and `3`
+- **THEN** each call SHALL fail with a catchable JavaScript error whose message
+  contains `Value is not an array.`
+
+#### Scenario: Labeled tuple property is missing
+- **GIVEN** a `(double X, double? Y)` parameter
+- **WHEN** JavaScript passes `{ x: 1 }` and `{ y: 2 }`
+- **THEN** the first SHALL decode with `Y` as `null`
+- **AND** the second SHALL fail with a message that contains
+  `Value for property 'x' is required, got undefined`
+
+#### Scenario: Nullable tuple
+- **GIVEN** `(int, int)? Maybe((int, int)? pair)` that returns its input
+- **WHEN** JavaScript passes `null`, `undefined`, and `[2, 3]`
+- **THEN** the results SHALL be `null`, `null`, and `[2,3]`
+
+#### Scenario: Nine elements
+- **GIVEN** a method takes and returns a tuple of nine `int` elements
+- **WHEN** JavaScript passes an array of nine numbers
+- **THEN** the result SHALL be the same nine numbers in order
+- **AND** an array of eight numbers SHALL fail with the length error
+
+#### Scenario: Tuples nest in both directions
+- **GIVEN** a method takes `IReadOnlyList<(string Name, (int, int) Range)>` and
+  a method returns `IReadOnlyDictionary<string, (int, int)?>`
+- **WHEN** JavaScript passes `[{ name: 'a', range: [1, 4] }]` and reads
+  `{ a: [1, 2], b: null }`
+- **THEN** every level SHALL decode and encode with its own shape
+
+#### Scenario: Tuple in every position
+- **GIVEN** a labeled tuple is a record field, a `[JS]` property with a setter,
+  a sync return, a `Task` result, a typed event payload on a module and on a
+  shared object, a callback result, a shared-object constructor parameter, and a
+  shared-object method parameter
+- **WHEN** JavaScript passes and receives values through each position
+- **THEN** each position SHALL use the object shape with lower-camel names
+
+#### Scenario: Callback argument list stays a list
+- **GIVEN** `JavaScriptCallback<(int, int), int>` and
+  `JavaScriptCallback<ValueTuple<(int, int)>, int>`
+- **WHEN** C# invokes each with the values `1` and `2`
+- **THEN** the first JavaScript function SHALL receive two arguments, `1` and
+  `2`
+- **AND** the second SHALL receive one argument, the array `[1, 2]`
+
+#### Scenario: Names on a callback argument list are ignored
+- **GIVEN** `JavaScriptCallback<(string Path, int Size), bool>`
+- **WHEN** the generator runs and C# invokes the callback
+- **THEN** the generator SHALL report no diagnostic
+- **AND** JavaScript SHALL receive two positional arguments
+
+#### Scenario: Tuple with a buffer releases once
+- **GIVEN** a method takes `(ArrayBuffer, int)` and returns it
+- **WHEN** JavaScript passes `[buffer, 1]`
+- **THEN** the decoded lease SHALL release exactly once after the call
+- **AND** the returned array SHALL hold the same buffer
+
+#### Scenario: Later element decode fails
+- **GIVEN** a `(ArrayBuffer, int)` parameter
+- **WHEN** JavaScript passes `[buffer, 'x']`
+- **THEN** the buffer lease SHALL release exactly once
+- **AND** the call SHALL fail through the catchable JavaScript error path
+
+#### Scenario: Leaf-free tuple has no release code
+- **GIVEN** a module that uses only `(int, string)` and `(double X, double Y)`
+- **WHEN** the generator runs
+- **THEN** the output SHALL contain no `CodecRelease` call and no `Release`
+  method in a tuple codec
+
+### Requirement: Invalid Tuples Are Build Diagnostics
+
+The generator SHALL report `EXPOJSI039` at error severity, at the parameter,
+member, or record field that uses the tuple, with the message
+`Tuple '<tuple>' cannot cross to JavaScript: <reason>`, for a
+`System.ValueTuple` value with no elements, with one element, with names on some
+elements but not all, or with two element names that give the same lower-camel
+JavaScript name. An equal `EXPOJSI039` SHALL be reported once. Such a tuple
+SHALL have no codec, and the using position SHALL also report its existing
+unsupported-type diagnostic. Typed event analysis SHALL pass `EXPOJSI039`
+through to the build when its own payload check accepts the payload. In a
+`[Union]` case payload, the invalid tuple SHALL be reported only as `EXPOJSI030`
+for the case, under
+`### Requirement: Named Unions Decode Cases In Declaration Order`
+(`modules-core-codecs.md`). `System.Tuple<...>` and `KeyValuePair<,>` SHALL stay
+unsupported types. `ValueTuple` and `ValueTuple<T>` SHALL stay valid as the
+`TArgs` of `JavaScriptCallback<TArgs, TResult>`.
+
+The generator SHALL check the tuple shape before it resolves element codecs, so
+a tuple with an invalid shape and an element type with no codec SHALL report
+`EXPOJSI039`. The shape reason is what the author has to fix first, and it needs
+no codec work. A tuple with a valid shape whose element type has no ordinary
+encode-capable codec SHALL report only the unsupported-type diagnostic of the
+position.
+
+A partly named tuple has no clear JavaScript shape. Treating it as unlabeled
+would drop a name the author wrote with no message. Zero and one element tuples
+are not values because `(T)` is `T` in tuple syntax, and upstream Swift needs
+two or more elements.
+
+One diagnostic ID with a reason keeps the rule in one place. A union case
+payload reports the reason through `EXPOJSI030` instead, because a union is
+checked once per declaration, also when no member uses it, while `EXPOJSI039` is
+reported at a using position.
+
+#### Scenario: One element
+- **GIVEN** a method returns `ValueTuple<int>`
+- **WHEN** the generator runs
+- **THEN** it SHALL report `EXPOJSI039` with
+  `it has one element; a tuple value needs two or more`
+
+#### Scenario: Partly named
+- **GIVEN** a parameter of type `(int a, int)`
+- **WHEN** the generator runs
+- **THEN** it SHALL report `EXPOJSI039` with
+  `it names some elements but not all; name every element to cross as an object, or none to cross as an array`
+
+#### Scenario: Names collide in JavaScript
+- **GIVEN** a parameter of type `(int Width, int width)`
+- **WHEN** the generator runs
+- **THEN** it SHALL report `EXPOJSI039` with
+  `elements 'Width' and 'width' both cross to JavaScript as "width"`
+
+#### Scenario: Invalid tuple in a record field used twice
+- **GIVEN** a record with a field of type `(int a, int)` and two methods that
+  take the record
+- **WHEN** the generator runs
+- **THEN** it SHALL report `EXPOJSI039` once, at the field
+
+#### Scenario: Invalid shape wins over an element with no codec
+- **GIVEN** a parameter of type `(int a, decimal)`
+- **WHEN** the generator runs
+- **THEN** it SHALL report `EXPOJSI039` for the partly named tuple
+- **AND** it SHALL also report the unsupported-parameter diagnostic
+
+#### Scenario: Element has no codec
+- **GIVEN** a parameter of type `(int, decimal)`
+- **WHEN** the generator runs
+- **THEN** it SHALL report the unsupported-parameter diagnostic for the tuple
+  type
+- **AND** it SHALL NOT report `EXPOJSI039`
+
+#### Scenario: Invalid tuple in an event payload
+- **GIVEN** `[Event] Func<(int a, int), Task>`
+- **WHEN** the generator runs
+- **THEN** it SHALL report `EXPOJSI039` and the unsupported event payload
+  diagnostic

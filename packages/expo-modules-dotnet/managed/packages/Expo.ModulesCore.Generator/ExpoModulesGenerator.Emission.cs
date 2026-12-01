@@ -15,6 +15,7 @@ public sealed partial class ExpoModulesGenerator
   {
     var sharedObjectModels = sharedObjects.ToArray();
 
+    // @ref docs/specs/modules-core-records-and-enums.md "Invalid Tuples Are Build Diagnostics"
     // EXPOJSI033 to 035 describe an enum declaration, and EXPOJSI039 a tuple that a record field can
     // hold, so every position that resolves the enum or the record again finds the same error. An
     // equal one (same ID, location, and arguments) is reported once. Other IDs keep their reporting.
@@ -1498,6 +1499,7 @@ public sealed partial class ExpoModulesGenerator
     }
     builder.AppendLine("      return array.AsValue();");
     builder.AppendLine("    }");
+    // @ref docs/specs/modules-core-codecs.md "Codecs Release Leaves Through One Protocol"
     if (leafElements.Length > 0)
     {
       // A tuple is a value type, so there is no null guard. Each element codec's Release accepts

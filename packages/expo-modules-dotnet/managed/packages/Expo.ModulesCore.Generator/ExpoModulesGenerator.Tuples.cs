@@ -6,6 +6,7 @@ namespace Expo.ModulesCore.Generator;
 
 public sealed partial class ExpoModulesGenerator
 {
+  // @ref docs/specs/modules-core-records-and-enums.md "Tuples Cross As JavaScript Arrays And Objects"
   // A ValueTuple as a value. A shape that has no clear JavaScript form reports EXPOJSI039 at the
   // position and resolves to no codec, so the position also reports its unsupported-type error.
   private static ExpoCodecDescriptor? TryGetTupleCodec(
@@ -85,6 +86,7 @@ public sealed partial class ExpoModulesGenerator
   private static ExpoCodecDescriptor TupleCodecDescriptor(ExpoGeneratedTupleCodecModel codec) =>
       OrdinaryCodec(codec.CodecTypeName) with { ResourceOwnership = codec.ResourceOwnership };
 
+  // @ref docs/specs/modules-core-records-and-enums.md "Tuples Cross As JavaScript Arrays And Objects"
   // The codec type name is fixed during per-module analysis, before the provider sees every module,
   // so it is a function of the key alone. A digest keeps it at 43 characters for any tuple; the
   // record scheme (four characters per key character) passes the 512-character identifier limit
@@ -104,6 +106,7 @@ public sealed partial class ExpoModulesGenerator
     return builder.ToString();
   }
 
+  // @ref docs/specs/modules-core-records-and-enums.md "Invalid Tuples Are Build Diagnostics"
   // The shape is checked from the symbol before any element codec resolves: arity, then names, then
   // JavaScript name collisions. Roslyn marks a name the author wrote with
   // IsExplicitlyNamedTupleElement; an unnamed element still has the Name ItemN.

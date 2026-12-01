@@ -48,16 +48,16 @@ with an empty default body. There SHALL be no second codec protocol.
 codecs, `TypedArrayCodec`, and `DataViewCodec` SHALL dispose the leaf.
 `JavaScriptValueCodec.Encode` SHALL return `value.Retain()`.
 
-Every list, dictionary, nullable, generated union, and generated record codec
-whose content holds a leaf SHALL release each child through the child codec. A
-generated union codec SHALL release only the payload of the case it holds. A
-dictionary codec SHALL do this through both dictionary interfaces. A composite
-with more than one child SHALL attempt every child. It SHALL throw one
-`AggregateException` with every failure, through the public `CodecRelease`
-helper.
+Every list, dictionary, nullable, generated union, generated record, and
+generated tuple codec whose content holds a leaf SHALL release each child
+through the child codec. A generated union codec SHALL release only the payload
+of the case it holds. A dictionary codec SHALL do this through both dictionary
+interfaces. A composite with more than one child SHALL attempt every child. It
+SHALL throw one `AggregateException` with every failure, through the public
+`CodecRelease` helper.
 
-A list, dictionary, or record decode that fails at a child SHALL release the
-children it already decoded and rethrow. If that cleanup throws, its
+A list, dictionary, record, or tuple decode that fails at a child SHALL
+release the children it already decoded and rethrow. If that cleanup throws, its
 `AggregateException` SHALL replace the decode error. A generated union decode
 SHALL rely on this rule for each failed attempt, SHALL propagate an
 `AggregateException` from an attempt, and SHALL release a decoded payload whose
@@ -67,11 +67,13 @@ No codec SHALL use finalizers, reflection, or ambient state to release.
 
 Every generated record codec SHALL use one `Encode` text with no null guard.
 Encoding a null class record SHALL fail with a catchable JavaScript error.
-`Release` SHALL skip a null record. `SharedObjectCodec<T>` SHALL be an ordinary
-`IJavaScriptCodec<T>` with the default empty `Release`: the registry owns
-shared objects. `JavaScriptCallbackCodec`, `NullableJavaScriptCallbackCodec`,
-and `SharedObjectBaseCodec<TBase>` are static classes with no `Release`: the
-runtime context retains callbacks and the registry owns shared objects.
+`Release` SHALL skip a null record. A generated tuple codec is a value-type
+codec, so its `Release` has no null guard. `SharedObjectCodec<T>` SHALL be an
+ordinary `IJavaScriptCodec<T>` with the default empty `Release`: the registry
+owns shared objects. `JavaScriptCallbackCodec`,
+`NullableJavaScriptCallbackCodec`, and `SharedObjectBaseCodec<TBase>` are static
+classes with no `Release`: the runtime context retains callbacks and the
+registry owns shared objects.
 
 #### Scenario: A missing override leaks
 - **GIVEN** a composite codec over `ArrayBufferCodec`, holding JS-created
@@ -154,14 +156,16 @@ local declarations and helper type arguments.
 | List, dictionary, or nullable over a `HoldsLeaves` child | `JavaScriptCodec` | `HoldsLeaves` |
 | `[Union]` type with any `HoldsLeaves` payload | `JavaScriptCodec` | `HoldsLeaves` |
 | Record with any `HoldsLeaves` field | `JavaScriptCodec` | `HoldsLeaves` |
+| Tuple with any `HoldsLeaves` element | `JavaScriptCodec` | `HoldsLeaves` |
 | `JavaScriptCallback<...>` and `JavaScriptCallback<...>?` | `StaticHelper` | `ContextRetained` |
 | `[ExpoSharedObject]` class `T` and `T?`, in every position | `JavaScriptCodec` | `Borrowed` |
-| List, dictionary, nullable, or record over shared objects and no leaf | `JavaScriptCodec` | `Borrowed` |
+| List, dictionary, nullable, record, or tuple over shared objects and no leaf | `JavaScriptCodec` | `Borrowed` |
 | Authored abstract base `TBase` (direct parameter only; decode-only `SharedObjectBaseCodec<TBase>`) | `StaticHelper` | `Borrowed` |
 
 A record codec model SHALL store whether the record holds leaves and whether it
-is a value type, and a union codec model SHALL store whether the union holds
-leaves, so a cache hit rebuilds the same descriptor.
+is a value type, a union codec model SHALL store whether the union holds
+leaves, and a tuple codec model SHALL store whether the tuple holds leaves, so
+a cache hit rebuilds the same descriptor.
 
 `ExpoCodecDescriptor` SHALL NOT carry a runtime-context requirement. Every
 codec call passes the context.
@@ -178,6 +182,13 @@ codec call passes the context.
 - **WHEN** JavaScript calls the method
 - **THEN** the first field's lease SHALL release exactly once
 - **AND** the call SHALL fail through the catchable JavaScript error path
+
+#### Scenario: Later tuple element decode fails
+- **GIVEN** a JavaScript array whose first item is an `ArrayBuffer` and whose
+  second item does not decode
+- **WHEN** the generated codec of `(ArrayBuffer, int)` decodes it
+- **THEN** the first lease SHALL release exactly once
+- **AND** the decode error SHALL propagate
 
 #### Scenario: Alias in two returned leaves
 - **GIVEN** a method returns a record whose two fields hold the same
@@ -276,7 +287,7 @@ A payload SHALL be a type whose codec is an ordinary `JavaScriptCodec` with
 `[Union]` declared in the same assembly. A shared-object payload stays rejected
 because a union picks a case by value kind and first successful decode, and a
 record case can decode a shared-object instance of the same kind. A record,
-list, or dictionary payload that contains a shared object is an ordinary
+list, dictionary, or tuple payload that contains a shared object is an ordinary
 payload of kind `Object` and SHALL be accepted. A payload type MAY be declared in a referenced assembly, and
 then SHALL decode and encode through the same codec as when that type is a
 method parameter: a positional record, an enum, or a list or dictionary of
@@ -292,23 +303,22 @@ payload kinds are: `String` for `string`, `Guid`, `Uri`, `DateTimeOffset`,
 `TimeSpan`, and string-represented enums; `Bool` for `bool`; `Number` for the
 `NumberCodec<T>` types and number-represented enums; `ArrayBuffer` for
 `ArrayBuffer`, `byte[]`, `Memory<byte>`, and `ReadOnlyMemory<byte>`; `Object`
-for records, lists, dictionaries, the eleven typed array kinds, `TypedArray`,
-and `DataView`; every kind for `JavaScriptValue`; and the kinds of all cases
-for a nested union. An integer case that is not the last case whose kinds
-contain `Number` SHALL take only a whole number that its type holds exactly.
-Any other case SHALL be attempted through its payload codec. The first
+for records, lists, dictionaries, tuples, the eleven typed array kinds,
+`TypedArray`, and `DataView`; every kind for `JavaScriptValue`; and the kinds of
+all cases for a nested union. An integer case that is not the last case whose
+kinds contain `Number` SHALL take only a whole number that its type holds
+exactly. Any other case SHALL be attempted through its payload codec. The first
 successful attempt SHALL win. An `AggregateException` from an attempt SHALL
-propagate. Any other exception SHALL fail the attempt and move to the next
-case. If constructing the case throws, the codec SHALL release the decoded
-payload and rethrow. A typed event payload is only encoded, so it attempts no
-case.
+propagate. Any other exception SHALL fail the attempt and move to the next case.
+If constructing the case throws, the codec SHALL release the decoded payload and
+rethrow. A typed event payload is only encoded, so it attempts no case.
 
-When no case takes the value, `Decode` SHALL throw
-`UnionCaseMismatchException` with the message
-`'<Union>' expected <T1> or <T2> or ..., but received <kind>`: the union's
-simple name, the payload types in declaration order in C# minimal form, and one
-of `undefined`, `null`, `boolean`, `number`, `string`, `object`, `function`, or
-`ArrayBuffer`. `UnionCaseMismatchException` SHALL derive from
+When no case takes the value, `Decode` SHALL throw `UnionCaseMismatchException`
+with the message `'<Union>' expected <T1> or <T2> or ..., but received <kind>`:
+the union's simple name, the payload types in declaration order in C# minimal
+form, and one of `undefined`, `null`, `boolean`, `number`, `string`, `object`,
+`function`, or `ArrayBuffer`. A tuple payload SHALL appear in C# minimal form
+with its element names. `UnionCaseMismatchException` SHALL derive from
 `CodedException`, and its `Code` SHALL be the derived `ERR_UNION_CASE_MISMATCH`,
 the code of upstream iOS `UnionCaseMismatch`. JavaScript SHALL receive it as an
 `Error` whose `message` is that text followed by the cause chain of
@@ -330,12 +340,24 @@ The generator SHALL report, once per declaration and at error severity:
 declared in a referenced assembly (at the using parameter, member, or record
 field); `EXPOJSI030` for an invalid case, a type that derives from a union and
 is not a valid case, a nullable or defaulted payload, a payload that contains
-itself through records, lists, dictionaries, callbacks, or unions, or a payload
-with no union codec; `EXPOJSI031` for two cases with the same payload type; and
-`EXPOJSI032` for a case that an earlier case always takes first. A case type
-used directly, and every invalid union, SHALL make the using position report
-its existing unsupported-type diagnostic. No Roslyn dependency on source file
-order, no reflection, and no ABI surface SHALL be added.
+itself through records, lists, dictionaries, tuples, callbacks, or unions, or a
+payload with no union codec; `EXPOJSI031` for two cases with the same payload
+type; and `EXPOJSI032` for a case that an earlier case always takes first. A
+case type used directly, and every invalid union, SHALL make the using position
+report its existing unsupported-type diagnostic. No Roslyn dependency on source
+file order, no reflection, and no ABI surface SHALL be added.
+
+A payload that is or holds an invalid tuple SHALL report `EXPOJSI030` with the
+reason
+`its payload holds tuple '<tuple>', which cannot cross to JavaScript: <reason>`,
+where `<reason>` is the `EXPOJSI039` reason of
+`### Requirement: Invalid Tuples Are Build Diagnostics`
+(`modules-core-records-and-enums.md`), and SHALL NOT report `EXPOJSI039`.
+
+Two tuple payloads SHALL be the same payload type for `EXPOJSI031` when they are
+the same type with the same element names at every depth; `(int, int)` and
+`ValueTuple<int, int>` are the same, and `(int X, int Y)` and `(int A, int B)`
+are not.
 
 A later case is unreachable when:
 
@@ -350,17 +372,34 @@ A later case is unreachable when:
 6. Its kinds are only `Object`, and an earlier case has a
    `Dictionary<string, JavaScriptValue>` or
    `IReadOnlyDictionary<string, JavaScriptValue>` payload, or a record payload
-   whose every field is `JavaScriptValue`.
-7. It has an `IReadOnlyList<T>` payload, and an earlier case has an
-   `IReadOnlyList<JavaScriptValue>` payload.
-8. It has a record payload, an earlier case has a record payload, and every
-   field of the earlier record that is not `JavaScriptValue` has a field in the
-   later record with the same JavaScript name and either the same C# type or
-   the C# type of which the earlier field's type is the nullable form, and,
-   when the earlier field is required, the later field is required too.
+   whose every field is `JavaScriptValue`, or a labeled tuple payload whose
+   every element is `JavaScriptValue`.
+7. It has an `IReadOnlyList<T>` or unlabeled tuple payload, and an earlier case
+   has an `IReadOnlyList<JavaScriptValue>` payload. Or it has an unlabeled
+   tuple payload, an earlier case has an `IReadOnlyList<E>` payload, and every
+   element of the tuple has the C# type `E` or the C# type of which `E` is the
+   nullable form.
+8. It has a record or labeled tuple payload, an earlier case has a record or
+   labeled tuple payload, and every field or element of the earlier payload
+   that is not `JavaScriptValue` has a field or element in the later payload
+   with the same JavaScript name and either the same C# type or the C# type of
+   which the earlier one is the nullable form, and, when the earlier one is
+   required, the later one is required too. A tuple element is required unless
+   its type is nullable or `JavaScriptValue`.
 9. It has a payload that is one of the eleven typed array kinds, and an earlier
    case has a `TypedArray` payload.
+10. It has an unlabeled tuple payload, an earlier case has an unlabeled tuple
+    payload of the same length, and every element of the earlier tuple that is
+    not `JavaScriptValue` has, at the same index of the later tuple, either
+    the same C# type or the C# type of which it is the nullable form.
 
+In rules 7, 8, and 10, two C# types are the same when their fully qualified text
+with nullable reference annotations and tuple element names is equal.
+
+An array is an object, so a later case that decodes only arrays can still follow
+an earlier record or labeled tuple whose members are all optional: the array's
+own and prototype properties can fail an earlier member's codec. These cases are
+not reported, as later list cases after such a record are not.
 #### Scenario: Three cases decode by kind
 - **GIVEN** `[Union] abstract record NonceInput` with cases `Base64(string)`,
   `Bytes(byte[])`, and `Length(int)`, and a method
@@ -627,6 +666,46 @@ A later case is unreachable when:
 - **WHEN** a reviewer runs
   `git grep -n -e "Either[<]" -e "Either[C]odec" -e "IJavaScriptValueKind[C]odec" -- packages apps docs/specs docs/module-authoring-guide.md`
 - **THEN** it SHALL print nothing
+
+#### Scenario: Tuple payload in a union
+- **GIVEN** a union with cases `Pair((double, double) Value)` and
+  `Label(string Value)`
+- **WHEN** JavaScript passes `[1.5, 2]` and `'abc'`, and authored code returns
+  `Pair((3, 0))`
+- **THEN** the inputs SHALL decode as `Pair` and `Label`
+- **AND** JavaScript SHALL receive `[3,0]`
+
+#### Scenario: Labeled and unlabeled tuple cases
+- **GIVEN** a union with cases `Point((double X, double Y) Value)` and then
+  `Range((double, double) Value)`
+- **WHEN** JavaScript passes `{ x: 1, y: 2 }` and `[1, 2]`
+- **THEN** the first SHALL decode as `Point` and the second as `Range`, because
+  the `Point` attempt fails on the missing `x`
+
+#### Scenario: Later tuple case is unreachable
+- **GIVEN** a union with cases `Any(IReadOnlyList<JavaScriptValue> Value)` and
+  then `Pair((int, int) Value)`, a union with cases
+  `Ints(IReadOnlyList<int> Value)` and then `Pair((int, int) Value)`, and a
+  union with cases `A((int, int) Value)` and then
+  `B(ValueTuple<int, int> Value)`
+- **WHEN** the generator runs
+- **THEN** it SHALL report `EXPOJSI032` for both `Pair` cases and `EXPOJSI031`
+  for `B`
+
+#### Scenario: Tuple names make payloads different
+- **GIVEN** a union with cases `A(IReadOnlyList<(int X, int Y)> Value)` and then
+  `B(IReadOnlyList<(int A, int B)> Value)`
+- **WHEN** the generator runs and JavaScript passes `[{ a: 1, b: 2 }]`
+- **THEN** it SHALL report no `EXPOJSI031` and no `EXPOJSI032`
+- **AND** the value SHALL decode as `B`
+
+#### Scenario: Invalid tuple in a union payload
+- **GIVEN** a union that no member uses, with cases
+  `Bad(IReadOnlyList<(int a, int)> Value)` and `Text(string Value)`
+- **WHEN** the generator runs
+- **THEN** it SHALL report `EXPOJSI030` once for `Bad` with
+  `its payload holds tuple '(int a, int)', which cannot cross to JavaScript: it names some elements but not all; name every element to cross as an object, or none to cross as an array`
+- **AND** it SHALL NOT report `EXPOJSI039`
 
 ### Requirement: Typed Arrays And DataView Are Buffer Views
 

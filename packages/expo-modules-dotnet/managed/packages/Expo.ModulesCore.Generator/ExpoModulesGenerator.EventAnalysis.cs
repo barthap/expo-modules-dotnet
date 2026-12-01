@@ -225,6 +225,7 @@ public sealed partial class ExpoModulesGenerator
           eventCodec = AsCompositeChildCodec(GetCodecAt(property.Locations.FirstOrDefault(), payloadType, scratchDiagnostics, scratch));
           if (eventCodec is null)
           {
+            // @ref docs/specs/modules-core-events.md "Invalid Typed Events Are Build Diagnostics"
             // A union from a referenced assembly, an invalid enum, and an invalid tuple are
             // reported here; the other scratch diagnostics stay dropped.
             diagnostics.AddRange(scratchDiagnostics.Where(item =>

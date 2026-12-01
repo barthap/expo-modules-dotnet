@@ -357,6 +357,11 @@ delegate types; and file-local, nested, generic, or non-partial containers.
 `EXPOJSI019` covers payloads with no encode-capable event codec, a callback
 codec, a nullable annotation on a `JavaScriptValue` at any depth, or a
 shared-object type that is not a valid concrete class.
+A callback or a `JavaScriptValue?` inside a tuple SHALL report `EXPOJSI019` with
+the same reason as inside a record. This check runs before codec resolution, so
+such a payload SHALL report only `EXPOJSI019`, also when it holds an invalid
+tuple. Any other payload that is or holds an invalid tuple SHALL report
+`EXPOJSI039` and `EXPOJSI019`.
 Legacy-only invalid or duplicate `[Events]` declarations SHALL continue to use
 `EXPOJSI009`.
 Duplicate detection SHALL compare derived and explicit JavaScript names, not C#
@@ -387,6 +392,12 @@ safely.
   or a record with an authored abstract-base field
 - **WHEN** the generator analyzes it
 - **THEN** it SHALL report `EXPOJSI019` and SHALL NOT report `EXPOJSI023`
+
+#### Scenario: Callback reason wins over an invalid tuple
+- **GIVEN** `[Event] Func<(int a, JavaScriptCallback<ValueTuple, int>), Task>`
+- **WHEN** the generator runs
+- **THEN** it SHALL report `EXPOJSI019` with the callback reason
+- **AND** it SHALL NOT report `EXPOJSI039`
 
 #### Scenario: Typed and legacy event names collide
 - **GIVEN** `[Events("status")]` and `[Event] ... OnStatus` occur on one module
@@ -603,8 +614,12 @@ property shapes, `EXPOJSI027` for unsupported event payloads, and `EXPOJSI028`
 for duplicate effective names. `EXPOJSI027` covers payloads with no
 encode-capable event codec, a callback codec, a nullable annotation on a
 `JavaScriptValue` at any depth, or a shared-object type that is not a valid
-concrete class. `[Event]` on a class that is neither an
-`[ExpoModule]` nor a valid `[ExpoSharedObject]` SHALL report `EXPOJSI026`.
+concrete class. A callback or a `JavaScriptValue?` inside a tuple SHALL report
+`EXPOJSI027` with the same reason as inside a record. This check runs before
+codec resolution, so such a payload SHALL report only `EXPOJSI027`, also when it
+holds an invalid tuple. Any other payload that is or holds an invalid tuple
+SHALL report `EXPOJSI039` and `EXPOJSI027`. `[Event]` on a class that is neither
+an `[ExpoModule]` nor a valid `[ExpoSharedObject]` SHALL report `EXPOJSI026`.
 Rejected reproducible partial properties SHALL receive inert matching
 implementations so the Expo diagnostic does not cause a secondary compiler
 error. Every declaration in a duplicate effective-name group SHALL be invalid;
