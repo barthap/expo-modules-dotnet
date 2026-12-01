@@ -7,7 +7,7 @@ using Xunit;
 namespace Expo.ModulesCore.Tests.Codecs;
 
 // The free-form codecs classify an object with Array.isArray, ArrayBuffer.isView,
-// Object.prototype.toString and Object.keys, and read the elements of an array as properties. A
+// Object.prototype.toString and Object.keys, and copy an array with Array.prototype.slice. A
 // JavaScript exception from a property read or a call reaches managed code as an
 // InvalidOperationException with the JavaScript message. These tests pin the engine facts that
 // design relies on, so an engine update that changes one fails here first.
@@ -49,10 +49,10 @@ public sealed class FreeFormRuntimeFactsTests
     Assert.Equal(expected, text);
   }
 
-  // Array.isArray sees through a Proxy, and the elements read as properties. The test host Hermes
-  // also has the JSI isArray fix, so AsArray works here, while the Hermes that React Native 0.81
-  // ships fails it. A traversal that used AsArray would pass every test-host test, which is why the
-  // free-form codecs must not call it.
+  // Array.isArray sees through a Proxy, and JavaScript reads its elements. The managed JSI reads do
+  // not all work on a Proxy over an array: the test host Hermes returns undefined for a read by
+  // decimal name, and the Hermes that React Native 0.81 ships fails AsArray. The free-form codecs
+  // therefore copy an array with Array.prototype.slice and read the copy by index.
   [Fact]
   public void AProxyOverAnArrayIsAnArrayWithPropertyElements()
   {
