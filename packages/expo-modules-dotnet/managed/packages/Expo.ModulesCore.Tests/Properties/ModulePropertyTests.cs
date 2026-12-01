@@ -84,7 +84,7 @@ public sealed class GeneratedPropertyTests
       }
 
       fixture.ResetCounters();
-      var exception = Assert.Throws<InvalidOperationException>(
+      var exception = Assert.Throws<JavaScriptException>(
           () => GeneratedProperty.Define(context, module, "ready", GetReady, SetReady, state)
       );
       Assert.Contains("define failed", exception.Message);

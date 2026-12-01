@@ -191,9 +191,8 @@ public sealed class HostFunctionErrorFactoryTests
 
     Assert.Equal(2, innerCalls);
     Assert.Equal(1, outerCalls);
-    var outerException = Assert.IsType<InvalidOperationException>(outerReceived);
-    Assert.StartsWith("Native JSI error ", outerException.Message);
-    Assert.Contains("inner value", outerException.Message);
+    var outerException = Assert.IsType<JavaScriptException>(outerReceived);
+    Assert.Equal("inner value", outerException.Message);
     Assert.Equal(0u, fixture.Counters.OwnedValuesTracked);
   }
 

@@ -26,12 +26,12 @@ public sealed class GeneratedSharedObjectInfrastructureTests
       );
       using var argument = runtime.CreateString("constructed");
 
-      InvalidOperationException? error = null;
+      JavaScriptException? error = null;
       try
       {
         using var result = function.CallAsConstructor(argument);
       }
-      catch (InvalidOperationException caught)
+      catch (JavaScriptException caught)
       {
         error = caught;
       }

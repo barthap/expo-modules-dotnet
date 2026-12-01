@@ -186,7 +186,7 @@ void waitForPromiseRegistrationGate(expo_jsi_runtime_handle runtime)
   promiseRegistrationGate.condition.notify_all();
 }
 
-constexpr uint32_t kApiVersion = 26;
+constexpr uint32_t kApiVersion = 27;
 
 struct ErrorResultBuffer {
   explicit ErrorResultBuffer(std::string value)
@@ -575,6 +575,25 @@ expo_jsi_promise_result makePromiseResult(std::unique_ptr<expo::dotnet::PromiseH
   };
 }
 
+// The message of a JavaScript exception. For an object it is JSError::getMessage(). For a thrown
+// primitive, getMessage() has no usable text (a number gives "No message"), so this reads the
+// string form of the value instead. It never throws: the runtime access and the conversion both sit
+// inside the try, because the runtime can be invalid by now (runtime() throws), and a clause that
+// throws would end the process. Any failure falls back to getMessage().
+std::string javaScriptExceptionMessage(expo::dotnet::RuntimeHandle *runtimeHandle,
+                                       const jsi::JSError &error)
+{
+  try {
+    const auto &thrown = error.value();
+    if (!thrown.isObject()) {
+      auto &runtime = runtimeHandle->runtime();
+      return thrown.toString(runtime).utf8(runtime);
+    }
+  } catch (...) {
+  }
+  return error.getMessage();
+}
+
 expo_jsi_value_result makeErrorResult(int32_t code, const char *message)
 {
   return expo_jsi_value_result{
@@ -806,6 +825,13 @@ expo_jsi_value_result createNumber(expo_jsi_runtime_handle runtime, double numbe
   try {
     return makeValueResult(
       expo::dotnet::ValueHandle::owned(runtimeHandle->stateRef(), jsi::Value(number)));
+  } catch (const jsi::JSError &ex) {
+    // TODO(ref)
+    // jsi::JSError derives from std::exception, so it must be caught first. It means that
+    // JavaScript threw during this entry's JSI work; every entry reports it with one code and the
+    // bare message, so managed code can tell it from a native failure.
+    return makeErrorResult(EXPO_JSI_ERROR_JAVASCRIPT_EXCEPTION,
+                           javaScriptExceptionMessage(runtimeHandle, ex).c_str());
   } catch (const std::exception &ex) {
     return makeErrorResult(3, ex.what());
   } catch (...) {
@@ -824,6 +850,9 @@ expo_jsi_value_result createBool(expo_jsi_runtime_handle runtime, uint8_t value)
   try {
     return makeValueResult(
       expo::dotnet::ValueHandle::owned(runtimeHandle->stateRef(), jsi::Value(value != 0)));
+  } catch (const jsi::JSError &ex) {
+    return makeErrorResult(EXPO_JSI_ERROR_JAVASCRIPT_EXCEPTION,
+                           javaScriptExceptionMessage(runtimeHandle, ex).c_str());
   } catch (const std::exception &ex) {
     return makeErrorResult(12, ex.what());
   } catch (...) {
@@ -861,6 +890,9 @@ expo_jsi_value_result createPrimitiveValue(expo_jsi_runtime_handle runtime,
     default:
       return makeErrorResult(116, "Unsupported primitive value kind.");
     }
+  } catch (const jsi::JSError &ex) {
+    return makeErrorResult(EXPO_JSI_ERROR_JAVASCRIPT_EXCEPTION,
+                           javaScriptExceptionMessage(runtimeHandle, ex).c_str());
   } catch (const std::exception &ex) {
     return makeErrorResult(117, ex.what());
   } catch (...) {
@@ -889,6 +921,9 @@ expo_jsi_value_result createString(expo_jsi_runtime_handle runtime,
       jsi::String::createFromUtf8(runtimeHandle->runtime(), utf8, static_cast<size_t>(length)));
     return makeValueResult(
       expo::dotnet::ValueHandle::owned(runtimeHandle->stateRef(), std::move(value)));
+  } catch (const jsi::JSError &ex) {
+    return makeErrorResult(EXPO_JSI_ERROR_JAVASCRIPT_EXCEPTION,
+                           javaScriptExceptionMessage(runtimeHandle, ex).c_str());
   } catch (const std::exception &ex) {
     return makeErrorResult(43, ex.what());
   } catch (...) {
@@ -911,6 +946,9 @@ expo_jsi_value_result cloneValue(expo_jsi_runtime_handle runtime, expo_jsi_value
     auto &jsRuntime = runtimeHandle->runtime();
     return makeValueResult(expo::dotnet::ValueHandle::owned(runtimeHandle->stateRef(),
                                                             jsi::Value(jsRuntime, value->value())));
+  } catch (const jsi::JSError &ex) {
+    return makeErrorResult(EXPO_JSI_ERROR_JAVASCRIPT_EXCEPTION,
+                           javaScriptExceptionMessage(runtimeHandle, ex).c_str());
   } catch (const std::exception &ex) {
     return makeErrorResult(102, ex.what());
   } catch (...) {
@@ -937,6 +975,9 @@ expo_jsi_value_result createError(expo_jsi_runtime_handle runtime,
       jsi::JSError(runtimeHandle->runtime(), std::string(text, static_cast<size_t>(messageLength)));
     return makeValueResult(expo::dotnet::ValueHandle::owned(
       runtimeHandle->stateRef(), jsi::Value(runtimeHandle->runtime(), jsError.value())));
+  } catch (const jsi::JSError &ex) {
+    return makeErrorResult(EXPO_JSI_ERROR_JAVASCRIPT_EXCEPTION,
+                           javaScriptExceptionMessage(runtimeHandle, ex).c_str());
   } catch (const std::exception &ex) {
     return makeErrorResult(105, ex.what());
   } catch (...) {
@@ -996,6 +1037,11 @@ expo_jsi_value_kind getValueKind(expo_jsi_runtime_handle runtime,
     }
     writeError(error, 188, "Unknown JavaScript value kind.");
     return EXPO_JSI_VALUE_UNDEFINED;
+  } catch (const jsi::JSError &ex) {
+    writeError(error,
+               EXPO_JSI_ERROR_JAVASCRIPT_EXCEPTION,
+               javaScriptExceptionMessage(runtimeHandle, ex).c_str());
+    return EXPO_JSI_VALUE_UNDEFINED;
   } catch (const std::exception &ex) {
     writeError(error, 6, ex.what());
     return EXPO_JSI_VALUE_UNDEFINED;
@@ -1008,7 +1054,8 @@ expo_jsi_value_kind getValueKind(expo_jsi_runtime_handle runtime,
 uint8_t getBool(expo_jsi_runtime_handle runtime, expo_jsi_value_handle value, expo_jsi_error *error)
 {
   // The return value is only the bool payload. Error state is reported through `error`.
-  if (tryRuntimeHandle(runtime, error) == nullptr) {
+  auto *runtimeHandle = tryRuntimeHandle(runtime, error);
+  if (runtimeHandle == nullptr) {
     return 0;
   }
 
@@ -1025,6 +1072,11 @@ uint8_t getBool(expo_jsi_runtime_handle runtime, expo_jsi_value_handle value, ex
     }
     clearError(error);
     return valueHandle->value().asBool() ? 1 : 0;
+  } catch (const jsi::JSError &ex) {
+    writeError(error,
+               EXPO_JSI_ERROR_JAVASCRIPT_EXCEPTION,
+               javaScriptExceptionMessage(runtimeHandle, ex).c_str());
+    return 0;
   } catch (const std::exception &ex) {
     writeError(error, 10, ex.what());
     return 0;
@@ -1038,7 +1090,8 @@ double getDouble(expo_jsi_runtime_handle runtime,
                  expo_jsi_value_handle value,
                  expo_jsi_error *error)
 {
-  if (tryRuntimeHandle(runtime, error) == nullptr) {
+  auto *runtimeHandle = tryRuntimeHandle(runtime, error);
+  if (runtimeHandle == nullptr) {
     return 0.0;
   }
   auto *valueHandle = value;
@@ -1054,6 +1107,11 @@ double getDouble(expo_jsi_runtime_handle runtime,
     }
     clearError(error);
     return valueHandle->value().asNumber();
+  } catch (const jsi::JSError &ex) {
+    writeError(error,
+               EXPO_JSI_ERROR_JAVASCRIPT_EXCEPTION,
+               javaScriptExceptionMessage(runtimeHandle, ex).c_str());
+    return 0.0;
   } catch (const std::exception &ex) {
     writeError(error, 10, ex.what());
     return 0.0;
@@ -1081,6 +1139,9 @@ expo_jsi_string_result getString(expo_jsi_runtime_handle runtime, expo_jsi_value
       return makeStringErrorResult(46, "Value is not a string.");
     }
     return makeStringResult(valueHandle->value().getString(jsRuntime).utf8(jsRuntime));
+  } catch (const jsi::JSError &ex) {
+    return makeStringErrorResult(EXPO_JSI_ERROR_JAVASCRIPT_EXCEPTION,
+                                 javaScriptExceptionMessage(runtimeHandle, ex).c_str());
   } catch (const std::exception &ex) {
     return makeStringErrorResult(47, ex.what());
   } catch (...) {
@@ -1103,6 +1164,9 @@ expo_jsi_string_result coerceToString(expo_jsi_runtime_handle runtime, expo_jsi_
   try {
     auto &jsRuntime = runtimeHandle->runtime();
     return makeStringResult(valueHandle->value().toString(jsRuntime).utf8(jsRuntime));
+  } catch (const jsi::JSError &ex) {
+    return makeStringErrorResult(EXPO_JSI_ERROR_JAVASCRIPT_EXCEPTION,
+                                 javaScriptExceptionMessage(runtimeHandle, ex).c_str());
   } catch (const std::exception &ex) {
     return makeStringErrorResult(114, ex.what());
   } catch (...) {
@@ -1122,6 +1186,9 @@ expo_jsi_value_result getGlobalObject(expo_jsi_runtime_handle runtime)
     auto &jsRuntime = runtimeHandle->runtime();
     return makeValueResult(expo::dotnet::ValueHandle::owned(
       runtimeHandle->stateRef(), jsi::Value(jsRuntime, jsRuntime.global())));
+  } catch (const jsi::JSError &ex) {
+    return makeErrorResult(EXPO_JSI_ERROR_JAVASCRIPT_EXCEPTION,
+                           javaScriptExceptionMessage(runtimeHandle, ex).c_str());
   } catch (const std::exception &ex) {
     return makeErrorResult(14, ex.what());
   } catch (...) {
@@ -1141,6 +1208,9 @@ expo_jsi_value_result createObject(expo_jsi_runtime_handle runtime)
     auto &jsRuntime = runtimeHandle->runtime();
     return makeValueResult(expo::dotnet::ValueHandle::owned(
       runtimeHandle->stateRef(), jsi::Value(jsRuntime, jsi::Object(jsRuntime))));
+  } catch (const jsi::JSError &ex) {
+    return makeErrorResult(EXPO_JSI_ERROR_JAVASCRIPT_EXCEPTION,
+                           javaScriptExceptionMessage(runtimeHandle, ex).c_str());
   } catch (const std::exception &ex) {
     return makeErrorResult(16, ex.what());
   } catch (...) {
@@ -1166,6 +1236,9 @@ expo_jsi_value_result createObjectWithPrototypeValue(expo_jsi_runtime_handle run
     auto object = createObjectWithPrototype(jsRuntime, jsPrototype);
     return makeValueResult(
       expo::dotnet::ValueHandle::owned(runtimeHandle->stateRef(), jsi::Value(jsRuntime, object)));
+  } catch (const jsi::JSError &ex) {
+    return makeErrorResult(EXPO_JSI_ERROR_JAVASCRIPT_EXCEPTION,
+                           javaScriptExceptionMessage(runtimeHandle, ex).c_str());
   } catch (const std::exception &ex) {
     return makeErrorResult(120, ex.what());
   } catch (...) {
@@ -1192,6 +1265,9 @@ expo_jsi_value_result createClassValue(expo_jsi_runtime_handle runtime,
     auto klass = createClass(jsRuntime, className);
     return makeValueResult(
       expo::dotnet::ValueHandle::owned(runtimeHandle->stateRef(), jsi::Value(jsRuntime, klass)));
+  } catch (const jsi::JSError &ex) {
+    return makeErrorResult(EXPO_JSI_ERROR_JAVASCRIPT_EXCEPTION,
+                           javaScriptExceptionMessage(runtimeHandle, ex).c_str());
   } catch (const std::exception &ex) {
     return makeErrorResult(123, ex.what());
   } catch (...) {
@@ -1223,6 +1299,9 @@ expo_jsi_value_result createClassWithSuperclassValue(expo_jsi_runtime_handle run
     auto klass = createClassWithSuperclass(jsRuntime, className, jsSuperclass);
     return makeValueResult(
       expo::dotnet::ValueHandle::owned(runtimeHandle->stateRef(), jsi::Value(jsRuntime, klass)));
+  } catch (const jsi::JSError &ex) {
+    return makeErrorResult(EXPO_JSI_ERROR_JAVASCRIPT_EXCEPTION,
+                           javaScriptExceptionMessage(runtimeHandle, ex).c_str());
   } catch (const std::exception &ex) {
     return makeErrorResult(127, ex.what());
   } catch (...) {
@@ -1250,6 +1329,11 @@ uint8_t strictEquals(expo_jsi_runtime_handle runtime,
     const auto &rightValue = right->value();
     clearError(error);
     return jsi::Value::strictEquals(jsRuntime, leftValue, rightValue) ? 1 : 0;
+  } catch (const jsi::JSError &ex) {
+    writeError(error,
+               EXPO_JSI_ERROR_JAVASCRIPT_EXCEPTION,
+               javaScriptExceptionMessage(runtimeHandle, ex).c_str());
+    return 0;
   } catch (const std::exception &ex) {
     writeError(error, 130, ex.what());
     return 0;
@@ -1281,6 +1365,9 @@ expo_jsi_mutable_buffer_result tryGetMutableBuffer(expo_jsi_runtime_handle runti
     }
     return makeMutableBufferResult(
       std::make_unique<expo::dotnet::MutableBufferHandle>(std::move(mutableBuffer)), byteLength);
+  } catch (const jsi::JSError &ex) {
+    return makeMutableBufferErrorResult(EXPO_JSI_ERROR_JAVASCRIPT_EXCEPTION,
+                                        javaScriptExceptionMessage(runtimeHandle, ex).c_str());
   } catch (const std::exception &ex) {
     return makeMutableBufferErrorResult(141, ex.what());
   } catch (...) {
@@ -1316,6 +1403,9 @@ expo_jsi_array_buffer_result retainArrayBuffer(expo_jsi_runtime_handle runtime,
     return makeArrayBufferResult(
       std::make_unique<expo::dotnet::ArrayBufferHandle>(state, std::move(entry), entryId),
       byteLength);
+  } catch (const jsi::JSError &ex) {
+    return makeArrayBufferErrorResult(EXPO_JSI_ERROR_JAVASCRIPT_EXCEPTION,
+                                      javaScriptExceptionMessage(runtimeHandle, ex).c_str());
   } catch (const std::exception &ex) {
     return makeArrayBufferErrorResult(145, ex.what());
   } catch (...) {
@@ -1331,6 +1421,9 @@ expo_jsi_array_buffer_result cloneArrayBufferHandle(expo_jsi_array_buffer_handle
   try {
     return makeArrayBufferResult(handle->clone(),
                                  checkedArrayBufferLength(handle->entry()->byteLength()));
+  } catch (const jsi::JSError &ex) {
+    // This entry has no runtime to read a primitive's string form from, and it runs no JavaScript.
+    return makeArrayBufferErrorResult(EXPO_JSI_ERROR_JAVASCRIPT_EXCEPTION, ex.getMessage().c_str());
   } catch (const std::exception &ex) {
     return makeArrayBufferErrorResult(148, ex.what());
   } catch (...) {
@@ -1366,6 +1459,9 @@ expo_jsi_byte_span_result getArrayBufferBytes(expo_jsi_runtime_handle runtime,
       return makeByteSpanErrorResult(152, error.what());
     }
     return makeByteSpanResult(arrayBuffer.data(jsRuntime), length);
+  } catch (const jsi::JSError &ex) {
+    return makeByteSpanErrorResult(EXPO_JSI_ERROR_JAVASCRIPT_EXCEPTION,
+                                   javaScriptExceptionMessage(runtimeHandle, ex).c_str());
   } catch (const std::exception &ex) {
     return makeByteSpanErrorResult(153, ex.what());
   } catch (...) {
@@ -1400,6 +1496,9 @@ expo_jsi_value_result arrayBufferAsValue(expo_jsi_runtime_handle runtime,
     }
     return makeValueResult(expo::dotnet::ValueHandle::owned(runtimeHandle->stateRef(),
                                                             jsi::Value(jsRuntime, arrayBuffer)));
+  } catch (const jsi::JSError &ex) {
+    return makeErrorResult(EXPO_JSI_ERROR_JAVASCRIPT_EXCEPTION,
+                           javaScriptExceptionMessage(runtimeHandle, ex).c_str());
   } catch (const std::exception &ex) {
     return makeErrorResult(157, ex.what());
   } catch (...) {
@@ -1424,6 +1523,9 @@ expo_jsi_weak_object_result createWeakObject(expo_jsi_runtime_handle runtime,
     auto object = checkedObject(runtimeHandle->runtime(), value);
     return makeWeakObjectResult(expo::dotnet::createWeakObjectHandle(
       runtimeHandle->runtime(), runtimeHandle->state(), std::move(object)));
+  } catch (const jsi::JSError &ex) {
+    return makeWeakObjectErrorResult(EXPO_JSI_ERROR_JAVASCRIPT_EXCEPTION,
+                                     javaScriptExceptionMessage(runtimeHandle, ex).c_str());
   } catch (const std::exception &ex) {
     return makeWeakObjectErrorResult(178, ex.what());
   } catch (...) {
@@ -1453,6 +1555,9 @@ expo_jsi_weak_object_lock_result lockWeakObject(expo_jsi_runtime_handle runtime,
     }
     return makeWeakObjectLockResult(expo::dotnet::ValueHandle::owned(
       runtimeHandle->stateRef(), jsi::Value(runtimeHandle->runtime(), std::move(*object))));
+  } catch (const jsi::JSError &ex) {
+    return makeWeakObjectLockErrorResult(EXPO_JSI_ERROR_JAVASCRIPT_EXCEPTION,
+                                         javaScriptExceptionMessage(runtimeHandle, ex).c_str());
   } catch (const std::exception &ex) {
     return makeWeakObjectLockErrorResult(182, ex.what());
   } catch (...) {
@@ -1547,6 +1652,9 @@ expo_jsi_value_result mutableBufferAsValue(expo_jsi_runtime_handle runtime,
     auto arrayBuffer = jsi::ArrayBuffer(runtimeHandle->runtime(), handle->buffer());
     return makeValueResult(expo::dotnet::ValueHandle::owned(
       runtimeHandle->stateRef(), jsi::Value(runtimeHandle->runtime(), std::move(arrayBuffer))));
+  } catch (const jsi::JSError &ex) {
+    return makeErrorResult(EXPO_JSI_ERROR_JAVASCRIPT_EXCEPTION,
+                           javaScriptExceptionMessage(runtimeHandle, ex).c_str());
   } catch (const std::exception &ex) {
     return makeErrorResult(172, ex.what());
   } catch (...) {
@@ -1590,6 +1698,9 @@ expo_jsi_value_result valueRetainAs(expo_jsi_runtime_handle runtime,
 
     return makeValueResult(expo::dotnet::ValueHandle::owned(runtimeHandle->stateRef(),
                                                             jsi::Value(jsRuntime, value->value())));
+  } catch (const jsi::JSError &ex) {
+    return makeErrorResult(EXPO_JSI_ERROR_JAVASCRIPT_EXCEPTION,
+                           javaScriptExceptionMessage(runtimeHandle, ex).c_str());
   } catch (const std::exception &ex) {
     return makeErrorResult(40, ex.what());
   } catch (...) {
@@ -1610,6 +1721,9 @@ expo_jsi_value_result createArray(expo_jsi_runtime_handle runtime, uint32_t leng
     auto array = jsi::Array(jsRuntime, length);
     return makeValueResult(
       expo::dotnet::ValueHandle::owned(runtimeHandle->stateRef(), jsi::Value(jsRuntime, array)));
+  } catch (const jsi::JSError &ex) {
+    return makeErrorResult(EXPO_JSI_ERROR_JAVASCRIPT_EXCEPTION,
+                           javaScriptExceptionMessage(runtimeHandle, ex).c_str());
   } catch (const std::exception &ex) {
     return makeErrorResult(63, ex.what());
   } catch (...) {
@@ -1635,6 +1749,11 @@ uint32_t arrayGetLength(expo_jsi_runtime_handle runtime,
     auto jsArray = checkedArray(jsRuntime, array);
     clearError(error);
     return static_cast<uint32_t>(jsArray.length(jsRuntime));
+  } catch (const jsi::JSError &ex) {
+    writeError(error,
+               EXPO_JSI_ERROR_JAVASCRIPT_EXCEPTION,
+               javaScriptExceptionMessage(runtimeHandle, ex).c_str());
+    return 0;
   } catch (const std::exception &ex) {
     writeError(error, 77, ex.what());
     return 0;
@@ -1662,6 +1781,9 @@ expo_jsi_value_result arrayGetValueAtIndex(expo_jsi_runtime_handle runtime,
     auto jsArray = checkedArray(jsRuntime, array);
     return makeValueResult(expo::dotnet::ValueHandle::owned(
       runtimeHandle->stateRef(), jsArray.getValueAtIndex(jsRuntime, index)));
+  } catch (const jsi::JSError &ex) {
+    return makeErrorResult(EXPO_JSI_ERROR_JAVASCRIPT_EXCEPTION,
+                           javaScriptExceptionMessage(runtimeHandle, ex).c_str());
   } catch (const std::exception &ex) {
     return makeErrorResult(80, ex.what());
   } catch (...) {
@@ -1690,6 +1812,9 @@ expo_jsi_error arraySetValueAtIndex(expo_jsi_runtime_handle runtime,
     auto jsArray = checkedArray(jsRuntime, array);
     jsArray.setValueAtIndex(jsRuntime, index, value->value());
     return makeOk();
+  } catch (const jsi::JSError &ex) {
+    return makeError(EXPO_JSI_ERROR_JAVASCRIPT_EXCEPTION,
+                     javaScriptExceptionMessage(runtimeHandle, ex).c_str());
   } catch (const std::exception &ex) {
     return makeError(85, ex.what());
   } catch (...) {
@@ -1758,6 +1883,9 @@ expo_jsi_promise_result createPromise(expo_jsi_runtime_handle runtime)
       state->longLivedObjects().completeRelease(*entryId, jsRuntime);
       throw;
     }
+  } catch (const jsi::JSError &ex) {
+    return makePromiseErrorResult(EXPO_JSI_ERROR_JAVASCRIPT_EXCEPTION,
+                                  javaScriptExceptionMessage(runtimeHandle, ex).c_str());
   } catch (const std::exception &ex) {
     return makePromiseErrorResult(86, ex.what());
   } catch (...) {
@@ -1781,6 +1909,9 @@ expo_jsi_value_result promiseAsValue(expo_jsi_runtime_handle runtime,
     auto entry = promise->entry();
     return makeValueResult(expo::dotnet::ValueHandle::owned(
       runtimeHandle->stateRef(), entry->promiseValue(runtimeHandle->runtime())));
+  } catch (const jsi::JSError &ex) {
+    return makeErrorResult(EXPO_JSI_ERROR_JAVASCRIPT_EXCEPTION,
+                           javaScriptExceptionMessage(runtimeHandle, ex).c_str());
   } catch (const std::exception &ex) {
     return makeErrorResult(89, ex.what());
   } catch (...) {
@@ -1825,6 +1956,11 @@ uint8_t isInstanceOfGlobalConstructor(expo_jsi_runtime_handle runtime,
     auto object = value->value().asObject(jsRuntime);
     auto constructor = constructorObject.asFunction(jsRuntime);
     return object.instanceOf(jsRuntime, constructor) ? 1 : 0;
+  } catch (const jsi::JSError &ex) {
+    writeError(error,
+               EXPO_JSI_ERROR_JAVASCRIPT_EXCEPTION,
+               javaScriptExceptionMessage(runtimeHandle, ex).c_str());
+    return 0;
   } catch (const std::exception &ex) {
     writeError(error, exceptionErrorCode, ex.what());
     return 0;
@@ -1872,6 +2008,9 @@ expo_jsi_error promiseSettle(expo_jsi_runtime_handle runtime,
       return makeError(94, "Unknown promise settlement.");
     }
     return makeOk();
+  } catch (const jsi::JSError &ex) {
+    return makeError(EXPO_JSI_ERROR_JAVASCRIPT_EXCEPTION,
+                     javaScriptExceptionMessage(runtimeHandle, ex).c_str());
   } catch (const std::exception &ex) {
     return makeError(95, ex.what());
   } catch (...) {
@@ -1909,6 +2048,9 @@ expo_jsi_error objectSetProperty(expo_jsi_runtime_handle runtime,
     auto jsObject = checkedObject(jsRuntime, object);
     jsObject.setProperty(jsRuntime, propertyName, value->value());
     return makeOk();
+  } catch (const jsi::JSError &ex) {
+    return makeError(EXPO_JSI_ERROR_JAVASCRIPT_EXCEPTION,
+                     javaScriptExceptionMessage(runtimeHandle, ex).c_str());
   } catch (const std::exception &ex) {
     return makeError(25, ex.what());
   } catch (...) {
@@ -1942,6 +2084,9 @@ expo_jsi_value_result objectGetProperty(expo_jsi_runtime_handle runtime,
     auto jsObject = checkedObject(jsRuntime, object);
     return makeValueResult(expo::dotnet::ValueHandle::owned(
       runtimeHandle->stateRef(), jsObject.getProperty(jsRuntime, propertyName)));
+  } catch (const jsi::JSError &ex) {
+    return makeErrorResult(EXPO_JSI_ERROR_JAVASCRIPT_EXCEPTION,
+                           javaScriptExceptionMessage(runtimeHandle, ex).c_str());
   } catch (const std::exception &ex) {
     return makeErrorResult(52, ex.what());
   } catch (...) {
@@ -1986,6 +2131,9 @@ expo_jsi_property_names_result objectGetOwnPropertyNames(expo_jsi_runtime_handle
     }
 
     return makePropertyNamesResult(std::move(buffer));
+  } catch (const jsi::JSError &ex) {
+    return makePropertyNamesErrorResult(EXPO_JSI_ERROR_JAVASCRIPT_EXCEPTION,
+                                        javaScriptExceptionMessage(runtimeHandle, ex).c_str());
   } catch (const std::exception &ex) {
     return makePropertyNamesErrorResult(99, ex.what());
   } catch (...) {
@@ -2059,6 +2207,9 @@ expo_jsi_error objectSetNativeState(expo_jsi_runtime_handle runtime,
     auto bag = getNativeStateBag(jsRuntime, jsObject, true);
     bag->set(ManagedNativeStateEntry(token, releaseContext, release));
     return makeOk();
+  } catch (const jsi::JSError &ex) {
+    return makeError(EXPO_JSI_ERROR_JAVASCRIPT_EXCEPTION,
+                     javaScriptExceptionMessage(runtimeHandle, ex).c_str());
   } catch (const std::exception &ex) {
     return makeError(126, ex.what());
   } catch (...) {
@@ -2091,6 +2242,9 @@ expo_jsi_native_state_result objectGetNativeState(expo_jsi_runtime_handle runtim
 
     auto *entry = bag->get(typeId);
     return entry == nullptr ? makeNativeStateNotFoundResult() : makeNativeStateResult(entry->token);
+  } catch (const jsi::JSError &ex) {
+    return makeNativeStateErrorResult(EXPO_JSI_ERROR_JAVASCRIPT_EXCEPTION,
+                                      javaScriptExceptionMessage(runtimeHandle, ex).c_str());
   } catch (const std::exception &ex) {
     return makeNativeStateErrorResult(131, ex.what());
   } catch (...) {
@@ -2122,6 +2276,9 @@ expo_jsi_error objectClearNativeState(expo_jsi_runtime_handle runtime,
       bag->clear(typeId);
     }
     return makeOk();
+  } catch (const jsi::JSError &ex) {
+    return makeError(EXPO_JSI_ERROR_JAVASCRIPT_EXCEPTION,
+                     javaScriptExceptionMessage(runtimeHandle, ex).c_str());
   } catch (const std::exception &ex) {
     return makeError(136, ex.what());
   } catch (...) {
@@ -2157,6 +2314,9 @@ expo_jsi_error objectSetExternalMemoryPressure(expo_jsi_runtime_handle runtime,
     } catch (...) {
     }
     return makeOk();
+  } catch (const jsi::JSError &ex) {
+    return makeError(EXPO_JSI_ERROR_JAVASCRIPT_EXCEPTION,
+                     javaScriptExceptionMessage(runtimeHandle, ex).c_str());
   } catch (const std::exception &ex) {
     return makeError(186, ex.what());
   } catch (...) {
@@ -2183,6 +2343,9 @@ expo_jsi_value_result callFunction(expo_jsi_runtime_handle runtime,
     auto result = jsFunction.call(jsRuntime, argumentData, copiedArguments.size());
     return makeValueResult(
       expo::dotnet::ValueHandle::owned(runtimeHandle->stateRef(), std::move(result)));
+  } catch (const jsi::JSError &ex) {
+    return makeErrorResult(EXPO_JSI_ERROR_JAVASCRIPT_EXCEPTION,
+                           javaScriptExceptionMessage(runtimeHandle, ex).c_str());
   } catch (const std::exception &ex) {
     return makeErrorResult(105, ex.what());
   } catch (...) {
@@ -2212,6 +2375,9 @@ expo_jsi_value_result callFunctionWithThis(expo_jsi_runtime_handle runtime,
       jsFunction.callWithThis(jsRuntime, receiver, argumentData, copiedArguments.size());
     return makeValueResult(
       expo::dotnet::ValueHandle::owned(runtimeHandle->stateRef(), std::move(result)));
+  } catch (const jsi::JSError &ex) {
+    return makeErrorResult(EXPO_JSI_ERROR_JAVASCRIPT_EXCEPTION,
+                           javaScriptExceptionMessage(runtimeHandle, ex).c_str());
   } catch (const std::exception &ex) {
     return makeErrorResult(107, ex.what());
   } catch (...) {
@@ -2238,6 +2404,9 @@ expo_jsi_value_result callFunctionAsConstructor(expo_jsi_runtime_handle runtime,
     auto result = jsFunction.callAsConstructor(jsRuntime, argumentData, copiedArguments.size());
     return makeValueResult(
       expo::dotnet::ValueHandle::owned(runtimeHandle->stateRef(), std::move(result)));
+  } catch (const jsi::JSError &ex) {
+    return makeErrorResult(EXPO_JSI_ERROR_JAVASCRIPT_EXCEPTION,
+                           javaScriptExceptionMessage(runtimeHandle, ex).c_str());
   } catch (const std::exception &ex) {
     return makeErrorResult(109, ex.what());
   } catch (...) {
@@ -2561,6 +2730,9 @@ expo_jsi_value_result createHostFunction(
 
     return makeValueResult(
       expo::dotnet::ValueHandle::owned(runtimeHandle->stateRef(), jsi::Value(jsRuntime, function)));
+  } catch (const jsi::JSError &ex) {
+    return makeErrorResult(EXPO_JSI_ERROR_JAVASCRIPT_EXCEPTION,
+                           javaScriptExceptionMessage(runtimeHandle, ex).c_str());
   } catch (const std::exception &ex) {
     return makeErrorResult(29, ex.what());
   } catch (...) {
@@ -2594,6 +2766,12 @@ expo_jsi_value_result createHostObject(expo_jsi_runtime_handle runtime,
     auto object = jsi::Object::createFromHostObject(jsRuntime, std::move(hostObject));
     return makeValueResult(
       expo::dotnet::ValueHandle::owned(runtimeHandle->stateRef(), jsi::Value(jsRuntime, object)));
+  } catch (const jsi::JSError &ex) {
+    if (releaseOnError && releaseCallbackContext != nullptr && callbackContext != nullptr) {
+      releaseCallbackContext(callbackContext);
+    }
+    return makeErrorResult(EXPO_JSI_ERROR_JAVASCRIPT_EXCEPTION,
+                           javaScriptExceptionMessage(runtimeHandle, ex).c_str());
   } catch (const std::exception &ex) {
     if (releaseOnError && releaseCallbackContext != nullptr && callbackContext != nullptr) {
       releaseCallbackContext(callbackContext);
@@ -2627,7 +2805,8 @@ expo_jsi_value_result getArgumentValue(expo_jsi_runtime_handle runtime,
                                        uint32_t index)
 {
   expo_jsi_error error{};
-  if (tryRuntimeHandle(runtime, &error) == nullptr) {
+  auto *runtimeHandle = tryRuntimeHandle(runtime, &error);
+  if (runtimeHandle == nullptr) {
     return expo_jsi_value_result{0, nullptr, error};
   }
   if (arguments == nullptr) {
@@ -2636,6 +2815,9 @@ expo_jsi_value_result getArgumentValue(expo_jsi_runtime_handle runtime,
 
   try {
     return makeBorrowedValueResult(arguments->borrowedValueAt(index));
+  } catch (const jsi::JSError &ex) {
+    return makeErrorResult(EXPO_JSI_ERROR_JAVASCRIPT_EXCEPTION,
+                           javaScriptExceptionMessage(runtimeHandle, ex).c_str());
   } catch (const std::exception &ex) {
     return makeErrorResult(36, ex.what());
   } catch (...) {

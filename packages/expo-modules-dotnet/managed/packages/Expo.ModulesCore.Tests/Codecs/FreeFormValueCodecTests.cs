@@ -127,9 +127,8 @@ public sealed class FreeFormValueCodecTests
           () => FreeFormValueCodec.Decode(source.Ref, runtime, CodecTestContext.Unused));
 
       Assert.Equal($"{ReadFailed} (path: {path})", error.Message);
-      var cause = Assert.IsType<InvalidOperationException>(error.InnerException);
-      Assert.StartsWith("Native JSI error ", cause.Message, StringComparison.Ordinal);
-      Assert.Contains("boom", cause.Message, StringComparison.Ordinal);
+      var cause = Assert.IsType<JavaScriptException>(error.InnerException);
+      Assert.Equal("boom", cause.Message);
       Assert.Equal(before, fixture.Counters.OwnedValuesTracked);
       return true;
     });

@@ -84,6 +84,15 @@ typedef struct expo_jsi_error {
   expo_jsi_release_error_fn release;
 } expo_jsi_error;
 
+// The error code of an ABI entry whose JSI work ended with a JavaScript
+// exception (jsi::JSError): JavaScript code threw, or a getter, setter, Proxy
+// trap, toString, valueOf or Symbol.hasInstance that the entry ran threw.
+// The message is JSError::getMessage() for a thrown object, and the string form
+// of the value for a thrown primitive (7 gives "7"), without the stack. If that
+// conversion throws, it is getMessage(). No other failure returns this code, and
+// no other code uses the value 1000 (since ABI version 27).
+#define EXPO_JSI_ERROR_JAVASCRIPT_EXCEPTION 1000
+
 typedef struct expo_jsi_value_result {
   int32_t ok;
   expo_jsi_value_handle value;

@@ -178,7 +178,7 @@ public sealed class TypedArrayPrototypesTests
     fixture.Runtime.Execute(runtime =>
     {
       using var floats = fixture.Evaluate("new Float32Array(2)", "prototypes-fail.js");
-      Assert.Throws<InvalidOperationException>(
+      Assert.Throws<JavaScriptException>(
           () => prototypes.IsKind(floats.Ref, runtime, TypedArrayKind.Float32Array));
       return 0;
     });

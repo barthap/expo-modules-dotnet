@@ -95,8 +95,7 @@ public sealed class CodedErrorModuleTests
     var outcome = await CatchAsync(host, "m.addListener('onPing', () => {}).remove()");
 
     AssertUncodedSyncError(outcome);
-    Assert.StartsWith("Native JSI error 107: ", outcome.Message);
-    Assert.Contains("observing stopped", outcome.Message);
+    Assert.Equal("observing stopped", outcome.Message);
   }
 
   [Fact]
@@ -144,8 +143,7 @@ public sealed class CodedErrorModuleTests
     host.TestRuntime.WaitUntilIdle();
 
     AssertUncodedSyncError(outcome);
-    Assert.StartsWith("Native JSI error 107: ", outcome.Message);
-    Assert.Contains("bad path", outcome.Message);
+    Assert.Equal("bad path", outcome.Message);
     Assert.Equal(tracked, host.TestRuntime.Counters.OwnedValuesTracked);
   }
 
