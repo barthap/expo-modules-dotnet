@@ -380,4 +380,65 @@ public sealed partial class ExpoModulesGeneratorTests
     AssertNoCompilerErrors(result);
     Assert.DoesNotContain("CodecRelease", GeneratedText(result), StringComparison.Ordinal);
   }
+
+  // A property whose tuple holds a callback gets the callback rule before codec resolution, so the
+  // partly named tuple below reports only EXPOJSI015, not EXPOJSI039 as well.
+  [Fact]
+  public void PropertyTupleWithACallbackReportsOnlyThePropertyDiagnostic()
+  {
+    var result = GeneratorTestHost.Run(ModuleSource(
+        string.Empty,
+        "[JS] public (int a, JavaScriptCallback<int>) Bad { get; set; }"));
+
+    AssertNoCompilerErrors(result);
+    Assert.Equal(new[] { "EXPOJSI015" }, GeneratorDiagnosticIds(result));
+  }
+
+  // The event payload check runs before codec resolution and returns first.
+  [Theory]
+  [InlineData("(int a, JavaScriptCallback<ValueTuple, int>)", "it contains JavaScriptCallback, which is decode-only")]
+  [InlineData("(JavaScriptValue? V, int N)", "it applies a nullable annotation to a transfer-sensitive wrapper")]
+  public void EventTuplePayloadGetsTheEventReason(string payload, string reason)
+  {
+    var result = GeneratorTestHost.Run(ModuleSource(
+        string.Empty,
+        $"[Event] public partial Func<{payload}, Task> OnBad {{ get; }}"));
+
+    AssertNoCompilerErrors(result);
+    var diagnostic = Assert.Single(result.GeneratorDiagnostics!);
+    Assert.Equal("EXPOJSI019", diagnostic.Id);
+    Assert.EndsWith(reason, diagnostic.GetMessage(), StringComparison.Ordinal);
+  }
+
+  // Any other invalid tuple payload passes EXPOJSI039 through with the event diagnostic.
+  [Fact]
+  public void InvalidTupleEventPayloadReportsEXPOJSI039AndTheEventDiagnostic()
+  {
+    var module = GeneratorTestHost.Run(ModuleSource(
+        string.Empty,
+        "[Event] public partial Func<(int a, int), Task> OnBad { get; }"));
+    var shared = GeneratorTestHost.Run(SharedObjectMemberSource(
+        "[Event] public partial Func<(int a, int), Task> OnBad { get; }"));
+
+    AssertNoCompilerErrors(module);
+    Assert.Equal(new[] { "EXPOJSI039", "EXPOJSI019" }, GeneratorDiagnosticIds(module));
+    AssertNoCompilerErrors(shared);
+    Assert.Equal(new[] { "EXPOJSI039", "EXPOJSI027" }, GeneratorDiagnosticIds(shared));
+  }
+
+  // A tuple default is default(T); a JavaScriptValue element of it is C# null, which
+  // JavaScriptValueCodec.Encode rejects, as for a record struct that holds one.
+  [Fact]
+  public void RecordFieldTupleThatHoldsAJavaScriptValueCannotHaveADefault()
+  {
+    var result = GeneratorTestHost.Run(ModuleSource(
+        "public sealed record Holder((JavaScriptValue V, int N) Pair = default);",
+        "[JS] public int M(Holder holder) => 0;"));
+
+    AssertNoCompilerErrors(result);
+    var diagnostic = Assert.Single(result.GeneratorDiagnostics!, item => item.Id == "EXPOJSI007");
+    Assert.Equal(
+        "Record 'Holder' field 'Pair' of type '(global::Expo.JSI.JavaScriptValue V, int N)' cannot have a default value because the type holds a JavaScriptValue",
+        diagnostic.GetMessage());
+  }
 }

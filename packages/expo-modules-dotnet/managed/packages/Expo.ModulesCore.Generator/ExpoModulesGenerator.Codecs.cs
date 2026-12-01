@@ -569,15 +569,25 @@ public sealed partial class ExpoModulesGenerator
         : null;
   }
 
-  // A record struct holds a JavaScriptValue when a constructor field is one, or is a record struct
-  // that holds one. A struct cannot contain itself by value (CS0523), so the recursion ends.
+  // A record struct or a tuple holds a JavaScriptValue when a field or element is one, or holds one
+  // by value. A struct cannot contain itself by value (CS0523), so the recursion ends.
   // Nullable<T> is not followed: its default is null, which encodes as JavaScript null.
-  private static bool HoldsJavaScriptValueByValue(ITypeSymbol typeSymbol) =>
-      typeSymbol is INamedTypeSymbol { IsRecord: true, IsValueType: true } recordType &&
-      GetRecordCodecConstructor(recordType) is { } constructor &&
-      constructor.Parameters.Any(parameter =>
-          parameter.Type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat) == JavaScriptValueMetadataName ||
-          HoldsJavaScriptValueByValue(parameter.Type));
+  private static bool HoldsJavaScriptValueByValue(ITypeSymbol typeSymbol)
+  {
+    if (GetValueTupleElements(typeSymbol) is { } tupleElements)
+    {
+      return tupleElements.Any(IsOrHoldsJavaScriptValueByValue);
+    }
+
+    return typeSymbol is INamedTypeSymbol { IsRecord: true, IsValueType: true } recordType &&
+        GetRecordCodecConstructor(recordType) is { } constructor &&
+        constructor.Parameters.Any(parameter => IsOrHoldsJavaScriptValueByValue(parameter.Type));
+  }
+
+  private static bool IsOrHoldsJavaScriptValueByValue(ITypeSymbol typeSymbol) =>
+      typeSymbol.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat) == JavaScriptValueMetadataName ||
+      HoldsJavaScriptValueByValue(typeSymbol);
+
   private static string GetParameterExpression(
       ExpoParameterModel parameter,
       int index,
@@ -886,6 +896,11 @@ public sealed partial class ExpoModulesGenerator
     {
       return namedType.TypeArguments[0].SpecialType == SpecialType.System_String &&
           ContainsJavaScriptCallback(namedType.TypeArguments[1], visitedTypes);
+    }
+
+    if (GetValueTupleElements(namedType) is { } tupleElements)
+    {
+      return tupleElements.Any(element => ContainsJavaScriptCallback(element, visitedTypes));
     }
 
     if (IsUnionType(namedType))
