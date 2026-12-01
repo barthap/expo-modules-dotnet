@@ -176,6 +176,7 @@ void start_showcase_checks(jsi::Runtime &rt)
       eventPayload: null,
       recordSummary: null,
       samples: null,
+      tupleRange: null,
       syncError: null,
       asyncError: 'pending',
       settled: 0,
@@ -202,6 +203,7 @@ void start_showcase_checks(jsi::Runtime &rt)
     const samples = new Float32Array([0.5, -2, 1]);
     showcase.normalizeSamples(samples);
     global.__consoleShowcase.samples = Array.from(samples).join(',');
+    global.__consoleShowcase.tupleRange = JSON.stringify(showcase.rangeOf([1, 4], 'a'));
 
     showcase.getMessageAsync().then(
       value => { outcome.asyncMessage = value; settle(); },
@@ -292,6 +294,11 @@ void verify_showcase_checks(jsi::Runtime &rt)
     throw std::runtime_error("Typed array showcase failed: " + samples);
   }
 
+  auto tuple_range = outcome.getProperty(rt, "tupleRange").asString(rt).utf8(rt);
+  if (tuple_range != "{\"name\":\"a\",\"range\":[1,4]}") {
+    throw std::runtime_error("Tuple showcase failed: " + tuple_range);
+  }
+
   auto event_payload = outcome.getProperty(rt, "eventPayload").asString(rt).utf8(rt);
   if (event_payload != "C# event: ready") {
     throw std::runtime_error("Event showcase failed: " + event_payload);
@@ -360,15 +367,23 @@ std::string run_checks(expo::dotnet::HermesConsoleRuntimeConnector &connector,
       // 56 temporary handles (globalThis 1, 4 for each of the 12 prototype entries, 7 for
       // %TypedArray%). Context teardown releases the 25 cached handles. The decode itself releases
       // the handles of one cached probe (4) and the reads of the buffer fields (4), and installing
-      // the function releases 2.
-      if (value_release_count != 241) {
-        throw std::runtime_error("Expected exactly 241 counted owned value handle releases.");
+      // the function releases 2. That is 241 with the typed array decode.
+      // The run also calls rangeOf once, which adds 11. Installing the function releases 2.
+      // Decoding its (int, int) argument releases 3: the array and its two elements. Encoding its
+      // (string Name, (int, int) Range) result releases 6: the result object, the name string, the
+      // range array, its two numbers, and the clone of the range array that SetProperty borrows.
+      // The clone of the result object goes back to native as the host function result, which
+      // native frees with delete, so it is not counted.
+      if (value_release_count != 252) {
+        throw std::runtime_error("Expected exactly 252 counted owned value handle releases.");
       }
 
       auto string_release_count = release_counter.string_release_count;
       std::cout << "Released string result buffers: " << string_release_count << std::endl;
-      if (string_release_count != 12) {
-        throw std::runtime_error("Expected exactly 12 counted string result buffer releases.");
+      // Each string read releases one result buffer. The rangeOf call reads one string, its name
+      // argument, so it adds 1 to the 12 of the rest of the showcase.
+      if (string_release_count != 13) {
+        throw std::runtime_error("Expected exactly 13 counted string result buffer releases.");
       }
     } catch (const std::exception &error) {
       failure = error.what();

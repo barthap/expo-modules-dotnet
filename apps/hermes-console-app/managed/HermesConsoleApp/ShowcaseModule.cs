@@ -63,6 +63,9 @@ internal sealed partial class ShowcaseModule : Module
         }
       });
 
+  [JS("rangeOf")]
+  public (string Name, (int, int) Range) RangeOf((int, int) range, string name) => (name, range);
+
   [JS("emitStatusAsync")]
   public Task EmitStatusAsync(string label)
   {
