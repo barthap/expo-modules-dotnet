@@ -123,7 +123,7 @@ public sealed class TypedArrayCodecContextTests
     }
   }
 
-  // (Q1) The cache reads the globals at the first decode. Encode reads the global constructor on
+  // The cache reads the globals at the first decode. Encode reads the global constructor on
   // each call.
   [Fact]
   public void AGlobalChangedAfterTheFirstDecodeIsNotSeen()
@@ -195,5 +195,7 @@ public sealed class TypedArrayCodecContextTests
     fixture.WaitUntilIdle();
 
     Assert.Equal(0u, fixture.Counters.LongLivedArrayBuffersReleased);
+    // A lease that a failed decode retained and never released stays in the long-lived collection.
+    Assert.Equal(0u, fixture.Counters.LongLivedObjectsRemaining);
   }
 }

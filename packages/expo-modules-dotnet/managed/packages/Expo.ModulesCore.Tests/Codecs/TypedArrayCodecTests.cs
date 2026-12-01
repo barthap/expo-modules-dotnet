@@ -379,6 +379,8 @@ public sealed class TypedArrayCodecTests
     fixture.WaitUntilIdle();
 
     Assert.Equal(0u, fixture.Counters.LongLivedArrayBuffersReleased);
+    // A lease that a failed decode retained and never released stays in the long-lived collection.
+    Assert.Equal(0u, fixture.Counters.LongLivedObjectsRemaining);
   }
 
   // Known gap: an object with only a kind's prototype passes the probe, and its inherited buffer
@@ -400,6 +402,8 @@ public sealed class TypedArrayCodecTests
     fixture.WaitUntilIdle();
 
     Assert.Equal(0u, fixture.Counters.LongLivedArrayBuffersReleased);
+    // A lease that a failed decode retained and never released stays in the long-lived collection.
+    Assert.Equal(0u, fixture.Counters.LongLivedObjectsRemaining);
   }
 
   [Fact]
@@ -515,6 +519,8 @@ public sealed class TypedArrayCodecTests
     fixture.WaitUntilIdle();
 
     Assert.Equal(0u, fixture.Counters.LongLivedArrayBuffersReleased);
+    // A lease that a failed decode retained and never released stays in the long-lived collection.
+    Assert.Equal(0u, fixture.Counters.LongLivedObjectsRemaining);
   }
 
   [Theory]

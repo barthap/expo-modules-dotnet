@@ -762,6 +762,7 @@ elements.
   `WithBytes` and `WithReadOnlyBytes` families
 - **WHEN** it is compiled
 - **THEN** it SHALL compile, and `Retain()` SHALL return `Uint8Array`
+
 ### Requirement: Typed Array Codecs Prove The Kind By Prototype
 
 Each of the eleven kinds SHALL have its own codec struct named `<Kind>Codec`,
@@ -814,7 +815,7 @@ SHALL accept `null`. `byte[]`, `ArrayBuffer`, `Memory<byte>`, and
 `ReadOnlyMemory<byte>` SHALL NOT accept a typed array or a `DataView`. No native
 or ABI surface SHALL be added for typed arrays or `DataView`. No codec struct
 SHALL hold state: the prototype cache of the context SHALL be the only
-per-runtime state of these codecs.
+per-context state of these codecs.
 
 Prototype-chain membership accepts a subclass instance. The upstream Android
 check, which calls the intrinsic `%TypedArray%.prototype[Symbol.toStringTag]`
@@ -975,6 +976,7 @@ because a view holds a buffer lease and not a handle to the JavaScript view.
   "MethodInfo|DynamicInvoke|Activator|MakeGenericType|GetType\(\)"
   packages/expo-modules-dotnet/managed/packages/Expo.ModulesCore/Codecs`
 - **THEN** it SHALL print no match in those sources
+
 ### Requirement: Typed Array Decode Errors Name Both Kinds
 
 A rejected value SHALL throw before authored code runs, with the message
@@ -1067,6 +1069,7 @@ of the bridge and would change every codec.
 - **WHEN** JavaScript passes `new Int32Array(1)` and `{}`
 - **THEN** the messages SHALL be `Expected a Uint8Array, but got an Int32Array`
   and `Expected a Uint8Array, but got another object`
+
 ### Requirement: Typed Arrays Compose In Every Codec Position
 
 Each of the eleven kinds, `TypedArray`, and `DataView` SHALL be accepted in

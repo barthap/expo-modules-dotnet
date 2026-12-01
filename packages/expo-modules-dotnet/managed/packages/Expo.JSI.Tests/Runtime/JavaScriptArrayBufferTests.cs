@@ -622,12 +622,74 @@ public sealed class JavaScriptArrayBufferTests
         }
       }, TestContext.Current.CancellationToken);
       Assert.Equal("JavaScript cannot run while ArrayBuffer bytes are borrowed.", outcome);
+
+      // The borrow ended with the async callback, so the same operation runs again.
+      fixture.Runtime.Execute(_ =>
+      {
+        function.Call().Dispose();
+        return true;
+      });
     }
     finally
     {
       fixture.Runtime.Execute(_ =>
       {
         buffer.Dispose();
+        function.Dispose();
+        return true;
+      });
+    }
+  }
+
+  // The guard is matched by runtime: a borrow on runtime A does not stop JavaScript on runtime B.
+  [Fact]
+  public void AByteBorrowOnOneRuntimeDoesNotBlockAnotherRuntime()
+  {
+    using var first = HermesRuntimeFixture.Create();
+    using var second = HermesRuntimeFixture.Create();
+
+    var buffer = first.Runtime.Execute(runtime =>
+    {
+      using var setup = first.Evaluate("globalThis.buf = new ArrayBuffer(2); true", "borrow-guard-two-a.js");
+      using var global = runtime.Global();
+      using var bufferValue = global.GetProperty("buf");
+      return bufferValue.AsArrayBuffer();
+    });
+    var function = second.Runtime.Execute(runtime =>
+    {
+      using var setup = second.Evaluate(
+          "globalThis.calls = 0; globalThis.f = function () { return ++calls; }; true",
+          "borrow-guard-two-b.js");
+      using var global = runtime.Global();
+      using var functionValue = global.GetProperty("f");
+      return functionValue.AsFunction();
+    });
+
+    try
+    {
+      first.Runtime.Execute(_ =>
+      {
+        buffer.WithBytes(_ =>
+        {
+          // The borrow state is per thread, and this thread holds a borrow of the first runtime. A
+          // call on an object of the second runtime has no runtime access here, so it fails, but not
+          // with the borrow message.
+          var error = Record.Exception(() => function.Call().Dispose());
+          Assert.NotNull(error);
+          Assert.DoesNotContain("bytes are borrowed", error.Message, StringComparison.Ordinal);
+        });
+        return true;
+      });
+    }
+    finally
+    {
+      first.Runtime.Execute(_ =>
+      {
+        buffer.Dispose();
+        return true;
+      });
+      second.Runtime.Execute(_ =>
+      {
         function.Dispose();
         return true;
       });

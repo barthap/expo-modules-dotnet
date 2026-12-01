@@ -228,7 +228,7 @@ run a global constructor or `Symbol.hasInstance`. Creating a primitive, a
 string, a plain object, an array, a host function, or a host object, kind reads,
 byte access, and handle release SHALL stay allowed, and nested byte callbacks
 SHALL work. `JavaScriptMutableBuffer` callbacks need no guard because the
-wrapper holds its own reference to the storage; async access SHALL retain a
+wrapper holds its own reference to the storage. Async access SHALL retain a
 scheduling lease and release it on success, failure, cancellation, dropped work,
 or teardown. Each wrapper SHALL own one lease, atomically relinquish it during
 `Dispose`, and tolerate duplicate `Dispose` calls. It SHALL NOT support

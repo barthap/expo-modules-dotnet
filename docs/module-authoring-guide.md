@@ -1025,8 +1025,8 @@ nullable form, works in every position where `ArrayBuffer` works, and as a
 union payload. `byte[]` and `ArrayBuffer` parameters do not accept a view.
 
 The kind check reads the JavaScript globals `Int8Array` to `BigUint64Array` and
-`DataView` once per runtime, at the first typed array or `DataView` argument.
-Install a polyfill for a missing kind before that.
+`DataView` once per runtime context, at the first typed array or `DataView`
+argument. Install a polyfill for a missing kind before that.
 
 A callback borrows the elements as a span:
 

@@ -145,13 +145,6 @@ Details for each column:
 - The `Uint8Array` argument row includes the managed check that the value is a
   `Uint8Array` (`Uint8ArrayCodec`), which the control does not run. That check
   counts as bridge cost.
-- The `Float32Array` and `TypedArray` argument rows use the same control,
-  `takeUint8Array`, which reads any view with no kind check. A `TypedArray` row
-  adds the `%TypedArray%` pre-check and one kind probe for each kind before the
-  one it receives, in `TypedArrayKind` order. The runtime context caches the
-  prototypes, so after the first call each probe is one `isPrototypeOf` call.
-  The union row passes a record to a union whose `TypedArray` case comes first,
-  so it includes one failed `TypedArray` attempt.
 - The empty driver loop row has no control, and its handle columns show `-`. The
   async row has no control.
 

@@ -132,7 +132,7 @@ public sealed class TypedArrayPrototypesTests
     Assert.Equal(abandoned, fixture.Counters.OwnedValuesAbandoned);
   }
 
-  // (Q1) The cache reads the globals once. A constructor absent at that read stays absent, and a
+  // The cache reads the globals once. A constructor absent at that read stays absent, and a
   // global changed later is not seen.
   [Fact]
   public void AGlobalAbsentAtTheFirstProbeStaysAbsentAndALaterChangeIsNotSeen()
