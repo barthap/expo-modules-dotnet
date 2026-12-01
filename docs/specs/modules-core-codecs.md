@@ -44,9 +44,11 @@ because settlement code runs after the host-function frame exits.
 
 `IJavaScriptCodec<T>` SHALL also declare `static virtual void Release(T value)`
 with an empty default body. There SHALL be no second codec protocol.
-`JavaScriptValueCodec`, `ArrayBufferCodec`, the eleven typed array kind
-codecs, `TypedArrayCodec`, and `DataViewCodec` SHALL dispose the leaf.
-`JavaScriptValueCodec.Encode` SHALL return `value.Retain()`.
+`JavaScriptValueCodec`, `JavaScriptObjectCodec`, `ArrayBufferCodec`, the eleven
+typed array kind codecs, `TypedArrayCodec`, and `DataViewCodec` SHALL dispose
+the leaf. `JavaScriptValueCodec.Encode` SHALL return `value.Retain()`.
+`JavaScriptObjectCodec.Encode` SHALL return `value.AsValue()`. The free-form
+codecs SHALL keep the default empty `Release`.
 
 Every list, dictionary, nullable, generated union, generated record, and
 generated tuple codec whose content holds a leaf SHALL release each child
@@ -151,8 +153,8 @@ local declarations and helper type arguments.
 
 | Branch | Shape | ResourceOwnership |
 | --- | --- | --- |
-| Leaf-free types | `JavaScriptCodec` | `Borrowed` |
-| `JavaScriptValue`, `ArrayBuffer`, the eleven typed array kinds, `TypedArray`, `DataView` | `JavaScriptCodec` | `HoldsLeaves` |
+| Leaf-free types, including `object` and the free-form list and dictionary types | `JavaScriptCodec` | `Borrowed` |
+| `JavaScriptValue`, `JavaScriptObject`, `ArrayBuffer`, the eleven typed array kinds, `TypedArray`, `DataView` | `JavaScriptCodec` | `HoldsLeaves` |
 | List, dictionary, or nullable over a `HoldsLeaves` child | `JavaScriptCodec` | `HoldsLeaves` |
 | `[Union]` type with any `HoldsLeaves` payload | `JavaScriptCodec` | `HoldsLeaves` |
 | Record with any `HoldsLeaves` field | `JavaScriptCodec` | `HoldsLeaves` |
@@ -175,6 +177,15 @@ codec call passes the context.
 - **WHEN** the generator runs
 - **THEN** the output SHALL equal the pinned leaf-free hashes, and SHALL
   contain no `Release` call
+
+#### Scenario: Free-form member has no release code
+- **GIVEN** a method `object? Foo(object? value, IReadOnlyDictionary<string,
+  object?> bag)`
+- **WHEN** the generator runs
+- **THEN** the output SHALL contain a typed codec call for each argument and a
+  direct call of `Foo`
+- **AND** it SHALL contain no `Release` call, no leaf-release `try` / `finally`,
+  and no `object?[]`
 
 #### Scenario: Later field decode fails
 - **GIVEN** a record parameter whose first field is an `ArrayBuffer` and whose
@@ -274,6 +285,364 @@ additional backing kinds.
 - **AND** the one-span limit SHALL not restrict `ArrayBuffer`, `byte[]`,
   `Memory<byte>`, or `ReadOnlyMemory<byte>` arity
 
+### Requirement: JavaScriptObject Is A Module Convertible
+
+`JavaScriptObject` SHALL be accepted in every codec position where
+`JavaScriptValue` is, each also as `JavaScriptObject?`, through
+`JavaScriptObjectCodec`, an ordinary `IJavaScriptCodec<JavaScriptObject>` that
+holds a leaf. Decoding SHALL accept every JavaScript object value (a plain
+object, an array, a function, an `ArrayBuffer`, a typed array, a host object)
+and SHALL reject every other value before authored code runs. It SHALL retain
+one owned wrapper and SHALL NOT read or copy properties. Encoding SHALL return a
+new owned value for the same JavaScript object, so identity is preserved, and
+SHALL leave the source usable. `Release` SHALL dispose the wrapper.
+`JavaScriptObject?` SHALL resolve to `NullableReferenceCodec<JavaScriptObject,
+JavaScriptObjectCodec>`. `JavaScriptObject` SHALL NOT be a direct `[Union]`
+payload, or the element or value type of a list or dictionary `[Union]` payload.
+No native or ABI surface SHALL be added for it.
+
+A `JavaScriptObject` cannot hold `null`, so the reason that rejects
+`JavaScriptValue?` does not apply to `JavaScriptObject?`. Handing the argument
+to the author to dispose was rejected: every other parameter type is released by
+generated glue.
+
+#### Scenario: Parameter is released at invocation end
+- **GIVEN** a method `string Describe(JavaScriptObject target)` that reads a
+  property
+- **WHEN** JavaScript passes a plain object, an array and a function
+- **THEN** authored code SHALL read each of them
+- **AND** each argument handle SHALL release exactly once when the call ends
+
+#### Scenario: Non-objects are rejected
+- **GIVEN** the `Describe` parameter and a `JavaScriptObject?` parameter
+- **WHEN** JavaScript passes `5`, `"x"`, `true`, a symbol, `null` and
+  `undefined`
+- **THEN** `Describe` SHALL throw a catchable error for every input and authored
+  code SHALL NOT run
+- **AND** the nullable parameter SHALL pass `null` for `null` and `undefined`
+  and throw for the rest
+
+#### Scenario: Return and property keep identity
+- **GIVEN** a method that returns its `JavaScriptObject` argument, a
+  `Task<JavaScriptObject>` method, and a `JavaScriptObject?` property backed by
+  a retained copy
+- **WHEN** JavaScript calls or reads them
+- **THEN** each result SHALL be strictly equal (`===`) to the object that was
+  passed in, and `null` for a null property
+- **AND** every leaf SHALL release exactly once
+
+#### Scenario: Async argument lives until the task completes
+- **GIVEN** an async method with a `JavaScriptObject` parameter whose `Task`
+  completes later
+- **WHEN** the host function returns the Promise
+- **THEN** the argument handle SHALL still be live
+- **AND** it SHALL release exactly once when the `Task` completes, faults or is
+  cancelled
+
+#### Scenario: Composition follows JavaScriptValue
+- **GIVEN** `IReadOnlyList<JavaScriptObject>` and `Dictionary<string,
+  JavaScriptObject?>` parameters and returns, a record with a `JavaScriptObject`
+  field, a callback whose argument and result are `JavaScriptObject`, and a
+  `Func<JavaScriptObject, Task>` event
+- **WHEN** JavaScript passes and receives them
+- **THEN** each decoded wrapper SHALL release exactly once through `Release`
+- **AND** a wrapper passed to the callback or the event SHALL stay with the
+  author
+
+#### Scenario: Union payload and constant are rejected
+- **GIVEN** a `[Union]` case with a `JavaScriptObject` payload and a `[JS]
+  [Constant]` property of type `JavaScriptObject`
+- **WHEN** the generator runs
+- **THEN** it SHALL report `EXPOJSI030` for the case and `EXPOJSI038` for the
+  property
+
+### Requirement: Free-Form Values Decode To Plain Managed Values
+
+`object` SHALL be accepted in every codec position through `FreeFormValueCodec`,
+`IReadOnlyList<object?>` through `FreeFormListCodec`, and
+`IReadOnlyDictionary<string, object?>` and `Dictionary<string, object?>` through
+`FreeFormDictionaryCodec`. All three SHALL be ordinary leaf-free
+`IJavaScriptCodec` types with the default `Release`, and SHALL convert through
+one shared traversal, so the rules below hold for the whole value. The nullable
+form of each SHALL resolve to `NullableReferenceCodec` over the same codec. The
+generator SHALL select the list and dictionary codecs when the element or value
+type is `object` with a nullable annotation, or `object` in a nullable-oblivious
+context. A list or dictionary of non-nullable `object` in a nullable-enabled
+context SHALL report the unsupported-type diagnostic of its position, because a
+free-form container can hold `null` at any depth. A typed container around a
+free-form type SHALL compose through the existing collection codecs, and each
+element SHALL be a free-form root. `dynamic`, `object[]` and `List<object?>`
+SHALL keep the unsupported-type diagnostic of their position. `object` SHALL NOT
+be a direct `[Union]` payload, or the element or value type of a list or
+dictionary `[Union]` payload (see `### Requirement: Named Unions Decode Cases In
+Declaration Order`).
+
+Decoding SHALL read the value kind once for each value and SHALL produce only:
+`bool` for a boolean, `double` for every number, `string` for a string, a new
+`List<object?>` for an array, a new `Dictionary<string, object?>` with ordinal
+keys for any other accepted object, and `null` for a nested `null` or
+`undefined`. The decoded value SHALL hold no JSI handle. At the root, the
+non-nullable codecs SHALL reject `null` and `undefined`, `FreeFormListCodec`
+SHALL reject every value that is not an array, and `FreeFormDictionaryCodec`
+SHALL reject every value that does not decode as a dictionary, including an
+array. An array SHALL be detected with `Array.isArray`. Decoding SHALL call
+`Array.prototype.slice` once with the array as `this`, and SHALL read each
+element of the result from `0` to its length minus one through `AsArray` and an
+indexed read. It SHALL NOT call `AsArray` on the value itself and SHALL NOT read
+the elements of the value by name. A dictionary SHALL hold the enumerable own
+string-keyed properties that `Object.keys` returns, in that order; a property
+whose value is `undefined` SHALL be dropped and a `null` one SHALL be kept.
+
+Decoding SHALL throw `InvalidOperationException` for: a function; a symbol; a
+BigInt; an `ArrayBuffer`; a typed array or `DataView` (detected with
+`ArrayBuffer.isView`); every other object that is not an array and whose
+`Object.prototype.toString` tag is not `[object Object]`, with or without
+enumerable own keys, which covers `Date`, `Map`, `Set`, `WeakMap`, `WeakSet`,
+`RegExp`, `Error`, boxed primitives and an object with a custom
+`Symbol.toStringTag`; and an array or object at nesting level 64 or deeper,
+where the root value is level 0. A value that contains itself ends at that
+limit. The tag check SHALL run on every such object before `Object.keys`. An
+object whose tag is `[object Object]` SHALL decode from its enumerable own
+properties, whatever its prototype; in the Hermes of the test host this includes
+a `Promise` and a Proxy over a `Date` or an `Error`. `FreeFormRuntimeFactsTests`
+pins these engine facts. The `Message` SHALL give the reason and, below the
+root, SHALL end with ` (path: <path>)`, where the path joins `.key` and
+`[index]` parts without the leading dot.
+
+When JavaScript throws during the traversal, from a getter, a Proxy trap, a
+`Symbol.toStringTag` getter or a `length` getter, decoding SHALL throw
+`InvalidOperationException` with the read-error message and the path of the
+value it was reading, and with the exception from `Expo.JSI` as the
+`InnerException`. No exception from a JavaScript call or property read SHALL
+leave the traversal without this wrap. In JavaScript the `Error` message is the
+`Message` followed by the cause chain of `### Requirement: Module Failures
+Become JavaScript Errors` (`modules-core-functions.md`), so it shows the path
+and then the JavaScript message.
+
+The codec SHALL look up `Array.isArray`, `Array.prototype.slice`,
+`ArrayBuffer.isView`, `Object.keys` and `Object.prototype.toString` at most once
+in a decode call, and only when the value contains an object. A missing or
+replaced one of them SHALL throw at the first object. The codec SHALL dispose
+every wrapper it creates on success and on failure, the copy of an array
+included. It SHALL use no `Type.GetType`, `Activator`, `MakeGenericType`,
+`MethodInfo`, `dynamic` or JSON, and no native or ABI surface SHALL be added for
+it.
+
+The list and dictionary codecs are dedicated because the generic collection
+codecs cannot carry these rules: through them a top-level list would be an
+array, and a top-level dictionary would read non-enumerable keys, keep
+`undefined` properties as `null`, and accept an array, a function, a typed array
+or a `Date` with no error. The three `Nullable*` collection codecs are the
+precedent for a dedicated adapter. `GetOwnPropertyNames` was rejected for the
+free-form walk because it returns non-enumerable keys, and upstream reads
+enumerable keys only. Objects whose tag is not `[object Object]` are rejected
+because each would otherwise decode as a dictionary of whatever enumerable own
+properties it has: an `Error` would lose its `message`, and `new String("ab")`
+would become `{ "0": "a", "1": "b" }`. The tag check runs on every object, not
+only on an object with no key, so that an `Error`, `Date` or `Map` with an added
+property is rejected too. A shared-object instance or a host object with the tag
+`[object Object]` decodes from its enumerable own properties, because rejecting
+it would need a native-state probe on every object node. A BigInt is rejected
+because only upstream iOS converts it.
+
+An array is copied with `Array.prototype.slice` because the result is always a
+real array, so JSI `isArray` and the indexed read work on every engine, also for
+a Proxy whose target is an array. Neither direct read works everywhere. In the
+Hermes that React Native 0.81 ships, JSI `isArray` is false for a Proxy over an
+array, so `AsArray` on the value fails with `Value is not an array.` In the
+Hermes of the test host, a JSI property read by a decimal name of a Proxy over
+an array with no `get` trap returns `undefined`, so a read by name decoded `new
+Proxy([1, "a"], {})` as `[null, null]`. `AsArray` with `slice` only when
+`AsArray` throws was rejected, because that path never runs on the test host and
+no test would cover it. The cost is one JavaScript call and one copy for each
+array node. Measured on the test host with a debug build and a 100-number array:
+100 property reads took about 57 us, one `slice` call with 100 indexed reads
+about 47 us, and `AsArray` with 100 indexed reads about 46 us.
+
+#### Scenario: Every accepted shape decodes
+- **GIVEN** a method `object? Echo(object? value)` that returns a description of
+  the runtime types it received
+- **WHEN** JavaScript passes `true`, `1.5`, `"x"`, `null`, `undefined`, `[1,
+  "a", null, [true]]` and `{ a: 1, b: { c: [null] } }`
+- **THEN** authored code SHALL see `bool`, `double`, `string`, `null`, `null`, a
+  list and a dictionary, with the same types at every nested level
+- **AND** every number SHALL be a `double`
+
+#### Scenario: Undefined is dropped and null is kept
+- **GIVEN** the `Echo` method
+- **WHEN** JavaScript passes `{ a: undefined, b: null, c: [undefined] }`
+- **THEN** the dictionary SHALL have no key `a`, SHALL have key `b` with `null`,
+  and `c` SHALL be a list with one `null`
+
+#### Scenario: Only enumerable own string keys are read
+- **GIVEN** an object with an own enumerable property, a non-enumerable own
+  property, a symbol-keyed property and an inherited property
+- **WHEN** it is decoded as a free-form value
+- **THEN** the dictionary SHALL hold only the own enumerable string-keyed
+  property
+- **AND** a class instance with fields SHALL decode from its fields, and an
+  object with a null prototype SHALL decode
+- **AND** a shared-object instance SHALL decode from its enumerable own
+  properties, as an empty dictionary when it has none
+
+#### Scenario: Values with no free-form form are rejected with the path
+- **GIVEN** the `Echo` method
+- **WHEN** JavaScript passes `{ user: { tags: ["a", X] } }` where `X` is a
+  function, a symbol, `10n`, an `ArrayBuffer`, a `Uint8Array`, a `DataView`, a
+  `Date`, a `Map`, a `Set` and an `Error`
+- **THEN** each call SHALL throw a catchable error whose message ends with
+  `(path: user.tags[1])`
+- **AND** the same value passed as the argument itself SHALL throw a message
+  with no path part
+- **AND** authored code SHALL NOT run
+
+#### Scenario: Built-in objects with keys are rejected
+- **GIVEN** the `Echo` method
+- **WHEN** JavaScript passes `Object.assign(new Error("x"), { code: 1 })`, a
+  `Date` and a `Map` that each have an added property, `new String("ab")`, a
+  `WeakMap`, a `WeakSet`, a `RegExp`, `new Number(1)`, and an instance of a
+  class whose prototype sets `Symbol.toStringTag` to `"Custom"`
+- **THEN** each call SHALL throw the not-a-plain-object error that names the
+  tag, such as `Error`, `Date`, `Map`, `String`, `WeakMap`, `WeakSet`, `RegExp`,
+  `Number` and `Custom`
+- **AND** authored code SHALL NOT run
+
+#### Scenario: Objects tagged as plain decode from their keys
+- **GIVEN** the `Echo` method
+- **WHEN** JavaScript passes `Promise.resolve(1)` and `new Proxy(new Date(0),
+  {})`
+- **THEN** each SHALL decode as a dictionary of its enumerable own properties,
+  with no error
+- **AND** the guide SHALL list both as values that a free-form parameter does
+  not reject
+
+#### Scenario: A JavaScript error during the read names the path
+- **GIVEN** the `Echo` method
+- **WHEN** JavaScript passes `{ user: { tags: ["a", X] } }` where `X` is `{ get
+  a() { throw new Error("boom"); } }`, a Proxy whose `ownKeys` trap throws `new
+  Error("boom")`, and an object whose `Symbol.toStringTag` getter throws `new
+  Error("boom")`
+- **THEN** each call SHALL throw a catchable error whose message starts with the
+  read error and the path of the value being read (`user.tags[1].a` for the
+  getter, `user.tags[1]` for the other two), followed by `→ Caused by:` and a
+  message that contains `boom`
+- **AND** authored code SHALL NOT run
+- **AND** no wrapper SHALL leak
+
+#### Scenario: A Proxy over an array decodes as a list
+- **GIVEN** the `Echo` method
+- **WHEN** JavaScript passes `new Proxy([1, "a"], {})`
+- **THEN** authored code SHALL see a list with `1.0` and `"a"`
+
+#### Scenario: Nesting limit
+- **GIVEN** arrays nested 64 deep, arrays nested 65 deep, and an object that
+  holds itself
+- **WHEN** each is decoded as a free-form value
+- **THEN** the first SHALL decode
+- **AND** the second and the third SHALL throw the nesting error with the path
+  to the rejected container
+
+#### Scenario: Non-nullable free-form parameter rejects nullish
+- **GIVEN** a method `void Take(object value)`
+- **WHEN** JavaScript passes `null` or `undefined`
+- **THEN** the call SHALL throw before authored code runs
+- **AND** `{ a: null }` SHALL decode with `a` as `null`
+
+#### Scenario: Free-form containers follow the same rules at the top level
+- **GIVEN** parameters `IReadOnlyList<object?>`, `IReadOnlyDictionary<string,
+  object?>` and `Dictionary<string, object?>?`
+- **WHEN** the generator resolves them and JavaScript calls the methods
+- **THEN** they SHALL use `FreeFormListCodec`, `FreeFormDictionaryCodec` and
+  `NullableReferenceCodec<Dictionary<string, object?>, FreeFormDictionaryCodec>`
+- **AND** authored code SHALL receive a `List<object?>` and a
+  `Dictionary<string, object?>`
+- **AND** `{ a: undefined, b: null }` SHALL arrive with no key `a` and with `b`
+  as `null`
+- **AND** a failure at `items[2]` of the dictionary SHALL name `(path:
+  items[2])`
+
+#### Scenario: A free-form container rejects the wrong root
+- **GIVEN** an `IReadOnlyList<object?>` parameter and an
+  `IReadOnlyDictionary<string, object?>` parameter
+- **WHEN** JavaScript passes a plain object, a string and `null` to the first,
+  and an array, a function, a `Uint8Array`, a `Date`, a number and `null` to the
+  second
+- **THEN** every call SHALL throw before authored code runs
+- **AND** the nullable form of each parameter SHALL pass `null` for `null` and
+  `undefined`
+
+#### Scenario: Composed positions
+- **GIVEN** a record with an `object?` field and an `IReadOnlyList<object?>`
+  field, a parameter `IReadOnlyList<IReadOnlyDictionary<string, object?>>`, a
+  callback with an `object?` argument and result, and a
+  `Func<IReadOnlyDictionary<string, object?>, Task>` event
+- **WHEN** the generator resolves them
+- **THEN** each SHALL use the free-form codec of its type inside the existing
+  record, list, callback and event paths
+- **AND** a parameter `IReadOnlyList<object>` in a nullable-enabled context
+  SHALL report `EXPOJSI001`
+
+#### Scenario: Async and event positions need no lifetime rule
+- **GIVEN** an async method with an `object?` parameter that it reads after an
+  `await`, and an event raised from a background thread with a free-form payload
+- **WHEN** the method completes and the event is delivered
+- **THEN** the decoded value SHALL be readable on any thread
+- **AND** generated source for these members SHALL contain no `Release` call for
+  the free-form value
+
+### Requirement: Free-Form Values Encode From A Closed Pattern Set
+
+`FreeFormValueCodec.Encode` SHALL select the JavaScript form with a type-pattern
+`switch` over a closed set of patterns, in this order: `null` as JavaScript
+`null`; `bool`; `string`; `sbyte`, `byte`, `short`, `ushort`, `int`, `uint`,
+`long`, `ulong`, `float` and `double` as a JavaScript number through
+`double.CreateChecked`, as `NumberCodec<T>` does; `IReadOnlyDictionary<string,
+object?>` as a plain object; `IReadOnlyList<object?>` as an array. Because
+`IReadOnlyList<out T>` is covariant, the list pattern SHALL match every value
+that implements `IReadOnlyList<T>` for a reference type `T`, such as
+`List<string>`, `string[]`, `object?[]` and `List<Dictionary<string, object?>>`,
+and each element SHALL encode through the same `switch`.
+`IReadOnlyDictionary<TKey, TValue>` is not covariant, so the dictionary pattern
+SHALL match only a value that implements `IReadOnlyDictionary<string, object?>`.
+A nested `null` SHALL encode as JavaScript `null`. A value that matches no
+pattern SHALL throw `InvalidOperationException` that names the type's full name
+and the path, including `JavaScriptValue`, `JavaScriptObject`, `ArrayBuffer`,
+`Uint8Array`, `byte[]`, `decimal`, `char`, enums, records, `DateTimeOffset`,
+`Guid`, a list of a value type such as `List<int>`, and a dictionary with
+another value type such as `Dictionary<string, string>`. A list or dictionary at
+nesting level 64 or deeper SHALL throw the nesting error, so a managed cycle
+ends. `Encode` SHALL dispose every wrapper it creates except the result.
+`GetType()` SHALL be used only for the error message.
+
+The set of patterns is closed so that encoding is trim-safe and has one result
+for each type. Covariance adds only lists whose elements go through the same
+checks. Non-generic `IDictionary` and `IEnumerable` fallbacks were rejected:
+`byte[]` would become a number array, and any lazy sequence would be enumerated.
+Handles are rejected so that a free-form value never needs the leaf rules.
+
+#### Scenario: Every accepted type encodes
+- **GIVEN** a method `object? Make()` that returns a `Dictionary<string,
+  object?>` holding `null`, `true`, `"x"`, one value of each of the ten numeric
+  types, a `List<object?>`, a `List<string>`, a `string[]`, an `object?[]` and a
+  nested dictionary
+- **WHEN** JavaScript calls it
+- **THEN** the result SHALL be a plain object with `null`, a boolean, a string,
+  ten numbers, four arrays and a plain object
+
+#### Scenario: Unsupported type names itself
+- **GIVEN** methods that return a free-form dictionary whose `items` list holds,
+  at index 2, a `decimal`, a `DateTimeOffset`, a `List<int>`, a
+  `Dictionary<string, string>`, a `byte[]` or a `JavaScriptValue`
+- **WHEN** JavaScript calls each
+- **THEN** each call SHALL throw a catchable error that names the full type name
+  and ends with `(path: items[2])`
+
+#### Scenario: Managed cycle ends
+- **GIVEN** a `Dictionary<string, object?>` that holds itself
+- **WHEN** generated glue encodes it
+- **THEN** the call SHALL throw the nesting error and SHALL NOT overflow the
+  stack
+
 ### Requirement: Named Unions Decode Cases In Declaration Order
 
 A type with `[Union]` SHALL be a non-generic `abstract record` class with no
@@ -281,19 +650,32 @@ parameter list, accessible to generated code, with no generic containing type.
 Its cases SHALL be the nested `sealed record` types that derive from it
 directly, each with exactly one positional parameter, the payload, which SHALL
 have no default value and SHALL NOT be nullable. Case order SHALL be the source
-order of the case declarations, which SHALL all be in one partial declaration.
-A payload SHALL be a type whose codec is an ordinary `JavaScriptCodec` with
+order of the case declarations, which SHALL all be in one partial declaration. A
+payload SHALL be a type whose codec is an ordinary `JavaScriptCodec` with
 `DecodeAndEncode`, and that is not itself a shared-object class, or another
 `[Union]` declared in the same assembly. A shared-object payload stays rejected
 because a union picks a case by value kind and first successful decode, and a
 record case can decode a shared-object instance of the same kind. A record,
 list, dictionary, or tuple payload that contains a shared object is an ordinary
-payload of kind `Object` and SHALL be accepted. A payload type MAY be declared in a referenced assembly, and
-then SHALL decode and encode through the same codec as when that type is a
-method parameter: a positional record, an enum, or a list or dictionary of
-them. A union SHALL be accepted in every codec position: parameters, returns,
-async results, properties, record fields, list elements, dictionary values,
-nullable references, callback arguments and results, typed event payloads, and
+payload of kind `Object` and SHALL be accepted. `object` and `JavaScriptObject`
+SHALL NOT be payload types and SHALL report `EXPOJSI030`. A list or dictionary
+payload whose element or value type, through nested lists and dictionaries, is
+`object` or `JavaScriptObject` SHALL report `EXPOJSI030` with a reason that says
+it takes almost every array or object. This covers `IReadOnlyList<object?>`,
+`IReadOnlyDictionary<string, object?>`, `Dictionary<string, object?>`,
+`IReadOnlyList<IReadOnlyDictionary<string, object?>>`, and
+`IReadOnlyList<JavaScriptObject>`. A record or tuple payload that holds one, at
+any depth, is an ordinary payload of kind `Object`, treated like a record with
+the same field types. Such a list or dictionary takes almost every value of kind
+`Object`, so it hides a later case, and no unreachable-case rule can name it
+exactly, because free-form decode fails for some values that a later case takes.
+A `JavaScriptValue` case SHALL take a symbol and a BigInt, and no other payload
+type SHALL. A payload type MAY be declared in a referenced assembly, and then
+SHALL decode and encode through the same codec as when that type is a method
+parameter: a positional record, an enum, or a list or dictionary of them. A
+union SHALL be accepted in every codec position: parameters, returns, async
+results, properties, record fields, list elements, dictionary values, nullable
+references, callback arguments and results, typed event payloads, and
 shared-object constructors and members.
 
 The generator SHALL emit one private codec per used union in each provider. Its
@@ -317,14 +699,15 @@ When no case takes the value, `Decode` SHALL throw `UnionCaseMismatchException`
 with the message `'<Union>' expected <T1> or <T2> or ..., but received <kind>`:
 the union's simple name, the payload types in declaration order in C# minimal
 form, and one of `undefined`, `null`, `boolean`, `number`, `string`, `object`,
-`function`, or `ArrayBuffer`. A tuple payload SHALL appear in C# minimal form
-with its element names. `UnionCaseMismatchException` SHALL derive from
-`CodedException`, and its `Code` SHALL be the derived `ERR_UNION_CASE_MISMATCH`,
-the code of upstream iOS `UnionCaseMismatch`. JavaScript SHALL receive it as an
-`Error` whose `message` is that text followed by the cause chain of
-`### Requirement: Module Failures Become JavaScript Errors`. It SHALL expose
-`UnionName`, `Received`, and `Expected`, and its `InnerException` SHALL be the
-failure of the last attempted case, or `null` when no case was attempted.
+`function`, `ArrayBuffer`, `symbol`, or `bigint`. A tuple payload SHALL appear
+in C# minimal form with its element names. `UnionCaseMismatchException` SHALL
+derive from `CodedException`, and its `Code` SHALL be the derived
+`ERR_UNION_CASE_MISMATCH`, the code of upstream iOS `UnionCaseMismatch`.
+JavaScript SHALL receive it as an `Error` whose `message` is that text followed
+by the cause chain of `### Requirement: Module Failures Become JavaScript
+Errors`. It SHALL expose `UnionName`, `Received`, and `Expected`, and its
+`InnerException` SHALL be the failure of the last attempted case, or `null` when
+no case was attempted.
 
 `Encode` SHALL encode the payload of the case it holds through the payload
 codec. A `null` union SHALL throw `ArgumentNullException`, and a type that is
@@ -711,6 +1094,23 @@ not reported, as later list cases after such a record are not.
   `its payload holds tuple '(int a, int)', which cannot cross to JavaScript: it names some elements but not all; name every element to cross as an object, or none to cross as an array`
 - **AND** it SHALL NOT report `EXPOJSI039`
 
+#### Scenario: A symbol reaches no typed case
+- **GIVEN** a union with cases `Text(string)` and `Count(int)`
+- **WHEN** JavaScript passes `Symbol("s")` and then `10n`
+- **THEN** `Decode` SHALL throw `UnionCaseMismatchException` whose message ends
+  with `but received symbol` and `but received bigint`
+
+#### Scenario: Lists and dictionaries of free-form values are not union payloads
+- **GIVEN** a union with cases `Bag(IReadOnlyDictionary<string, object?>)`,
+  `Items(IReadOnlyList<object?>)`, `Targets(IReadOnlyList<JavaScriptObject>)`,
+  `Options(Settings)` and `Pair((object? First, object? Second))`, where `record
+  Settings(string Name, object? Extra)`
+- **WHEN** the generator runs
+- **THEN** it SHALL report `EXPOJSI030` for `Bag`, `Items` and `Targets`, with
+  the reason that the payload holds free-form values or `JavaScriptObject` in a
+  list or dictionary
+- **AND** it SHALL accept `Options` and `Pair`
+
 ### Requirement: Typed Arrays And DataView Are Buffer Views
 
 `Expo.ModulesCore` SHALL provide `TypedArray`, `TypedArray<T>`,
@@ -1074,26 +1474,23 @@ of the buffer, for example `new <Kind>(buffer)` `` for an `ArrayBuffer`, where
 an ArrayBuffer`, `<a kind> whose byteOffset is not a whole number from 0 to
 2147483647`, or the same for `byteLength`, for a value that passed the probe as
 that kind or as `a DataView`; and `undefined`, `null`, `a boolean`, `a number`,
-`a string`, `a function`, `a symbol`, or `a bigint` otherwise. A symbol or a
-bigint SHALL be told apart from `undefined` on the failure path only, with
-existing function-table calls. A view of the wrong kind SHALL throw
-`TypedArrayKindMismatchException` with `Expected` and `Received`. Every other
-rejected value SHALL throw `NotTypedArrayException` with `Expected`. A field
-failure SHALL be found before the buffer is retained, so it SHALL hold no lease.
-Both SHALL derive from `CodedException`, and their codes SHALL be the derived
-`ERR_TYPED_ARRAY_KIND_MISMATCH` and `ERR_NOT_TYPED_ARRAY`, the codes of upstream
-iOS. A nullable position SHALL decode `null` and `undefined` to C# `null` and
-SHALL reject every other wrong value with the same errors, except a symbol or a
-bigint: the bridge reports both as kind `Undefined`, so a nullable position
-decodes them to C# `null`, as every other nullable codec does.
+`a string`, `a function`, `a symbol`, or `a bigint` otherwise. A symbol and a
+bigint SHALL be named from their value kinds. A view of the wrong kind SHALL
+throw `TypedArrayKindMismatchException` with `Expected` and `Received`. Every
+other rejected value SHALL throw `NotTypedArrayException` with `Expected`. A
+field failure SHALL be found before the buffer is retained, so it SHALL hold no
+lease. Both SHALL derive from `CodedException`, and their codes SHALL be the
+derived `ERR_TYPED_ARRAY_KIND_MISMATCH` and `ERR_NOT_TYPED_ARRAY`, the codes of
+upstream iOS. A nullable position SHALL decode `null` and `undefined` to C#
+`null` and SHALL reject every other wrong value, a symbol and a bigint included,
+with the same errors.
 
 The text is the upstream Android text, for all twelve types including
-`Uint8Array`, because it names both kinds and tells the caller how to fix a
-bare `ArrayBuffer`. The codes are the upstream iOS codes; upstream Android has
-none. The bridge reads the kind of a symbol and of a bigint as `Undefined`,
-which is why the failure path asks `Object.prototype.toString`, and why a
-nullable position decodes them to C# `null`: the fix belongs to the value kinds
-of the bridge and would change every codec.
+`Uint8Array`, because it names both kinds and tells the caller how to fix a bare
+`ArrayBuffer`. The codes are the upstream iOS codes; upstream Android has none.
+A symbol and a bigint are not nullish, so a nullable position rejects them as
+every nullable codec does (see `### Requirement: Value Kind ABI Classifies Every
+JSI Value` in `runtime-and-abi.md`).
 
 #### Scenario: Wrong kind
 - **GIVEN** a method `void Fill(Float32Array samples)`
@@ -1121,8 +1518,7 @@ of the bridge and would change every codec.
 - **THEN** `Fill` SHALL throw `Expected a Float32Array, but got a symbol` and
   `Expected a Float32Array, but got a bigint`, each with `code ===
   'ERR_NOT_TYPED_ARRAY'`
-- **AND** the nullable parameter SHALL pass C# `null` for both, because the
-  bridge reads both as kind `Undefined`
+- **AND** the nullable parameter SHALL throw the same errors
 
 #### Scenario: Unusable view fields after a passed probe
 - **GIVEN** the same `Fill` method and `Float32Array` objects whose own

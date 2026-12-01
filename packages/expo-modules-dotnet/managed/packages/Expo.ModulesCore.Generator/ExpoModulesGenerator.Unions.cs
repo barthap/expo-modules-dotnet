@@ -718,6 +718,7 @@ public sealed partial class ExpoModulesGenerator
       return $"its payload type '{payloadType.ToDisplayString()}' has no union codec";
     }
 
+    // @ref docs/specs/modules-core-codecs.md "Named Unions Decode Cases In Declaration Order"
     if (GetListOrDictionaryElement(payloadType) is { } element && IsOrHoldsFreeFormOrObjectHandle(element))
     {
       return $"its payload type '{payloadType.ToDisplayString()}' holds free-form values or JavaScriptObject in a list or dictionary, so it takes almost every array or object and would hide later cases; use a JavaScriptValue case, or a record with a free-form field";

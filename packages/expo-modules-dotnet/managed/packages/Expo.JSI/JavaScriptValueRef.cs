@@ -142,6 +142,7 @@ public readonly ref struct JavaScriptValueRef
   /// </remarks>
   public JavaScriptFunction AsFunction() => new(Inner.Context, Inner.AsFunction());
 
+  // @ref docs/specs/managed-jsi-wrappers.md "Object Wrappers Retain In One Step"
   /// <summary>
   /// Retains this value as an owned JavaScript object wrapper in one call.
   /// </summary>

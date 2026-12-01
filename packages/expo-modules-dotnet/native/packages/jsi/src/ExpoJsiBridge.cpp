@@ -987,6 +987,7 @@ expo_jsi_value_kind getValueKind(expo_jsi_runtime_handle runtime,
       }
       return EXPO_JSI_VALUE_OBJECT;
     }
+    // @ref docs/specs/runtime-and-abi.md "Value Kind ABI Classifies Every JSI Value"
     if (js_value.isSymbol()) {
       return EXPO_JSI_VALUE_SYMBOL;
     }

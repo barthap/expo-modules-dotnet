@@ -5,6 +5,7 @@ using Expo.JSI;
 
 namespace Expo.ModulesCore.Codecs;
 
+// @ref docs/specs/modules-core-codecs.md "Free-Form Values Decode To Plain Managed Values"
 // One traversal for the three free-form codecs, so one rule set covers the whole value, at the
 // root and at every depth.
 //
@@ -329,6 +330,7 @@ internal sealed class FreeFormValues : IDisposable
     return value.AsFunction();
   }
 
+  // @ref docs/specs/modules-core-codecs.md "Free-Form Values Encode From A Closed Pattern Set"
   private JavaScriptValue EncodeValue(object? value) => value switch
   {
     null => runtime.CreateNull(),

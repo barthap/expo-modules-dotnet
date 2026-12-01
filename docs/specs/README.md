@@ -26,6 +26,12 @@ below:
 - **Opaque handles only.** Raw `jsi::Runtime`, `jsi::Value`, and `jsi::Object`
   layouts never reach C# — `### Requirement: Opaque Handle Boundary`
   (`runtime-and-abi.md`).
+- **"Dynamic conversion" has one meaning.** It is a conversion selected at run
+  time by reflection or by the `dynamic` keyword. A codec that the generator
+  resolves at build time and that switches on the value kind or on the runtime
+  type is not dynamic conversion. Normative in
+  `### Requirement: Generated Bindings Avoid Hot-Path Reflection`
+  (`modules-core-functions.md`).
 
 ## Capabilities
 

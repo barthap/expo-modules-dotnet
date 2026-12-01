@@ -111,6 +111,29 @@ state from creation until release, sweep, or abandonment.
 - **THEN** native receives an `expo_jsi_promise_handle` plus an
   `expo_jsi_value_handle` settlement value
 
+### Requirement: Value Kind ABI Classifies Every JSI Value
+
+`expo_jsi_value_kind` SHALL have one value for each of: undefined, null,
+boolean, number, string, object, function, `ArrayBuffer`, symbol and BigInt.
+`get_value_kind` SHALL return `EXPO_JSI_VALUE_SYMBOL` for a symbol and
+`EXPO_JSI_VALUE_BIGINT` for a BigInt. It SHALL NOT report any value that is not
+`undefined` as `EXPO_JSI_VALUE_UNDEFINED`. A value it cannot classify SHALL be
+an error through the error out-parameter. `create_primitive_value` SHALL keep
+rejecting the symbol and BigInt kinds. The ABI SHALL add no function to read a
+symbol or a BigInt.
+
+The kind is the classification of a host-owned value handle, which native JSI
+reads directly. A managed probe through `Object.prototype.toString` was
+rejected: it costs a JavaScript call for each value that reads as `undefined`,
+and it leaves `IsNullish` true for a symbol, so every nullable codec would keep
+decoding a symbol as `null`.
+
+#### Scenario: A symbol and a BigInt have their own kinds
+- **GIVEN** JavaScript evaluates `Symbol("s")` and `10n`
+- **WHEN** managed code reads the kind of each value handle
+- **THEN** the kinds SHALL be symbol and BigInt
+- **AND** neither value SHALL be nullish
+
 ### Requirement: Function Call ABI
 
 The ABI SHALL expose JavaScript function invocation through opaque handles.

@@ -2,6 +2,7 @@ using Expo.JSI;
 
 namespace Expo.ModulesCore.Codecs;
 
+// @ref docs/specs/modules-core-codecs.md "JavaScriptObject Is A Module Convertible"
 /// <summary>Passes a JavaScript object as an owned <see cref="JavaScriptObject" /> handle.</summary>
 /// <remarks>
 /// Decode accepts every JavaScript object, including an array, a function, an

@@ -115,6 +115,7 @@ public sealed class JavaScriptObject : IJavaScriptValueRepresentable, IDisposabl
   public JavaScriptValue AsValue() =>
     JavaScriptValue.FromOwnedHandle(context, Inner.AsValue());
 
+  // @ref docs/specs/managed-jsi-wrappers.md "Object Wrappers Retain In One Step"
   /// <summary>
   /// Creates a second owned wrapper for the same JavaScript object.
   /// </summary>

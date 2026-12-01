@@ -15,6 +15,9 @@ delete the JavaScript object. JavaScript may still keep that object alive.
 ## Owned Wrappers
 
 `JavaScriptValue`, `JavaScriptObject`, and `JavaScriptArray` are owned wrappers.
+A `JavaScriptObject` parameter of a generated module is a leaf, like
+`JavaScriptValue`: generated glue owns it for the call, and `Retain()` keeps a
+copy.
 
 Rule:
 

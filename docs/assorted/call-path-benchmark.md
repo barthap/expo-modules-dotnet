@@ -145,6 +145,12 @@ Details for each column:
 - The `Uint8Array` argument row includes the managed check that the value is a
   `Uint8Array` (`Uint8ArrayCodec`), which the control does not run. That check
   counts as bridge cost.
+- The two free-form argument rows use the same input as the `takeDictionary` and
+  `takeNumbers` controls. The dictionary row adds four JavaScript calls per
+  object (`Array.isArray`, `ArrayBuffer.isView`, `Object.prototype.toString`,
+  `Object.keys`) and one property read per key. The list row adds one
+  `Array.isArray` call, one `Array.prototype.slice` call that copies the array,
+  and one indexed read per element of the copy.
 - The empty driver loop row has no control, and its handle columns show `-`. The
   async row has no control.
 

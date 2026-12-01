@@ -56,9 +56,9 @@ The registry is also the identity and lifetime mechanism for generated public
 `SharedObject` bindings. Its per-context ownership, reference-identity maps,
 weak counterpart, private NativeState token, no-repairing rule, exactly-once
 terminal release outside locks, re-entry deferral, and teardown-first ordering
-apply unchanged to the public surface. Cross-runtime pairing and a
-`JavaScriptObject` codec remain separate future capabilities;
-`JavaScriptValue` remains the existing advanced module convertible.
+apply unchanged to the public surface. Cross-runtime pairing remains a separate
+future capability. `JavaScriptValue` and `JavaScriptObject` are the advanced
+module convertibles, and neither carries shared-object identity.
 
 #### Scenario: Public binding reuses the proven registry
 

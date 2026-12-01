@@ -222,24 +222,26 @@ whose caller must dispose or transfer it independently.
 
 ### Requirement: Boundary Leaf Ownership Is Explicit
 
-A leaf is a `JavaScriptValue`, an `ArrayBuffer`, a `TypedArray` of any kind, or
-a `DataView` wrapper. A `TypedArray` or `DataView` owns one `ArrayBuffer` lease,
-and disposing it releases that lease. Every `IJavaScriptCodec<T>` SHALL follow
-this contract: `Decode` SHALL give the caller every leaf in the result. `Encode`
-SHALL return a new owned JavaScript value and SHALL NOT dispose `value` or any
-leaf in it. `Release` SHALL dispose every leaf in `value`, and SHALL do nothing
-for null or default. A decoded nullable `ArrayBuffer`, typed array, or
-`DataView` that is `null` holds no leaf. A `[Union]` value holds only the leaves
-of the payload of the case it holds, under these same rules: an `ArrayBuffer`,
-typed array, `DataView`, or `JavaScriptValue` payload is a leaf, a list,
-dictionary, record, or union payload holds the leaves it contains, and other
-payloads hold none. A failed case attempt during decode holds nothing after it
-fails. A tuple value holds the leaves of its elements under these same rules. A
-nullable callback parameter that decodes to `null` holds nothing. A non-null one
-is context-retained by `DotnetRuntimeContext`, never a leaf holder. A concrete
-`[ExpoSharedObject]` value, in a direct position or inside a list, dictionary,
-record, tuple, or nullable, is a borrowed shared object owned by the registry,
-never a leaf holder; a `null` one holds nothing.
+A leaf is a `JavaScriptValue`, a `JavaScriptObject`, an `ArrayBuffer`, a
+`TypedArray` of any kind, or a `DataView` wrapper. A `TypedArray` or `DataView`
+owns one `ArrayBuffer` lease, and disposing it releases that lease. Every
+`IJavaScriptCodec<T>` SHALL follow this contract: `Decode` SHALL give the caller
+every leaf in the result. `Encode` SHALL return a new owned JavaScript value and
+SHALL NOT dispose `value` or any leaf in it. `Release` SHALL dispose every leaf
+in `value`, and SHALL do nothing for null or default. A decoded nullable
+`ArrayBuffer`, typed array, `DataView`, or `JavaScriptObject` that is `null`
+holds no leaf. A free-form value (`object`, and the lists and dictionaries
+inside it) holds no leaf: it is plain managed data. A `[Union]` value holds only
+the leaves of the payload of the case it holds, under these same rules: an
+`ArrayBuffer`, typed array, `DataView`, or `JavaScriptValue` payload is a leaf,
+a list, dictionary, record, or union payload holds the leaves it contains, and
+other payloads hold none. A failed case attempt during decode holds nothing
+after it fails. A tuple value holds the leaves of its elements under these same
+rules. A nullable callback parameter that decodes to `null` holds nothing. A
+non-null one is context-retained by `DotnetRuntimeContext`, never a leaf holder.
+A concrete `[ExpoSharedObject]` value, in a direct position or inside a list,
+dictionary, record, tuple, or nullable, is a borrowed shared object owned by the
+registry, never a leaf holder; a `null` one holds nothing.
 
 Authored code SHALL follow four rules:
 
@@ -250,6 +252,15 @@ Authored code SHALL follow four rules:
 3. A leaf passed to a callback or an event stays with the author, who SHALL
    keep it alive until the call or the returned `Task` completes.
 4. A leaf returned by a callback belongs to the author, who SHALL dispose it.
+
+#### Scenario: Retained object argument outlives the call
+- **GIVEN** a method stores `argument.Retain()` for a `JavaScriptObject`
+  parameter
+- **WHEN** the call ends and a later call reads the stored copy
+- **THEN** the stored copy SHALL read the object
+- **AND** the argument wrapper SHALL have released exactly once at the end of
+  the first call
+- **AND** disposing the stored copy SHALL release exactly once
 
 #### Scenario: Stored state is returned
 - **GIVEN** a getter exposes a stored record with a `JavaScriptValue` field

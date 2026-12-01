@@ -614,7 +614,8 @@ covers duplicate method names.
 
 #### Scenario: Constant of a leaf-bearing type
 - **GIVEN** a `[JS] [Constant]` property returns `ArrayBuffer`, `Uint8Array`,
-  `JavaScriptValue`, or a list, record, tuple, or union that holds one
+  `JavaScriptValue`, `JavaScriptObject`, or a list, record, tuple, or union that
+  holds one
 - **WHEN** the project is compiled
 - **THEN** the generator SHALL report `EXPOJSI038` naming the property and
   type
@@ -657,10 +658,30 @@ so the author cannot see what to change.
 - **THEN** the diagnostic SHALL name
   `global::System.Collections.Generic.List<string?>`
 
+#### Scenario: Dynamic and untyped collections stay unsupported
+- **GIVEN** `[JS]` methods with a `dynamic` parameter, an `object[]` parameter
+  and a `List<object?>` return
+- **WHEN** the project is compiled
+- **THEN** the generator SHALL report `EXPOJSI001` for each parameter and
+  `EXPOJSI002` for the return
+- **AND** it SHALL NOT select `FreeFormValueCodec` for them
+
 ### Requirement: Generated Bindings Avoid Hot-Path Reflection
 
 Generated v2 runtime bindings SHALL avoid runtime hot-path reflection and
-dynamic invocation.
+dynamic invocation. In every spec, "dynamic conversion" means a conversion that
+is selected at run time by reflection or by the `dynamic` keyword. This
+definition applies to the scenarios "Unsupported property type is used" in this
+spec, "Typed event payload is unsupported" and "Unsupported payload is
+diagnosed" in `modules-core-events.md`, and "Constructor parameter has no codec"
+in `modules-core-shared-objects.md`. A codec that the generator resolves at
+build time, and that switches on the JavaScript value kind or on the runtime
+type with type patterns to build .NET or JavaScript values, is neither dynamic
+conversion nor dynamic invocation. The free-form codecs are such codecs, like a
+generated `[Union]` codec: generated glue calls them with a static call, and the
+authored method receives a typed `object?` argument through a direct call.
+`object?[]` is forbidden as the argument container of a call; an
+`IReadOnlyList<object?>` free-form value is data, not that container.
 
 #### Scenario: Module provider invokes a method
 - **GIVEN** generated provider code handles a JavaScript call
@@ -668,6 +689,16 @@ dynamic invocation.
 - **THEN** it SHALL NOT use `Assembly.GetTypes`, `MethodInfo.Invoke`,
   `Delegate.DynamicInvoke`, `object?[]` as the normal argument container, or
   JSON serialization for ordinary JSI values
+
+#### Scenario: Free-form parameter keeps the direct call path
+- **GIVEN** a `[JS]` method `Foo(object? value)`
+- **WHEN** the generator emits its glue
+- **THEN** the glue SHALL decode the argument with
+  `NullableReferenceCodec<object, FreeFormValueCodec>` and SHALL call `Foo`
+  directly
+- **AND** the generated text and the free-form codec source SHALL contain no
+  `MethodInfo`, `DynamicInvoke`, `Activator`, `MakeGenericType`, `Type.GetType`,
+  `object?[]`, or JSON serializer
 
 ### Requirement: Generated Parameter Defaults Render Every Constant
 
