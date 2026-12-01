@@ -560,9 +560,9 @@ public sealed partial class ExpoModulesGeneratorTests
   [InlineData("enum Bad { [" + EM + "(Value = \"B\")] A, B }", "Bad", "", "[JS] public int M(External.Holder holder) => 0;", "holder", "EXPOJSI034")]
   [InlineData("enum Bad { [" + EM + "(Value = \"B\")] A, B }", "Bad", "", "[Event] public partial Func<External.Holder, Task> OnHolder { get; }", "OnHolder", "EXPOJSI034")]
   [InlineData("enum Bad { [" + EM + "(Value = \"B\")] A, B }", "Bad", UnionHolderCases, "[JS] public int M(Choice value) => 0;", "value", "EXPOJSI034")]
-  [InlineData("class Unsupported { }", "object", "", "[JS] public int M(External.Holder holder) => 0;", "holder", "EXPOJSI007")]
-  [InlineData("class Unsupported { }", "object", "", "[Event] public partial Func<External.Holder, Task> OnHolder { get; }", "OnHolder", "EXPOJSI019")]
-  [InlineData("class Unsupported { }", "object", UnionHolderCases, "[JS] public int M(Choice value) => 0;", "Pick", "EXPOJSI030")]
+  [InlineData("class Unsupported { }", "decimal", "", "[JS] public int M(External.Holder holder) => 0;", "holder", "EXPOJSI007")]
+  [InlineData("class Unsupported { }", "decimal", "", "[Event] public partial Func<External.Holder, Task> OnHolder { get; }", "OnHolder", "EXPOJSI019")]
+  [InlineData("class Unsupported { }", "decimal", UnionHolderCases, "[JS] public int M(Choice value) => 0;", "Pick", "EXPOJSI030")]
   public void GeneratorReportsADiagnosticOfAReferencedProjectRecordAtTheUseSite(
       string referencedDeclaration,
       string contentType,
@@ -573,7 +573,7 @@ public sealed partial class ExpoModulesGeneratorTests
   {
     var reference = GeneratorTestHost.CompileSourceReference(
         "using System.Runtime.Serialization; namespace External; public " + referencedDeclaration + " public sealed record Holder(" +
-        (contentType == "object" ? "object" : "Bad") + " Content);",
+        (contentType == "decimal" ? "decimal" : "Bad") + " Content);",
         "External.Project");
     var source = ModuleSource(declarations, member);
     var result = GeneratorTestHost.Run(source, additionalReferences: new[] { reference });
