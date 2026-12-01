@@ -339,4 +339,45 @@ public sealed partial class ExpoModulesGeneratorTests
     Assert.Contains($"ValueTupleCodec<(int X, int Y), {TupleCodecName("(int X, int Y)")}>", GeneratedText(result), StringComparison.Ordinal);
   }
 
+
+  // A tuple holds leaves when an element does. Its codec releases each leaf-bearing element through
+  // the element codec, attempting every one, and a failed decode releases the elements it decoded.
+  [Theory]
+  [InlineData("(global::Expo.ModulesCore.ArrayBuffer, int)", "(ArrayBuffer, int)")]
+  [InlineData("(global::Expo.ModulesCore.ArrayBuffer Data, int Count)", "(ArrayBuffer Data, int Count)")]
+  public void LeafBearingTupleReleasesEachLeafElement(string key, string written)
+  {
+    var result = GeneratorTestHost.Run(ModuleSource(
+        string.Empty,
+        $"[JS] public {written} Echo({written} pair) => pair;"));
+
+    Assert.Empty(GeneratorDiagnosticIds(result));
+    AssertNoCompilerDiagnostics(result);
+    var text = GeneratedText(result).Replace("\r\n", "\n", StringComparison.Ordinal);
+    var codec = TupleCodecName(key);
+    var start = text.IndexOf($"private readonly struct {codec}", StringComparison.Ordinal);
+    Assert.True(start >= 0);
+    var body = text[start..text.IndexOf("\n  }\n", start, StringComparison.Ordinal)];
+    Assert.Contains($"public static void Release({key} value)", body, StringComparison.Ordinal);
+    Assert.Contains("CodecRelease.Release<global::Expo.ModulesCore.ArrayBuffer, ArrayBufferCodec>(value.Item1, ref __expoReleaseFailures);", body, StringComparison.Ordinal);
+    Assert.DoesNotContain("value.Item2, ref", body, StringComparison.Ordinal);
+    // A tuple is a value type: no null guard.
+    Assert.DoesNotContain("if (value is null)", body, StringComparison.Ordinal);
+    // A failed decode releases the elements it already decoded, in both Decode overloads.
+    Assert.Equal(2, CountOccurrences(body, "catch\n"));
+    // Generated glue releases the decoded argument and the result through the tuple codec.
+    Assert.Contains($"CodecRelease.Release<{key}, {codec}>(", text, StringComparison.Ordinal);
+  }
+
+  // A shared object is registry-owned, so a tuple over one emits no release.
+  [Fact]
+  public void TupleOverASharedObjectEmitsNoRelease()
+  {
+    var result = GeneratorTestHost.Run(SharedObjectMemberSource(
+        "[JS] public Entry() { } [JS] public (Entry, int) Echo((Entry, int) pair) => pair;"));
+
+    Assert.Empty(GeneratorDiagnosticIds(result));
+    AssertNoCompilerErrors(result);
+    Assert.DoesNotContain("CodecRelease", GeneratedText(result), StringComparison.Ordinal);
+  }
 }

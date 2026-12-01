@@ -110,6 +110,8 @@ public sealed partial class ExpoModulesGeneratorTests
   [InlineData("IReadOnlyList<ArrayBuffer>")]
   [InlineData("LeafRecord")]
   [InlineData("LeafUnion")]
+  [InlineData("(ArrayBuffer, int)")]
+  [InlineData("(ArrayBuffer Data, int Count)")]
   public void ConstantOfLeafTypeReportsEXPOJSI038(string type)
   {
     var result = GeneratorTestHost.Run(ConstantModuleSource(
@@ -135,6 +137,8 @@ public sealed partial class ExpoModulesGeneratorTests
   [InlineData("string")]
   [InlineData("Plain")]
   [InlineData("IReadOnlyList<int>")]
+  [InlineData("(int, string)")]
+  [InlineData("(int Major, int Minor)")]
   public void ConstantOfLeafFreeTypeIsAccepted(string type)
   {
     var result = GeneratorTestHost.Run(ConstantModuleSource(
@@ -152,6 +156,7 @@ public sealed partial class ExpoModulesGeneratorTests
   [InlineData("IReadOnlyList<Entry>")]
   [InlineData("Dictionary<string, Entry>")]
   [InlineData("EntryPair")]
+  [InlineData("(Entry, int)")]
   public void ConstantOfSharedObjectTypeReportsEXPOJSI038(string type)
   {
     var result = GeneratorTestHost.Run(ConstantModuleSource(

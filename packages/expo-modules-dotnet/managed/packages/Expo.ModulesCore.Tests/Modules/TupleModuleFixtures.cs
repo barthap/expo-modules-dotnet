@@ -1,4 +1,5 @@
 using System.Globalization;
+using Expo.JSI;
 
 namespace Expo.ModulesCore.Tests.Modules;
 
@@ -32,7 +33,16 @@ public sealed partial class TupleCanvas : SharedObject
   }
 }
 
-[ExpoModule("TupleScenarios", Classes = new[] { typeof(TupleCanvas) })]
+[ExpoSharedObject]
+public sealed partial class TupleEntry : SharedObject
+{
+  [JS]
+  public TupleEntry()
+  {
+  }
+}
+
+[ExpoModule("TupleScenarios", Classes = new[] { typeof(TupleCanvas), typeof(TupleEntry) })]
 public sealed partial class TupleScenariosModule : Module
 {
   public static int SwapCalls;
@@ -124,4 +134,31 @@ public sealed partial class TupleScenariosModule : Module
   [JS]
   public string DescribeColorPair([JSEnum(EnumRepresentation.Number)] (TupleColor, int)? pair) =>
       pair is { } value ? $"{value.Item1}:{value.Item2}" : "none";
+
+  [JS]
+  public (ArrayBuffer, int) EchoBuffer((ArrayBuffer, int) pair) => pair;
+
+  [JS]
+  public (ArrayBuffer Data, int Count) EchoLabeledBuffer((ArrayBuffer Data, int Count) pair) => pair;
+
+  [JS]
+  public async Task<(ArrayBuffer, int)> EchoBufferAsync((ArrayBuffer, int) pair)
+  {
+    await Task.Yield();
+    return pair;
+  }
+
+  // 42 names no member of TupleColor, so encoding the result throws after the buffer element.
+  [JS]
+  public (ArrayBuffer, TupleColor) BrokenBufferTuple(ArrayBuffer buffer) => (buffer.Retain(), (TupleColor)42);
+
+  [JS]
+  public (JavaScriptValue, int) EchoValue((JavaScriptValue, int) pair) => pair;
+
+  // The leaf-free twin of EchoValue, with the same call shape.
+  [JS]
+  public (int, int) EchoIntPair((int, int) pair) => pair;
+
+  [JS]
+  public (TupleEntry, int) EchoEntry((TupleEntry, int) pair) => pair;
 }

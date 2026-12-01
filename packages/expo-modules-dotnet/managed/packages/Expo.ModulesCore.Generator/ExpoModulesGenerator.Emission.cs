@@ -1498,6 +1498,21 @@ public sealed partial class ExpoModulesGenerator
     }
     builder.AppendLine("      return array.AsValue();");
     builder.AppendLine("    }");
+    if (leafElements.Length > 0)
+    {
+      // A tuple is a value type, so there is no null guard. Each element codec's Release accepts
+      // default, so a default tuple releases nothing.
+      builder.AppendLine();
+      builder.AppendLine($"    public static void Release({codec.TupleTypeName} value)");
+      builder.AppendLine("    {");
+      EmitRelease(
+          builder,
+          "      ",
+          elements
+              .Where(element => HoldsLeaves(element.Codec))
+              .Select(element => new LeafValue(element.Codec.ValueTypeName, element.Codec.Expression, $"value.{element.CSharpPropertyName}")));
+      builder.AppendLine("    }");
+    }
     builder.AppendLine("  }");
     builder.AppendLine();
   }

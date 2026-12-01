@@ -53,12 +53,6 @@ public sealed partial class ExpoModulesGenerator
         return null;
       }
 
-      // Leaf-bearing elements are not supported yet.
-      if (HoldsLeaves(elementCodec))
-      {
-        return null;
-      }
-
       var number = (index + 1).ToString(CultureInfo.InvariantCulture);
       elements.Add(new ExpoGeneratedRecordFieldModel(
           $"item{number}",
