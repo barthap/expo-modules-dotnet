@@ -1,3 +1,5 @@
+using System.Globalization;
+using System.Text;
 using Microsoft.CodeAnalysis;
 
 namespace Expo.ModulesCore.Generator;
@@ -12,16 +14,100 @@ public sealed partial class ExpoModulesGenerator
       List<ExpoDiagnosticModel> diagnostics,
       ExpoCodecCollector codecs)
   {
-    if (GetTupleShapeRejection(tupleType, elementTypes, out _) is { } rejection)
+    // The key keeps element names and nullable annotations at every depth. Two shapes of one CLR
+    // type, such as (int A, int B) and (int C, int D), get two codecs. FullyQualifiedFormat alone
+    // would merge string and string? elements, whose element codecs differ.
+    var key = GetCodecTypeArgumentName(tupleType);
+    var existing = codecs.Tuples.FirstOrDefault(model => model.TupleTypeName == key);
+    if (existing is not null)
+    {
+      return TupleCodecDescriptor(existing);
+    }
+
+    if (GetTupleShapeRejection(tupleType, elementTypes, out var names) is { } rejection)
     {
       diagnostics.Add(new ExpoDiagnosticModel(
           ExpoModulesDiagnostics.InvalidTuple.Id,
           codecs.UseSite,
           new EquatableArray<string>(new[] { tupleType.ToDisplayString(), rejection })
       ));
+      return null;
     }
 
-    return null;
+    // Elements resolve in a fork, so a rejected tuple adds no codec model. No usage attribute is
+    // passed: a usage-level [JSEnum] stops at a tuple as it stops at a record or a list.
+    var fork = codecs.Fork();
+    var elements = new List<ExpoGeneratedRecordFieldModel>(elementTypes.Count);
+    for (var index = 0; index < elementTypes.Count; index++)
+    {
+      var elementType = elementTypes[index];
+      var elementCodec = GetCodec(elementType, diagnostics, fork);
+      // The record field rule: the tuple codec calls the element codec directly with Decode and
+      // Encode, so a callback or a decode-only abstract shared-object base cannot be an element.
+      if (elementCodec is not
+        {
+          Shape: ExpoCodecShape.JavaScriptCodec,
+          Capabilities: ExpoCodecCapabilities.DecodeAndEncode,
+        })
+      {
+        return null;
+      }
+
+      // Leaf-bearing elements are not supported yet.
+      if (HoldsLeaves(elementCodec))
+      {
+        return null;
+      }
+
+      var number = (index + 1).ToString(CultureInfo.InvariantCulture);
+      elements.Add(new ExpoGeneratedRecordFieldModel(
+          $"item{number}",
+          $"Item{number}",
+          names is null ? string.Empty : LowerCamel(names[index]),
+          GetCodecTypeArgumentName(elementType),
+          elementCodec,
+          IsOptionalByType(elementType) ? ExpoRecordFieldKind.OptionalByType : ExpoRecordFieldKind.Required,
+          string.Empty,
+          null
+      ));
+    }
+
+    var model = new ExpoGeneratedTupleCodecModel(
+        GetTupleCodecTypeName(key),
+        key,
+        tupleType.ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat),
+        names is not null,
+        new EquatableArray<ExpoGeneratedRecordFieldModel>(elements),
+        elements.Any(element => HoldsLeaves(element.Codec))
+            ? ExpoResourceOwnership.HoldsLeaves
+            : ExpoResourceOwnership.Borrowed
+    );
+    codecs.Adopt(fork);
+    codecs.Tuples.Add(model);
+    return TupleCodecDescriptor(model);
+  }
+
+  // A cache hit rebuilds the same descriptor from the stored ownership, as records do.
+  private static ExpoCodecDescriptor TupleCodecDescriptor(ExpoGeneratedTupleCodecModel codec) =>
+      OrdinaryCodec(codec.CodecTypeName) with { ResourceOwnership = codec.ResourceOwnership };
+
+  // The codec type name is fixed during per-module analysis, before the provider sees every module,
+  // so it is a function of the key alone. A digest keeps it at 43 characters for any tuple; the
+  // record scheme (four characters per key character) passes the 512-character identifier limit
+  // (CS0645) for a key over 125 characters. The provider dedupes by the full key, so a digest
+  // collision emits two types with one name (CS0102) and can never merge two shapes.
+  // string.GetHashCode is not stable between runs, so it cannot name a type.
+  private static string GetTupleCodecTypeName(string key)
+  {
+    using var sha256 = System.Security.Cryptography.SHA256.Create();
+    var hash = sha256.ComputeHash(Encoding.UTF8.GetBytes(key));
+    var builder = new StringBuilder("TupleCodec_", 43);
+    for (var index = 0; index < 16; index++)
+    {
+      builder.Append(hash[index].ToString("X2", CultureInfo.InvariantCulture));
+    }
+
+    return builder.ToString();
   }
 
   // The shape is checked from the symbol before any element codec resolves: arity, then names, then

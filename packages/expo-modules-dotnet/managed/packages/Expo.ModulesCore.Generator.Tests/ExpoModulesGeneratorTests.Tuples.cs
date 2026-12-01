@@ -72,4 +72,271 @@ public sealed partial class ExpoModulesGeneratorTests
   // bytes, as uppercase hex. The key is the codec type-argument text of the tuple.
   private static string TupleCodecName(string key) =>
       "TupleCodec_" + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(key)), 0, 16);
+
+  private static string TupleCodecDeclaration(string key) =>
+      $"private readonly struct {TupleCodecName(key)} : global::Expo.ModulesCore.Codecs.IJavaScriptCodec<{key}>";
+
+  [Fact]
+  public void UnlabeledTupleEmitsAnArrayTupleCodec()
+  {
+    var result = GeneratorTestHost.Run(ModuleSource(
+        string.Empty,
+        "[JS] public (string, int) Swap((int, string) pair) => (pair.Item2, pair.Item1);"));
+
+    Assert.Empty(GeneratorDiagnosticIds(result));
+    AssertNoCompilerDiagnostics(result);
+    var text = GeneratedText(result);
+    Assert.Contains(TupleCodecDeclaration("(int, string)"), text, StringComparison.Ordinal);
+    Assert.Contains(TupleCodecDeclaration("(string, int)"), text, StringComparison.Ordinal);
+    Assert.Contains("Expected an array of 2 elements for '(int, string)', but got ", text, StringComparison.Ordinal);
+    Assert.Contains("runtime.CreateArray(2)", text, StringComparison.Ordinal);
+    // A leaf-free tuple has no Release and no release try.
+    Assert.DoesNotContain("CodecRelease", text, StringComparison.Ordinal);
+    Assert.DoesNotContain("public static void Release((", text, StringComparison.Ordinal);
+  }
+
+  [Fact]
+  public void LabeledTupleEmitsAnObjectTupleCodecWithLowerCamelNames()
+  {
+    var result = GeneratorTestHost.Run(ModuleSource(
+        string.Empty,
+        "[JS] public (double X, double Y) Scale((double X, double Y) point, double factor) => (point.X * factor, point.Y * factor);"));
+
+    Assert.Empty(GeneratorDiagnosticIds(result));
+    AssertNoCompilerDiagnostics(result);
+    var text = GeneratedText(result);
+    Assert.Contains(TupleCodecDeclaration("(double X, double Y)"), text, StringComparison.Ordinal);
+    Assert.Contains("obj.GetProperty(\"x\")", text, StringComparison.Ordinal);
+    Assert.Contains("obj.SetProperty(\"y\", ", text, StringComparison.Ordinal);
+    Assert.Contains("Value for property 'x' is required, got undefined", text, StringComparison.Ordinal);
+    Assert.DoesNotContain("\"X\"", text, StringComparison.Ordinal);
+    Assert.DoesNotContain("CodecRelease", text, StringComparison.Ordinal);
+  }
+
+  // The long generic form is the same type as tuple syntax, also past the TRest boundary.
+  [Fact]
+  public void LongFormAndTupleSyntaxShareOneTupleCodec()
+  {
+    var result = GeneratorTestHost.Run(ModuleSource(
+        string.Empty,
+        "[JS] public int A(ValueTuple<int, string> value) => 0; [JS] public int B((int, string) value) => 0; " +
+        "[JS] public int C(ValueTuple<int, int, int, int, int, int, int, ValueTuple<int, int>> value) => 0; " +
+        "[JS] public int D((int, int, int, int, int, int, int, int, int) value) => 0;"));
+
+    Assert.Empty(GeneratorDiagnosticIds(result));
+    AssertNoCompilerErrors(result);
+    var text = GeneratedText(result);
+    Assert.Equal(1, CountOccurrences(text, TupleCodecDeclaration("(int, string)")));
+    Assert.Equal(1, CountOccurrences(text, TupleCodecDeclaration("(int, int, int, int, int, int, int, int, int)")));
+  }
+
+  // Two shapes of one CLR type keep two codecs: names (review focus 5 includes Item1/Item2) and
+  // nullable reference annotations are part of the key.
+  [Fact]
+  public void TupleNamesGiveSeparateTupleCodecs()
+  {
+    var result = GeneratorTestHost.Run(ModuleSource(
+        string.Empty,
+        "[JS] public (int A, int B) Ab() => (1, 2); [JS] public (int C, int D) Cd() => (1, 2); " +
+        "[JS] public (int, int) Plain() => (1, 2); [JS] public (int Item1, int Item2) Items() => (1, 2);"));
+
+    Assert.Empty(GeneratorDiagnosticIds(result));
+    AssertNoCompilerErrors(result);
+    var text = GeneratedText(result);
+    foreach (var key in new[] { "(int A, int B)", "(int C, int D)", "(int, int)", "(int Item1, int Item2)" })
+    {
+      Assert.Equal(1, CountOccurrences(text, TupleCodecDeclaration(key)));
+    }
+    Assert.Contains("obj.SetProperty(\"a\", ", text, StringComparison.Ordinal);
+    Assert.Contains("obj.SetProperty(\"c\", ", text, StringComparison.Ordinal);
+    Assert.Contains("obj.SetProperty(\"item1\", ", text, StringComparison.Ordinal);
+  }
+
+  [Fact]
+  public void TupleNullableAnnotationsGiveSeparateTupleCodecs()
+  {
+    var result = GeneratorTestHost.Run(ModuleSource(
+        string.Empty,
+        "[JS] public int M((string A, int B) one, (string? A, int B) two) => 0;"));
+
+    Assert.Empty(GeneratorDiagnosticIds(result));
+    AssertNoCompilerDiagnostics(result);
+    var text = GeneratedText(result);
+    Assert.Contains(TupleCodecDeclaration("(string A, int B)"), text, StringComparison.Ordinal);
+    Assert.Contains(TupleCodecDeclaration("(string? A, int B)"), text, StringComparison.Ordinal);
+    Assert.Contains("NullableReferenceCodec<string, StringCodec>", text, StringComparison.Ordinal);
+  }
+
+  [Fact]
+  public void TupleNamesInsideAListGiveSeparateOuterTupleCodecs()
+  {
+    var result = GeneratorTestHost.Run(ModuleSource(
+        string.Empty,
+        "[JS] public int M((IReadOnlyList<(int X, int Y)> L, int N) one, (IReadOnlyList<(int A, int B)> L, int N) two) => 0;"));
+
+    Assert.Empty(GeneratorDiagnosticIds(result));
+    AssertNoCompilerErrors(result);
+    var text = GeneratedText(result);
+    Assert.Contains(TupleCodecDeclaration("(global::System.Collections.Generic.IReadOnlyList<(int X, int Y)> L, int N)"), text, StringComparison.Ordinal);
+    Assert.Contains(TupleCodecDeclaration("(global::System.Collections.Generic.IReadOnlyList<(int A, int B)> L, int N)"), text, StringComparison.Ordinal);
+    Assert.Contains(TupleCodecDeclaration("(int X, int Y)"), text, StringComparison.Ordinal);
+    Assert.Contains(TupleCodecDeclaration("(int A, int B)"), text, StringComparison.Ordinal);
+  }
+
+  // RecordTypeName keeps tuple names, so a generic record over two tuple shapes has two codecs.
+  [Fact]
+  public void GenericRecordOverTwoTupleShapesHasTwoRecordCodecs()
+  {
+    var result = GeneratorTestHost.Run(ModuleSource(
+        "public sealed record Box<T>(T Value);",
+        "[JS] public Box<(int A, int B)> Ab() => new((1, 2)); [JS] public Box<(int C, int D)> Cd() => new((1, 2));"));
+
+    Assert.Empty(GeneratorDiagnosticIds(result));
+    AssertNoCompilerErrors(result);
+    var text = GeneratedText(result);
+    Assert.Contains("IJavaScriptCodec<global::Expo.TestModules.Box<(int A, int B)>>", text, StringComparison.Ordinal);
+    Assert.Contains("IJavaScriptCodec<global::Expo.TestModules.Box<(int C, int D)>>", text, StringComparison.Ordinal);
+  }
+
+  [Fact]
+  public void NineLabeledTuplesThatDifferInTheLastNameHaveTwoTupleCodecs()
+  {
+    const string first = "(int A1, int A2, int A3, int A4, int A5, int A6, int A7, int A8, int A9)";
+    const string second = "(int A1, int A2, int A3, int A4, int A5, int A6, int A7, int A8, int Z9)";
+    var result = GeneratorTestHost.Run(ModuleSource(
+        string.Empty,
+        $"[JS] public int M({first} one, {second} two) => 0;"));
+
+    Assert.Empty(GeneratorDiagnosticIds(result));
+    AssertNoCompilerErrors(result);
+    var text = GeneratedText(result);
+    Assert.Contains(TupleCodecDeclaration(first), text, StringComparison.Ordinal);
+    Assert.Contains(TupleCodecDeclaration(second), text, StringComparison.Ordinal);
+    Assert.Contains("obj.GetProperty(\"z9\")", text, StringComparison.Ordinal);
+  }
+
+  // The codec type name is a fixed-length digest of the key, so a long key cannot pass the
+  // 512-character identifier limit (CS0645). A long containing class gives each element a fully
+  // qualified name of about 100 characters, so the key has about 900.
+  [Fact]
+  public void LongTupleTypeNamesKeepAFixedLengthTupleCodecName()
+  {
+    const string holder = "AnUnusuallyLongContainingTypeNameForTupleElementRecordsThatKeepsGoing";
+    var records = string.Join(" ", Enumerable.Range(1, 9).Select(index => $"public sealed record R{index}(int V);"));
+    var elements = string.Join(", ", Enumerable.Range(1, 9).Select(index => $"global::Expo.TestModules.{holder}.R{index}"));
+    var source = ModuleSource(
+        $"public static class {holder} {{ {records} }}",
+        $"[JS] public ({elements}) Echo(({elements}) value) => value;");
+
+    var result = GeneratorTestHost.Run(source);
+
+    Assert.Empty(GeneratorDiagnosticIds(result));
+    AssertNoCompilerErrors(result);
+    Assert.DoesNotContain(result.Diagnostics, item => item.Id == "CS0645");
+    var key = "(" + elements + ")";
+    Assert.Contains(TupleCodecDeclaration(key), GeneratedText(result), StringComparison.Ordinal);
+    Assert.Matches("^TupleCodec_[0-9A-F]{32}$", TupleCodecName(key));
+  }
+
+  [Fact]
+  public void SameTupleInTwoModulesIsEmittedOnce()
+  {
+    var result = GeneratorTestHost.Run(
+        """
+        #nullable enable
+        using Expo.ModulesCore;
+
+        namespace Expo.TestModules;
+
+        [ExpoModule("First")]
+        public sealed partial class FirstModule { [JS] public (int A, int B) M() => (1, 2); }
+
+        [ExpoModule("Second")]
+        public sealed partial class SecondModule { [JS] public (int A, int B) M() => (1, 2); }
+        """);
+
+    Assert.Empty(GeneratorDiagnosticIds(result));
+    AssertNoCompilerErrors(result);
+    Assert.Equal(1, CountOccurrences(GeneratedText(result), TupleCodecDeclaration("(int A, int B)")));
+  }
+
+  // A record from another assembly keeps its tuple names, so its tuple field crosses as an object.
+  [Fact]
+  public void ReferencedAssemblyRecordKeepsItsTupleNames()
+  {
+    var reference = GeneratorTestHost.CompileReference(
+        "namespace Ref; public sealed record Seg(string Name, (int Start, int End) Range);",
+        "Tuples.Ref");
+    var result = GeneratorTestHost.Run(
+        ModuleSource(string.Empty, "[JS] public Ref.Seg Echo(Ref.Seg segment) => segment;"),
+        additionalReferences: new[] { reference });
+
+    Assert.Empty(GeneratorDiagnosticIds(result));
+    AssertNoCompilerErrors(result);
+    var text = GeneratedText(result);
+    Assert.Contains(TupleCodecDeclaration("(int Start, int End)"), text, StringComparison.Ordinal);
+    Assert.Contains("obj.GetProperty(\"start\")", text, StringComparison.Ordinal);
+  }
+
+  // Elements are read and built by position, and locals are item<n>, so element
+  // names never need escaping and never clash with generated locals.
+  [Fact]
+  public void TupleElementNamesNeedNoEscaping()
+  {
+    var result = GeneratorTestHost.Run(ModuleSource(
+        string.Empty,
+        "[JS] public (int Value, string Obj, bool @class) Echo((int Value, string Obj, bool @class) value) => value;"));
+
+    Assert.Empty(GeneratorDiagnosticIds(result));
+    AssertNoCompilerDiagnostics(result);
+    var text = GeneratedText(result);
+    Assert.Contains("obj.GetProperty(\"value\")", text, StringComparison.Ordinal);
+    Assert.Contains("obj.GetProperty(\"class\")", text, StringComparison.Ordinal);
+  }
+
+  // A usage-level [JSEnum] reaches a Nullable<T> inner type but stops at a tuple, so the enum
+  // element keeps its type's string representation.
+  [Fact]
+  public void UsageLevelEnumRepresentationStopsAtATuple()
+  {
+    var result = GeneratorTestHost.Run(ModuleSource(
+        "public enum Color { Red, Green }",
+        "[JS] public string M([JSEnum(EnumRepresentation.Number)] (Color, int)? pair) => string.Empty;"));
+
+    Assert.Empty(GeneratorDiagnosticIds(result));
+    AssertNoCompilerErrors(result);
+    var text = GeneratedText(result);
+    // EnumCodecName is the existing helper in ExpoModulesGeneratorTests.Enums.cs.
+    Assert.Contains($"{EnumCodecName("Color", "global::Expo.TestModules.Color")}.Decode(", text, StringComparison.Ordinal);
+    Assert.DoesNotContain("NumberEnumCodec<global::Expo.TestModules.Color>", text, StringComparison.Ordinal);
+  }
+
+  // The emitted partial reproduces the authored delegate type, so the payload keeps its names.
+  [Fact]
+  public void TypedEventTuplePayloadKeepsItsNames()
+  {
+    var result = GeneratorTestHost.Run(ModuleSource(
+        string.Empty,
+        "[Event] public partial Func<(int X, int Y), Task> OnMoved { get; }"));
+
+    Assert.Empty(GeneratorDiagnosticIds(result));
+    AssertNoCompilerErrors(result);
+    var text = GeneratedText(result);
+    Assert.Contains("global::System.Func<(int X, int Y), global::System.Threading.Tasks.Task>", text, StringComparison.Ordinal);
+    Assert.Contains(TupleCodecDeclaration("(int X, int Y)"), text, StringComparison.Ordinal);
+  }
+
+  // Names on a callback's TArgs have no effect; an element of TArgs that is a tuple is a value.
+  [Fact]
+  public void TupleElementOfCallbackArgumentsIsOneValue()
+  {
+    var result = GeneratorTestHost.Run(ModuleSource(
+        string.Empty,
+        "[JS] public string M(JavaScriptCallback<ValueTuple<(int X, int Y)>, string> body) => string.Empty;"));
+
+    Assert.Empty(GeneratorDiagnosticIds(result));
+    AssertNoCompilerErrors(result);
+    Assert.Contains($"ValueTupleCodec<(int X, int Y), {TupleCodecName("(int X, int Y)")}>", GeneratedText(result), StringComparison.Ordinal);
+  }
+
 }

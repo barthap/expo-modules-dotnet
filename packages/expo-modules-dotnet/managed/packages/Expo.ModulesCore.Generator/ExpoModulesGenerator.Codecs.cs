@@ -537,13 +537,15 @@ public sealed partial class ExpoModulesGenerator
       return ExpoRecordFieldKind.Defaulted;
     }
 
-    var type = parameter.Type;
-    var isOptionalByType =
-        type is INamedTypeSymbol { ConstructedFrom.SpecialType: SpecialType.System_Nullable_T } ||
-        (type.IsReferenceType && type.NullableAnnotation == NullableAnnotation.Annotated) ||
-        type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat) == JavaScriptValueMetadataName;
-    return isOptionalByType ? ExpoRecordFieldKind.OptionalByType : ExpoRecordFieldKind.Required;
+    return IsOptionalByType(parameter.Type) ? ExpoRecordFieldKind.OptionalByType : ExpoRecordFieldKind.Required;
   }
+
+  // Nullable<T>, an annotated reference, and JavaScriptValue already represent a missing value, so
+  // a record field or a labeled tuple element of these types is optional.
+  private static bool IsOptionalByType(ITypeSymbol type) =>
+      type is INamedTypeSymbol { ConstructedFrom.SpecialType: SpecialType.System_Nullable_T } ||
+      (type.IsReferenceType && type.NullableAnnotation == NullableAnnotation.Annotated) ||
+      type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat) == JavaScriptValueMetadataName;
 
   // A default on a JavaScriptValue field, or on a record struct field that holds one, can only be
   // C# null or a struct holding null. That is not a JavaScript undefined value, and

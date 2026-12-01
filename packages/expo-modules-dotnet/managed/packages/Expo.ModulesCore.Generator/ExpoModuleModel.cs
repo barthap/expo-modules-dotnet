@@ -21,6 +21,7 @@ internal sealed record ExpoModuleModel(
     EquatableArray<ExpoSharedObjectClassModel> SharedObjectClasses,
     EquatableArray<ExpoGeneratedRecordCodecModel> RecordCodecs,
     EquatableArray<ExpoGeneratedUnionCodecModel> UnionCodecs,
+    EquatableArray<ExpoGeneratedTupleCodecModel> TupleCodecs,
     EquatableArray<ExpoGeneratedEnumCodecModel> EnumCodecs,
     EquatableArray<ExpoDiagnosticModel> Diagnostics);
 
@@ -179,6 +180,18 @@ internal sealed record ExpoGeneratedUnionCaseModel(
     ExpoCodecDescriptor PayloadCodec,
     ExpoJavaScriptKinds Kinds,
     string IntegerGate);
+
+// One generated tuple codec. TupleTypeName is the codec type-argument text of the tuple: it keeps
+// element names and nullable reference annotations at every depth, so it is the dedupe key and
+// the emitted type. Elements reuse the record field model: ParameterName item<n>,
+// CSharpPropertyName Item<n>, and a JavaScriptName only when the tuple is labeled.
+internal sealed record ExpoGeneratedTupleCodecModel(
+    string CodecTypeName,
+    string TupleTypeName,
+    string MessageTypeName,
+    bool IsLabeled,
+    EquatableArray<ExpoGeneratedRecordFieldModel> Elements,
+    ExpoResourceOwnership ResourceOwnership);
 
 // One generated string-enum codec, deduplicated by EnumTypeName like record codecs. Members are in
 // declaration order and keep both the C# name and the JavaScript string.

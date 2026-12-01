@@ -131,6 +131,19 @@ public sealed partial class ExpoModulesGenerator
       }
     }
 
+    var emittedTupleTypes = new HashSet<string>(StringComparer.Ordinal);
+    foreach (var tupleCodec in moduleModels
+                 .SelectMany(module => module.TupleCodecs.Values)
+                 .Concat(moduleModels.SelectMany(module =>
+                     GetEmittableClasses(module).SelectMany(sharedObject => sharedObject.TupleCodecs.Values))))
+    {
+      // Deduped by the full key, never by the codec type name or the CLR type.
+      if (emittedTupleTypes.Add(tupleCodec.TupleTypeName))
+      {
+        EmitTupleCodec(builder, tupleCodec);
+      }
+    }
+
     var emittedEnumTypes = new HashSet<string>(StringComparer.Ordinal);
     foreach (var enumCodec in moduleModels
                  .SelectMany(module => module.EnumCodecs.Values)
@@ -1408,21 +1421,108 @@ public sealed partial class ExpoModulesGenerator
   // One emitter for every record codec. A record that holds leaves also gets Release, and its
   // Decode releases the leaf fields it already decoded when a later field fails. Encode never
   // disposes a field of the record, so every record keeps the same Encode text.
-  private static void EmitRecordCodec(StringBuilder builder, ExpoGeneratedRecordCodecModel codec)
+  private static void EmitRecordCodec(StringBuilder builder, ExpoGeneratedRecordCodecModel codec) =>
+      EmitObjectCodec(
+          builder,
+          codec.CodecTypeName,
+          codec.RecordTypeName,
+          codec.Fields.Values,
+          codec.IsValueType,
+          $"new {codec.RecordTypeName}({string.Join(", ", codec.Fields.Values.Select(GetRecordFieldLocalName))})");
+
+  // A labeled tuple is an object and uses the record emitter: properties in element order, the
+  // required-property rule, and a value-type Release with no null guard. An unlabeled tuple is an
+  // array of exactly its length, read and built by position.
+  private static void EmitTupleCodec(StringBuilder builder, ExpoGeneratedTupleCodecModel codec)
   {
-    var leafFieldModels = codec.Fields.Values.Where(field => HoldsLeaves(field.Codec)).ToArray();
+    var elements = codec.Elements.Values;
+    var construction = $"({string.Join(", ", elements.Select(GetRecordFieldLocalName))})";
+    if (codec.IsLabeled)
+    {
+      EmitObjectCodec(builder, codec.CodecTypeName, codec.TupleTypeName, elements, isValueType: true, construction);
+      return;
+    }
+
+    var leafElements = elements
+        .Where(element => HoldsLeaves(element.Codec))
+        .Select(element => new LeafValue(element.Codec.ValueTypeName, element.Codec.Expression, GetRecordFieldLocalName(element)))
+        .ToArray();
+    var count = elements.Count.ToString(CultureInfo.InvariantCulture);
+    // The check runs before the decode try, so a length error has decoded nothing to release.
+    var lengthCheck =
+        $"if (length != {count}) throw new global::System.ArgumentException($\"Expected an array of {count} elements for '{EscapeString(codec.MessageTypeName)}', but got {{length.ToString(global::System.Globalization.CultureInfo.InvariantCulture)}} elements\");";
+
+    builder.AppendLine($"  private readonly struct {codec.CodecTypeName} : global::Expo.ModulesCore.Codecs.IJavaScriptCodec<{codec.TupleTypeName}>");
+    builder.AppendLine("  {");
+    builder.AppendLine($"    public static {codec.TupleTypeName} Decode(global::Expo.JSI.JavaScriptValueRef value, global::Expo.JSI.JavaScriptRuntime runtime, global::Expo.ModulesCore.DotnetRuntimeContext context)");
+    builder.AppendLine("    {");
+    builder.AppendLine("      var array = value.AsArray();");
+    builder.AppendLine("      var length = array.Length;");
+    builder.AppendLine($"      {lengthCheck}");
+    EmitRecordDecodeBody(builder, construction, leafElements, indent =>
+    {
+      for (var index = 0; index < elements.Count; index++)
+      {
+        var element = elements[index];
+        builder.AppendLine($"{indent}{GetLocalDeclaration(element.Codec, GetRecordFieldLocalName(element), $"{element.Codec.Expression}.Decode(array.GetValue({index.ToString(CultureInfo.InvariantCulture)}), runtime, context)")}");
+      }
+    });
+    builder.AppendLine("    }");
+    builder.AppendLine();
+    builder.AppendLine($"    public static {codec.TupleTypeName} Decode(global::Expo.JSI.JavaScriptValue value, global::Expo.JSI.JavaScriptRuntime runtime, global::Expo.ModulesCore.DotnetRuntimeContext context)");
+    builder.AppendLine("    {");
+    builder.AppendLine("      using var array = value.AsArray();");
+    builder.AppendLine("      var length = array.Length;");
+    builder.AppendLine($"      {lengthCheck}");
+    EmitRecordDecodeBody(builder, construction, leafElements, indent =>
+    {
+      for (var index = 0; index < elements.Count; index++)
+      {
+        var element = elements[index];
+        var local = GetRecordFieldLocalName(element);
+        builder.AppendLine($"{indent}using var {local}Value = array.GetValue({index.ToString(CultureInfo.InvariantCulture)});");
+        builder.AppendLine($"{indent}{GetLocalDeclaration(element.Codec, local, $"{element.Codec.Expression}.Decode({local}Value, runtime, context)")}");
+      }
+    });
+    builder.AppendLine("    }");
+    builder.AppendLine();
+    builder.AppendLine($"    public static global::Expo.JSI.JavaScriptValue Encode({codec.TupleTypeName} value, global::Expo.JSI.JavaScriptRuntime runtime, global::Expo.ModulesCore.DotnetRuntimeContext context)");
+    builder.AppendLine("    {");
+    builder.AppendLine($"      using var array = runtime.CreateArray({count});");
+    for (var index = 0; index < elements.Count; index++)
+    {
+      var element = elements[index];
+      var local = GetRecordFieldLocalName(element);
+      builder.AppendLine($"      using var {local} = {element.Codec.Expression}.Encode(value.{element.CSharpPropertyName}, runtime, context);");
+      builder.AppendLine($"      array.SetValue({index.ToString(CultureInfo.InvariantCulture)}, {local});");
+    }
+    builder.AppendLine("      return array.AsValue();");
+    builder.AppendLine("    }");
+    builder.AppendLine("  }");
+    builder.AppendLine();
+  }
+
+  private static void EmitObjectCodec(
+      StringBuilder builder,
+      string codecTypeName,
+      string typeName,
+      IReadOnlyList<ExpoGeneratedRecordFieldModel> fields,
+      bool isValueType,
+      string construction)
+  {
+    var leafFieldModels = fields.Where(field => HoldsLeaves(field.Codec)).ToArray();
     var leafFields = leafFieldModels
         .Select(field => new LeafValue(field.Codec.ValueTypeName, field.Codec.Expression, GetRecordFieldLocalName(field)))
         .ToArray();
 
-    builder.AppendLine($"  private readonly struct {codec.CodecTypeName} : global::Expo.ModulesCore.Codecs.IJavaScriptCodec<{codec.RecordTypeName}>");
+    builder.AppendLine($"  private readonly struct {codecTypeName} : global::Expo.ModulesCore.Codecs.IJavaScriptCodec<{typeName}>");
     builder.AppendLine("  {");
-    builder.AppendLine($"    public static {codec.RecordTypeName} Decode(global::Expo.JSI.JavaScriptValueRef value, global::Expo.JSI.JavaScriptRuntime runtime, global::Expo.ModulesCore.DotnetRuntimeContext context)");
+    builder.AppendLine($"    public static {typeName} Decode(global::Expo.JSI.JavaScriptValueRef value, global::Expo.JSI.JavaScriptRuntime runtime, global::Expo.ModulesCore.DotnetRuntimeContext context)");
     builder.AppendLine("    {");
     builder.AppendLine("      var obj = value.AsObject();");
-    EmitRecordDecodeBody(builder, codec, leafFields, indent =>
+    EmitRecordDecodeBody(builder, construction, leafFields, indent =>
     {
-      foreach (var field in codec.Fields.Values)
+      foreach (var field in fields)
       {
         var read = $"obj.GetProperty(\"{EscapeString(field.JavaScriptName)}\")";
         if (field.Kind == ExpoRecordFieldKind.OptionalByType)
@@ -1437,12 +1537,12 @@ public sealed partial class ExpoModulesGenerator
     });
     builder.AppendLine("    }");
     builder.AppendLine();
-    builder.AppendLine($"    public static {codec.RecordTypeName} Decode(global::Expo.JSI.JavaScriptValue value, global::Expo.JSI.JavaScriptRuntime runtime, global::Expo.ModulesCore.DotnetRuntimeContext context)");
+    builder.AppendLine($"    public static {typeName} Decode(global::Expo.JSI.JavaScriptValue value, global::Expo.JSI.JavaScriptRuntime runtime, global::Expo.ModulesCore.DotnetRuntimeContext context)");
     builder.AppendLine("    {");
     builder.AppendLine("      using var obj = value.AsObject();");
-    EmitRecordDecodeBody(builder, codec, leafFields, indent =>
+    EmitRecordDecodeBody(builder, construction, leafFields, indent =>
     {
-      foreach (var field in codec.Fields.Values)
+      foreach (var field in fields)
       {
         builder.AppendLine($"{indent}using var {GetRecordFieldPropertyLocalName(field)} = obj.GetProperty(\"{EscapeString(field.JavaScriptName)}\");");
         EmitRecordFieldDecode(builder, indent, field);
@@ -1450,10 +1550,10 @@ public sealed partial class ExpoModulesGenerator
     });
     builder.AppendLine("    }");
     builder.AppendLine();
-    builder.AppendLine($"    public static global::Expo.JSI.JavaScriptValue Encode({codec.RecordTypeName} value, global::Expo.JSI.JavaScriptRuntime runtime, global::Expo.ModulesCore.DotnetRuntimeContext context)");
+    builder.AppendLine($"    public static global::Expo.JSI.JavaScriptValue Encode({typeName} value, global::Expo.JSI.JavaScriptRuntime runtime, global::Expo.ModulesCore.DotnetRuntimeContext context)");
     builder.AppendLine("    {");
     builder.AppendLine("      using var obj = runtime.CreateObject();");
-    foreach (var field in codec.Fields.Values)
+    foreach (var field in fields)
     {
       builder.AppendLine($"      using var {GetRecordFieldLocalName(field)} = {field.Codec.Expression}.Encode(value.{field.CSharpPropertyName}, runtime, context);");
       builder.AppendLine($"      obj.SetProperty(\"{EscapeString(field.JavaScriptName)}\", {GetRecordFieldLocalName(field)});");
@@ -1465,9 +1565,9 @@ public sealed partial class ExpoModulesGenerator
       // A class record can be null inside a collection, so Release skips it and the collection
       // still releases its other elements.
       builder.AppendLine();
-      builder.AppendLine($"    public static void Release({codec.RecordTypeName} value)");
+      builder.AppendLine($"    public static void Release({typeName} value)");
       builder.AppendLine("    {");
-      if (!codec.IsValueType)
+      if (!isValueType)
       {
         builder.AppendLine("      if (value is null) return;");
       }
@@ -1664,15 +1764,14 @@ public sealed partial class ExpoModulesGenerator
 
   private static void EmitRecordDecodeBody(
       StringBuilder builder,
-      ExpoGeneratedRecordCodecModel codec,
+      string construction,
       IReadOnlyList<LeafValue> leafFields,
       Action<string> emitFieldDecodes)
   {
-    var construction = $"return new {codec.RecordTypeName}({string.Join(", ", codec.Fields.Values.Select(GetRecordFieldLocalName))});";
     if (leafFields.Count == 0)
     {
       emitFieldDecodes("      ");
-      builder.AppendLine($"      {construction}");
+      builder.AppendLine($"      return {construction};");
       return;
     }
 
@@ -1680,7 +1779,7 @@ public sealed partial class ExpoModulesGenerator
     builder.AppendLine("      try");
     builder.AppendLine("      {");
     emitFieldDecodes("        ");
-    builder.AppendLine($"        {construction}");
+    builder.AppendLine($"        return {construction};");
     builder.AppendLine("      }");
     builder.AppendLine("      catch");
     builder.AppendLine("      {");
