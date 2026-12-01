@@ -52,6 +52,8 @@ public sealed class UnionCaseMismatchException : CodedException
     JavaScriptValueKind.Object => "object",
     JavaScriptValueKind.Function => "function",
     JavaScriptValueKind.ArrayBuffer => "ArrayBuffer",
+    JavaScriptValueKind.Symbol => "symbol",
+    JavaScriptValueKind.BigInt => "bigint",
     _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, "Unknown JavaScript value kind."),
   };
 }

@@ -48,7 +48,11 @@ typedef enum expo_jsi_value_kind {
   EXPO_JSI_VALUE_STRING = 4,
   EXPO_JSI_VALUE_OBJECT = 5,
   EXPO_JSI_VALUE_FUNCTION = 6,
-  EXPO_JSI_VALUE_ARRAY_BUFFER = 7
+  EXPO_JSI_VALUE_ARRAY_BUFFER = 7,
+  // A symbol and a BigInt have their own kinds since ABI version 26. No function reads their
+  // contents, and create_primitive_value rejects both kinds.
+  EXPO_JSI_VALUE_SYMBOL = 8,
+  EXPO_JSI_VALUE_BIGINT = 9
 } expo_jsi_value_kind;
 
 typedef enum expo_jsi_task_priority {

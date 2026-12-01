@@ -186,7 +186,7 @@ void waitForPromiseRegistrationGate(expo_jsi_runtime_handle runtime)
   promiseRegistrationGate.condition.notify_all();
 }
 
-constexpr uint32_t kApiVersion = 25;
+constexpr uint32_t kApiVersion = 26;
 
 struct ErrorResultBuffer {
   explicit ErrorResultBuffer(std::string value)
@@ -987,6 +987,13 @@ expo_jsi_value_kind getValueKind(expo_jsi_runtime_handle runtime,
       }
       return EXPO_JSI_VALUE_OBJECT;
     }
+    if (js_value.isSymbol()) {
+      return EXPO_JSI_VALUE_SYMBOL;
+    }
+    if (js_value.isBigInt()) {
+      return EXPO_JSI_VALUE_BIGINT;
+    }
+    writeError(error, 188, "Unknown JavaScript value kind.");
     return EXPO_JSI_VALUE_UNDEFINED;
   } catch (const std::exception &ex) {
     writeError(error, 6, ex.what());

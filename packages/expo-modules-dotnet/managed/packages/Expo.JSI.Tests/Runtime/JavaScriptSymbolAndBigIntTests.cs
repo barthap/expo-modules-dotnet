@@ -3,36 +3,44 @@ using Xunit;
 
 namespace Expo.JSI.Tests.Runtime;
 
-// The bridge reads the kind of a symbol and of a bigint as Undefined, because the value kinds have
-// no entry for them. A retained copy and a call argument still carry the real value, so managed
-// code can name it through Object.prototype.toString. The typed array codecs rely on this for the
-// text of a rejected symbol or bigint.
+// The bridge reports a symbol and a bigint as their own value kinds. Neither is nullish, the
+// readers of the other kinds reject both, and a retained copy carries the value back to JavaScript
+// unchanged.
 public sealed class JavaScriptSymbolAndBigIntTests
 {
   [Theory]
-  [InlineData("Symbol('x')", "[object Symbol]")]
-  [InlineData("5n", "[object BigInt]")]
-  [InlineData("undefined", "[object Undefined]")]
-  public void RetainedValueKeepsItsTagThroughACallArgument(string source, string tag)
+  [InlineData("Symbol('x')", JavaScriptValueKind.Symbol)]
+  [InlineData("5n", JavaScriptValueKind.BigInt)]
+  public void SymbolAndBigIntHaveTheirOwnKindsAndAreNotNullish(string source, JavaScriptValueKind kind)
   {
     using var fixture = HermesRuntimeFixture.Create();
 
-    fixture.Runtime.Execute(runtime =>
+    fixture.Runtime.Execute(_ =>
     {
-      using var value = fixture.Evaluate(source, "symbol-bigint-retain.js");
-      Assert.Equal(JavaScriptValueKind.Undefined, value.Kind);
+      using var value = fixture.Evaluate(source, "symbol-bigint-kind.js");
 
-      using var retained = value.Retain();
-      Assert.Equal(tag, ToStringTag(runtime, retained));
+      Assert.Equal(kind, value.Kind);
+      Assert.Equal(kind, value.Ref.Kind);
+      Assert.False(value.IsNullish);
+      Assert.False(value.Ref.IsNullish);
+      Assert.Equal(kind == JavaScriptValueKind.Symbol, value.IsSymbol);
+      Assert.Equal(kind == JavaScriptValueKind.BigInt, value.IsBigInt);
+      Assert.Equal(kind == JavaScriptValueKind.Symbol, value.Ref.IsSymbol);
+      Assert.Equal(kind == JavaScriptValueKind.BigInt, value.Ref.IsBigInt);
+      Assert.Throws<InvalidOperationException>(() => value.AsBool());
+      Assert.Throws<InvalidOperationException>(() => value.AsDouble());
+      Assert.Throws<InvalidOperationException>(() => value.AsString());
+      Assert.Throws<InvalidOperationException>(() => { using var target = value.AsObject(); });
+      Assert.Throws<InvalidOperationException>(() => { using var target = value.AsArray(); });
+      Assert.Throws<InvalidOperationException>(() => { using var target = value.AsFunction(); });
       return true;
     });
   }
 
   [Theory]
-  [InlineData("Symbol('x')", "[object Symbol]", false)]
-  [InlineData("5n", "[object BigInt]", false)]
-  [InlineData("undefined", "[object Undefined]", true)]
-  public void HostFunctionArgumentKeepsItsTag(string source, string tag, bool isUndefined)
+  [InlineData("Symbol('x')")]
+  [InlineData("5n")]
+  public void HostFunctionReturnsTheSameValue(string source)
   {
     using var fixture = HermesRuntimeFixture.Create();
 
@@ -40,42 +48,38 @@ public sealed class JavaScriptSymbolAndBigIntTests
     {
       using var global = runtime.Global();
       using var function = runtime.CreateHostFunction(
-          "tagOf",
+          "same",
           1,
-          (callbackRuntime, thisValue, arguments, context) =>
-          {
-            var argument = arguments.GetValue(0);
-            Assert.Equal(JavaScriptValueKind.Undefined, argument.Kind);
-            using var retained = argument.Retain();
-            using var undefinedValue = callbackRuntime.CreateUndefined();
-            Assert.Equal(isUndefined, callbackRuntime.StrictEquals(retained, undefinedValue));
-            return callbackRuntime.CreateString(ToStringTag(callbackRuntime, retained));
-          },
+          (callbackRuntime, thisValue, arguments, context) => arguments.GetValue(0).Retain(),
           new object()
       );
       using var functionValue = function.AsValue();
-      global.SetProperty("tagOf", functionValue);
+      global.SetProperty("same", functionValue);
 
-      using var result = fixture.Evaluate($"globalThis.tagOf({source})", "symbol-bigint-argument.js");
-      Assert.Equal(tag, result.AsString());
+      using var result = fixture.Evaluate(
+          $"(() => {{ const v = {source}; return String(globalThis.same(v) === v); }})()",
+          "symbol-bigint-same.js");
+      Assert.Equal("true", result.AsString());
       return true;
     });
   }
 
-  // Object.prototype.toString.call(value), through Function.prototype.call, because the receiver of
-  // CallWithThis is an object and the value here is not one.
-  private static string ToStringTag(JavaScriptRuntime runtime, JavaScriptValue value)
+  // JavaScriptErrorObject reads name, message and stack through CoerceToString when the property
+  // is not nullish. A symbol is not nullish, so a symbol name reads as its JavaScript string.
+  [Fact]
+  public void ErrorNameThatIsASymbolReadsAsItsString()
   {
-    using var global = runtime.Global();
-    using var objectValue = global.GetProperty("Object");
-    using var objectConstructor = objectValue.AsObject();
-    using var prototypeValue = objectConstructor.GetProperty("prototype");
-    using var objectPrototype = prototypeValue.AsObject();
-    using var toStringValue = objectPrototype.GetProperty("toString");
-    using var toString = toStringValue.AsObject();
-    using var callValue = toString.GetProperty("call");
-    using var call = callValue.AsFunction();
-    using var tag = call.CallWithThis(toString, value);
-    return tag.AsString();
+    using var fixture = HermesRuntimeFixture.Create();
+
+    fixture.Runtime.Execute(_ =>
+    {
+      using var value = fixture.Evaluate(
+          "Object.defineProperty(new Error('x'), 'name', { value: Symbol('s') })",
+          "symbol-error-name.js");
+      using var error = value.AsErrorObject();
+
+      Assert.Equal("Symbol(s)", error.Name);
+      return true;
+    });
   }
 }

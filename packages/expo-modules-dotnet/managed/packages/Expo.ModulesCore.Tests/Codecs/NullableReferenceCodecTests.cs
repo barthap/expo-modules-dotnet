@@ -285,14 +285,10 @@ public sealed class NullableReferenceCodecTests
     });
   }
 
-  // A symbol and a bigint read as kind Undefined in the bridge, so every nullable codec decodes them
-  // to null, as it decodes null and undefined. These rows pin that limit for the typed array and
-  // DataView nullables.
+  // Every nullable typed array and DataView codec decodes null and undefined to null.
   [Theory]
   [InlineData("null")]
   [InlineData("undefined")]
-  [InlineData("Symbol('x')")]
-  [InlineData("5n")]
   public void TypedArrayAndDataViewNullablesDecodeNullishToNull(string expression)
   {
     using var fixture = HermesRuntimeFixture.Create();
@@ -314,6 +310,31 @@ public sealed class NullableReferenceCodecTests
       Assert.Null(NullableReferenceCodec<BigUint64Array, BigUint64ArrayCodec>.Decode(value.Ref, runtime, c));
       Assert.Null(NullableReferenceCodec<TypedArray, TypedArrayCodec>.Decode(value.Ref, runtime, c));
       Assert.Null(NullableReferenceCodec<DataView, DataViewCodec>.Decode(value.Ref, runtime, c));
+      return true;
+    });
+  }
+
+  // A symbol and a bigint are not nullish, so a nullable typed array or DataView passes them to the
+  // inner codec, which rejects them and names them.
+  [Theory]
+  [InlineData("Symbol('x')", "a symbol")]
+  [InlineData("5n", "a bigint")]
+  public void TypedArrayAndDataViewNullablesRejectSymbolAndBigInt(string expression, string received)
+  {
+    using var fixture = HermesRuntimeFixture.Create();
+
+    fixture.Runtime.Execute(runtime =>
+    {
+      using var context = CodecTestContext.Create(runtime);
+      using var value = fixture.Evaluate(expression, "nullable-typed-array-symbol.js");
+      var c = context;
+
+      var view = Assert.Throws<NotTypedArrayException>(
+          () => NullableReferenceCodec<Float32Array, Float32ArrayCodec>.Decode(value.Ref, runtime, c));
+      Assert.Equal($"Expected a Float32Array, but got {received}", view.Message);
+      var dataView = Assert.Throws<NotTypedArrayException>(
+          () => NullableReferenceCodec<DataView, DataViewCodec>.Decode(value.Ref, runtime, c));
+      Assert.Equal($"Expected a DataView, but got {received}", dataView.Message);
       return true;
     });
   }
