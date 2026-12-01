@@ -36,7 +36,15 @@ internal static class JavaScriptRejection
     {
       return null;
     }
-    return value.Kind == JavaScriptValueKind.Undefined ? null : StringForm(value) ?? UnconvertibleReason;
+    if (value.Kind == JavaScriptValueKind.Undefined)
+    {
+      return null;
+    }
+
+    // An empty message counts as absent, as in JSError::setValue: the string form of the reason
+    // is used instead.
+    var text = StringForm(value) ?? UnconvertibleReason;
+    return text.Length == 0 ? null : text;
   }
 
   private static string? ReadString(JavaScriptObjectRef target, string name)

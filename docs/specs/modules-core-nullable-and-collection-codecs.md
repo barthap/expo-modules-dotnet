@@ -604,7 +604,8 @@ nullable codec returns `null` before it reads the function.
 
 #### Scenario: Nullish delegate reaches authored code as null
 
-- **GIVEN** `bool Optional(Action<string>? callback = null)` that calls the delegate when it is not null and returns whether it was not null
+- **GIVEN** `bool Optional(Action<string>? callback = null)` that calls the
+  delegate when it is not null and returns whether it was not null
 - **WHEN** JavaScript passes `null`, passes `undefined`, or omits the argument
 - **THEN** the call SHALL return `false`
 - **AND** the retained callback count SHALL NOT change
@@ -613,7 +614,8 @@ nullable codec returns `null` before it reads the function.
 
 - **GIVEN** the same method
 - **WHEN** JavaScript passes a function
-- **THEN** the function SHALL receive `'called'` and the call SHALL return `true`
+- **THEN** the function SHALL receive `'called'` and the call SHALL return
+  `true`
 - **AND** the retained callback count SHALL rise by one
 
 #### Scenario: Non-function for a nullable delegate
@@ -627,4 +629,5 @@ nullable codec returns `null` before it reads the function.
 
 - **GIVEN** a `Func<int, Task<int>>?` parameter
 - **WHEN** JavaScript passes `null` and then `async (x) => x * 2`
-- **THEN** authored code SHALL receive `null` and then a delegate whose task completes with the doubled value
+- **THEN** authored code SHALL receive `null` and then a delegate whose task
+  completes with the doubled value

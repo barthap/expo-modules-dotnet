@@ -1067,7 +1067,8 @@ Reasons to keep these as they are:
 
 `expo_jsi.h` SHALL declare the error code `EXPO_JSI_ERROR_JAVASCRIPT_EXCEPTION`
 with the value 1000. Every ABI entry whose JSI work ends with a `jsi::JSError`
-SHALL return this code with the message of the exception: `JSError::getMessage()`
+SHALL return this code with the message of the exception:
+`JSError::getMessage()`
 for a thrown object, and the string form of the value for a thrown primitive,
 because `getMessage()` has no usable text for a number. Each `try` block that
 guards JSI work SHALL catch `jsi::JSError` before `std::exception`. This
@@ -1079,10 +1080,13 @@ function. The fact it carries is host knowledge of the host-owned-handle kind:
 only native code can observe that JSI work through a host-owned handle ended
 with a JavaScript exception, because a C++ exception SHALL NOT cross the ABI and
 portable .NET cannot catch it. The ABI SHALL NOT carry the thrown value, its
-`code` or its `stack` on this path. The ABI version is 27.
+`code` or its `stack` on this path. This change SHALL increase `kApiVersion` and
+`ExpoJsiApi.ExpectedVersion` together, under `### Requirement: ABI Version And
+Size Validation`.
 
-Carrying the thrown value lost: entries without a value slot would need a second
-mechanism, managed code would release a handle on every failure, and reading
+Carrying the thrown value was rejected: entries without a value slot would need
+a second mechanism, managed code would release a handle on every failure, and
+reading
 `code` and `stack` runs JavaScript on the error path. The cost is that a
 synchronous throw has no `Code` and no `JavaScriptStack`. The code 1000 is far
 above the sequential codes, so a new entry never takes it.
@@ -1091,19 +1095,27 @@ above the sequential codes, so a new entry never takes it.
 
 - **GIVEN** a function handle whose function throws `new Error('nope')`
 - **WHEN** managed code calls each of the three call entries
-- **THEN** each result SHALL have `ok == 0`, a null `value`, the code `EXPO_JSI_ERROR_JAVASCRIPT_EXCEPTION` and the message `nope`
+- **THEN** each result SHALL have `ok == 0`, a null `value`, the code
+  `EXPO_JSI_ERROR_JAVASCRIPT_EXCEPTION` and the message `nope`
 
 #### Scenario: JavaScript throws a primitive
 
-- **GIVEN** functions that throw `7`, `true`, `undefined`, `null` and `Symbol('s')`
+- **GIVEN** functions that throw `7`, `true`, `undefined`, `null` and
+  `Symbol('s')`
 - **WHEN** managed code calls them
-- **THEN** the messages SHALL be `7`, `true`, `undefined` and `null`, and a non-empty message for the symbol
+- **THEN** the messages SHALL be `7`, `true`, `undefined` and `null`, and a
+  non-empty message for the symbol
 
 #### Scenario: JavaScript throws during another entry
 
-- **GIVEN** an object with a throwing getter, a throwing setter, a throwing `toString`, a Proxy whose `ownKeys` trap throws, an array with a throwing index getter, and a global `Promise` getter that throws
-- **WHEN** managed code calls `object_get_property`, `object_set_property`, `coerce_to_string`, `object_get_own_property_names`, `array_get_value_at_index` and `is_promise`
-- **THEN** each SHALL report `EXPO_JSI_ERROR_JAVASCRIPT_EXCEPTION` with the thrown message
+- **GIVEN** an object with a throwing getter, a throwing setter, a throwing
+  `toString`, a Proxy whose `ownKeys` trap throws, an array with a throwing
+  index getter, and a global `Promise` getter that throws
+- **WHEN** managed code calls `object_get_property`, `object_set_property`,
+  `coerce_to_string`, `object_get_own_property_names`,
+  `array_get_value_at_index` and `is_promise`
+- **THEN** each SHALL report `EXPO_JSI_ERROR_JAVASCRIPT_EXCEPTION` with the
+  thrown message
 
 #### Scenario: Entry fails for another reason
 
@@ -1113,6 +1125,6 @@ above the sequential codes, so a new entry never takes it.
 
 #### Scenario: Version mismatch is rejected
 
-- **GIVEN** a managed assembly that expects version 27 and a native library with another version
+- **GIVEN** a managed assembly and a native library with different API versions
 - **WHEN** the runtime is created
 - **THEN** the existing version check SHALL fail the load

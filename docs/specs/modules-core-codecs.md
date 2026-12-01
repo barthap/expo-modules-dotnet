@@ -76,11 +76,13 @@ owns shared objects. `JavaScriptCallbackCodec`,
 `NullableJavaScriptCallbackCodec`, generated delegate codecs and their nullable
 forms, and `SharedObjectBaseCodec<TBase>` are static classes with no `Release`:
 the runtime context retains callbacks and the registry owns shared objects.
-`IgnoredResultCodec` SHALL be an ordinary `IJavaScriptCodec<ValueTuple>` with the
-default empty `Release`. A second callback class without a result lost to it
-because it duplicates invoke, dispose and retention; the generator selects it
-only inside a delegate codec, because a bare `ValueTuple` is a tuple value
-(`EXPOJSI039`).
+`IgnoredResultCodec` SHALL be an ordinary `IJavaScriptCodec<ValueTuple>` with
+the
+default empty `Release`. A second callback class without a result was rejected
+because it duplicates invoke, dispose and retention; the generator selects
+`IgnoredResultCodec` only inside a delegate codec, because a bare `ValueTuple`
+is
+a tuple value (`EXPOJSI039`).
 
 #### Scenario: Delegate codecs release nothing at invocation end
 - **GIVEN** a `[JS]` method with an `Action<ArrayBuffer>` parameter and a
@@ -427,7 +429,8 @@ When JavaScript throws during the traversal, from a getter, a Proxy trap, a
 `Symbol.toStringTag` getter or a `length` getter, decoding SHALL throw
 `InvalidOperationException` with the read-error message and the path of the
 value it was reading, and with the exception from `Expo.JSI` as the
-`InnerException`, which is a `JavaScriptException` for a JavaScript throw. No exception from a JavaScript call or property read SHALL
+`InnerException`, which is a `JavaScriptException` for a JavaScript throw. No
+exception from a JavaScript call or property read SHALL
 leave the traversal without this wrap. In JavaScript the `Error` message is the
 `Message` followed by the cause chain of `### Requirement: Module Failures
 Become JavaScript Errors` (`modules-core-functions.md`), so it shows the path

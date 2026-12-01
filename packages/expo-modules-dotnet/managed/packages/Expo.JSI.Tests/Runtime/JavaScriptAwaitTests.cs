@@ -81,6 +81,18 @@ public sealed class JavaScriptAwaitTests
     Assert.Equal("[object Object]", second.Message);
   }
 
+  // An empty message counts as absent, as in JSError::setValue: the string form of the reason.
+  [Fact]
+  public async Task AnEmptyMessageFallsBackToTheStringForm()
+  {
+    using var fixture = HermesRuntimeFixture.Create();
+
+    var error = await Assert.ThrowsAsync<JavaScriptException>(
+        () => Wait(Await(fixture, "Promise.reject(new Error(''))")));
+
+    Assert.Equal("Error", error.Message);
+  }
+
   [Fact]
   public async Task AThrowingOnFulfilledFaultsTheTask()
   {
@@ -154,16 +166,24 @@ public sealed class JavaScriptAwaitTests
   }
 
   [Theory]
-  [InlineData("5")]
-  [InlineData("({ a: 1 })")]
-  [InlineData("({ then: 4 })")]
-  public void AValueThatIsNotAThenableCompletesAtOnce(string source)
+  [InlineData("5", 5)]
+  [InlineData("({ v: 7, a: 1 })", 7)]
+  [InlineData("({ v: 9, then: 4 })", 9)]
+  public void AValueThatIsNotAThenableCompletesAtOnce(string source, double expected)
   {
     using var fixture = HermesRuntimeFixture.Create();
 
-    var task = Await(fixture, source);
+    // onFulfilled gets the awaited value itself: an object returns its own field v.
+    var task = fixture.Runtime.Execute(runtime =>
+    {
+      using var value = fixture.Evaluate(source, "await-not-thenable.js");
+      return runtime.AwaitAsync(
+          value,
+          static (_, v) => v.IsDouble ? v.AsDouble() : v.AsObject().GetProperty("v").AsDouble());
+    });
 
     Assert.True(task.IsCompletedSuccessfully);
+    Assert.Equal(expected, task.Result);
   }
 
   [Fact]

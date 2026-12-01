@@ -336,7 +336,8 @@ exception's `Message`. When the thrown exception is a `CodedException` or a
 `JavaScriptException` whose `Code` is not null or empty, the `Error` SHALL have
 a string `code` property with that value; otherwise it SHALL have no `code`
 property. The converter SHALL NOT add `JavaScriptStack`, the .NET type name, the
-stack trace, or the code of a cause to the message, and SHALL NOT filter, shorten, or limit the chain. A module that must
+stack trace, or the code of a cause to the message, and SHALL NOT filter,
+shorten, or limit the chain. A module that must
 keep data out of JavaScript SHALL keep it out of every exception in the chain it
 throws.
 

@@ -245,7 +245,9 @@ public sealed class JavaScriptCallback<TArgs, TResult> : IDisposable, IRuntimeCo
   // The decoder takes an owned value, as in InvokeCore, so the public FromFunction signature stays.
   private TResult DecodeFulfilment(JavaScriptRuntime runtime, JavaScriptValueRef value)
   {
-    if (runtimeContextDisposed)
+    // tornDown is set first by every teardown, also for a callback that was disposed explicitly,
+    // which leaves runtimeContextDisposed unset.
+    if (Volatile.Read(ref tornDown) != 0)
     {
       throw new InvalidOperationException(RuntimeContextDisposedMessage);
     }

@@ -290,7 +290,8 @@ SHALL encode as JavaScript `null`. The author keeps every leaf and SHALL keep it
 alive until the returned task completes. A free-form payload (`object?` and
 collections of it) is an ordinary payload with no leaf and MAY be raised from
 any thread. A payload
-containing `JavaScriptCallback` or a callback delegate SHALL stay rejected. A payload that is or
+containing `JavaScriptCallback` or a callback delegate SHALL stay rejected. A
+payload that is or
 contains a concrete shared-object class SHALL be valid. Generated glue SHALL
 encode it on the owning runtime with the emitter's context and SHALL NOT
 release the instance. A payload that contains `SharedObject`, `SharedRef<T>`,
@@ -391,8 +392,10 @@ safely.
   `Func<T, Task>` is required
 
 #### Scenario: Event payload holds a delegate
-- **GIVEN** a module declares `[Event] public partial Func<Action, Task> OnReady { get; }`
-  and `[Event] public partial Func<IReadOnlyList<Func<int>>, Task> OnBatch { get; }`
+- **GIVEN** a module declares `[Event] public partial Func<Action, Task> OnReady
+  { get; }`
+  and `[Event] public partial Func<IReadOnlyList<Func<int>>, Task> OnBatch {
+get; }`
 - **WHEN** the generator analyzes the events
 - **THEN** it SHALL report `EXPOJSI019` for each with the reason `it contains a
   delegate, which is decode-only`
@@ -634,7 +637,8 @@ for duplicate effective names. `EXPOJSI027` covers payloads with no
 encode-capable event codec, a callback codec or a callback delegate at any depth
 (with the reason `it contains a delegate, which is decode-only` for a delegate),
 a nullable annotation on a `JavaScriptValue` at any depth, or a shared-object
-type that is not a valid concrete class. A callback or a `JavaScriptValue?` inside a tuple SHALL report
+type that is not a valid concrete class. A callback or a `JavaScriptValue?`
+inside a tuple SHALL report
 `EXPOJSI027` with the same reason as inside a record. This check runs before
 codec resolution, so such a payload SHALL report only `EXPOJSI027`, also when it
 holds an invalid tuple. Any other payload that is or holds an invalid tuple

@@ -34,33 +34,37 @@ decoded delegate SHALL add one context-retained callback, which the context
 releases at teardown. Generated glue SHALL NOT release or dispose a delegate at
 invocation end.
 
-A delegate reuses `JavaScriptCallbackCodec` and adds no runtime types. Hand
-written generic helpers for every family, arity and nullable form (72 classes)
-lost on size and on the rule against parallel codec machinery in the
-generator. The limit of 8 parameters is the limit of `ValueTupleCodec` and of
-the Android implementation; the limit of 16 that `Action` and `Func` have lost
-because it needs eight more `ValueTupleCodec` types for no known caller.
-`IgnoredResultCodec` is a codec for `ValueTuple` so that no second callback
-class without a result duplicates the invoke, dispose and retention code. The
-generator selects it only inside a delegate codec, because a bare `ValueTuple`
-is a tuple value.
+A delegate reuses `JavaScriptCallbackCodec` and adds no runtime types.
+Hand-written generic helpers for every family, arity and nullable form (72
+classes) were rejected because of their size and the rule against parallel codec
+machinery in the generator. The limit of 8 parameters is the limit of
+`ValueTupleCodec` and of the Android implementation. The limit of 16 that
+`Action` and `Func` have was rejected because it needs eight more
+`ValueTupleCodec` types for no known caller. `IgnoredResultCodec` is a codec for
+`ValueTuple` so that no second callback class without a result duplicates the
+invoke, dispose and retention code. The generator selects it only inside a
+delegate codec, because a bare `ValueTuple` is a tuple value.
 
 A delegate has no early release. It stays retained until context teardown, and
 the author cannot dispose it. A method that JavaScript calls in a loop with a
 delegate adds one retained entry per call; use `JavaScriptCallback` and
 `Dispose` for such a method. A finalizer or weak sweep is forbidden, so
-releasing a delegate when it is collected lost.
+releasing
+a delegate when it is collected was rejected.
 
 #### Scenario: Delegate returns the JavaScript result
 
-- **GIVEN** `int Transform(int value, Func<int, int> transform)` that returns `transform(value)`
+- **GIVEN** `int Transform(int value, Func<int, int> transform)` that returns
+  `transform(value)`
 - **WHEN** JavaScript calls `transform(20, (x) => x * 2 + 2)`
 - **THEN** the call SHALL return `42`
 
 #### Scenario: Delegate encodes a record argument
 
-- **GIVEN** `string Describe(Options options, Func<Options, string> format)` where `Options` is a record with `Label` and `Count`
-- **WHEN** JavaScript calls `describe({ label: 'a', count: 2 }, (o) => o.label + o.count)`
+- **GIVEN** `string Describe(Options options, Func<Options, string> format)`
+  where `Options` is a record with `Label` and `Count`
+- **WHEN** JavaScript calls `describe({ label: 'a', count: 2 }, (o) => o.label +
+  o.count)`
 - **THEN** the call SHALL return `'a2'`
 
 #### Scenario: Action ignores the JavaScript result
@@ -72,13 +76,15 @@ releasing a delegate when it is collected lost.
 
 #### Scenario: Stored delegate is called after the method returns
 
-- **GIVEN** `Store(Action<string> onEvent)` keeps the delegate and `Fire(string value)` calls it
+- **GIVEN** `Store(Action<string> onEvent)` keeps the delegate and `Fire(string
+  value)` calls it
 - **WHEN** JavaScript calls `store(fn)` and later `fire('x')`
 - **THEN** `fn` SHALL receive `'x'`
 
 #### Scenario: Delegate has eight parameters
 
-- **GIVEN** a method with a `Func<int, int, int, int, int, int, int, int, int>` parameter
+- **GIVEN** a method with a `Func<int, int, int, int, int, int, int, int, int>`
+  parameter
 - **WHEN** authored code calls it with eight values
 - **THEN** JavaScript SHALL receive the eight values in order
 - **AND** authored code SHALL receive the decoded result
@@ -107,21 +113,25 @@ releasing a delegate when it is collected lost.
 
 #### Scenario: Delegate is called after context teardown
 
-- **GIVEN** authored code holds an `Action<string>` and a `Func<int, Task<int>>` from a context that was torn down
+- **GIVEN** authored code holds an `Action<string>` and a `Func<int, Task<int>>`
+  from a context that was torn down
 - **WHEN** it calls them
 - **THEN** the `Action` SHALL throw `InvalidOperationException`
-- **AND** the `Func` SHALL return a task faulted with `InvalidOperationException`
+- **AND** the `Func` SHALL return a task faulted with
+  `InvalidOperationException`
 - **AND** neither SHALL touch released native state
 
 #### Scenario: Shared-object members take delegates
 
-- **GIVEN** a shared-object `[JS]` constructor and method with a delegate parameter
+- **GIVEN** a shared-object `[JS]` constructor and method with a delegate
+  parameter
 - **WHEN** JavaScript passes a function
 - **THEN** they SHALL behave as the module positions
 
 #### Scenario: Event properties are not delegate parameters
 
-- **GIVEN** a module with `[Event] public partial Func<string, Task> OnStatus { get; }` and a `[JS]` method with a `Func<string, Task>` parameter
+- **GIVEN** a module with `[Event] public partial Func<string, Task> OnStatus {
+  get; }` and a `[JS]` method with a `Func<string, Task>` parameter
 - **WHEN** the generator runs
 - **THEN** the event SHALL keep its event behavior and its diagnostics
 - **AND** the parameter SHALL be a JavaScript callback delegate
@@ -143,12 +153,13 @@ other completion SHALL run continuations asynchronously.
 A C# delegate can always throw, so a sync delegate blocks off the JavaScript
 thread, as both upstream platforms do for a closure that can throw. A `Task`
 delegate runs inline under runtime access, as the upstream iOS and Android
-implementations do, and as typed events do. Always scheduling the call lost
-because it does not remove the deadlock it would make uniform: a sync method
-that blocks on the task deadlocks in both designs. A detached `Action` that
-reports errors to an error sink lost because it needs a new sink and hides
-failures from the caller; a fire-and-forget call is a `Func<..., Task>` whose
-task is discarded, and a discarded faulted task reports nothing. A sync
+implementations do, and as typed events do. Always scheduling the call was
+rejected because it does not remove the deadlock it would make uniform: a sync
+method that blocks on the task deadlocks in both designs. A detached `Action`
+that reports errors to an error sink was rejected because it needs a new sink
+and
+hides failures from the caller; a fire-and-forget call is a `Func<..., Task>`
+whose task is discarded, and a discarded faulted task reports nothing. A sync
 `[JS]` method that blocks on a `Task` delegate (`.Result`, `.Wait()`) deadlocks
 when the JavaScript function returns a promise, and a sync delegate called from
 a thread that the JavaScript thread waits for deadlocks.
@@ -161,7 +172,8 @@ a thread that the JavaScript thread waits for deadlocks.
 
 #### Scenario: Sync delegate blocks off the JavaScript thread
 
-- **GIVEN** an async `[JS]` method that calls an `Action<string>` parameter from a thread-pool thread
+- **GIVEN** an async `[JS]` method that calls an `Action<string>` parameter from
+  a thread-pool thread
 - **WHEN** `CanExecuteSync` is true
 - **THEN** the JavaScript function SHALL have run when the delegate returns
 
@@ -174,23 +186,27 @@ a thread that the JavaScript thread waits for deadlocks.
 
 #### Scenario: Task delegate runs inline under runtime access
 
-- **GIVEN** a sync `[JS]` method that calls a `Func<int, Task<int>>` parameter and does not wait for the task
+- **GIVEN** a sync `[JS]` method that calls a `Func<int, Task<int>>` parameter
+  and does not wait for the task
 - **WHEN** JavaScript passes `(x) => { seen = x; return x; }`
 - **THEN** `seen` SHALL be set before the method returns
 - **AND** the returned task SHALL already be complete
 
 #### Scenario: Task delegate schedules off the JavaScript thread
 
-- **GIVEN** an async `[JS]` method that calls a `Func<int, Task<int>>` parameter from a thread-pool thread
+- **GIVEN** an async `[JS]` method that calls a `Func<int, Task<int>>` parameter
+  from a thread-pool thread
 - **WHEN** `CanExecuteSync` is true or false
 - **THEN** the delegate SHALL return without blocking
-- **AND** the task SHALL complete with the decoded result after the runtime runs the call
+- **AND** the task SHALL complete with the decoded result after the runtime runs
+  the call
 
 #### Scenario: Queued call is released before it runs
 
 - **GIVEN** a `Task` delegate called off the JavaScript thread
 - **WHEN** the runtime is torn down before the queued call runs
-- **THEN** the task SHALL fault with an `InvalidOperationException` or a subclass of it, which is `ObjectDisposedException` on this path
+- **THEN** the task SHALL fault with an `InvalidOperationException` or a
+  subclass of it, which is `ObjectDisposedException` on this path
 - **AND** the JavaScript function SHALL NOT run
 
 ### Requirement: Task Delegates Await Returned Thenables
@@ -216,18 +232,20 @@ pending await; a later context teardown SHALL. `JavaScriptCallback.Invoke` and
 `InvokeAsync` SHALL NOT await a returned thenable.
 
 The teardown token exists because a pending settlement has to fail when its
-context closes, as it does on Android. Waiting until the thenable settles lost:
-after teardown with a live runtime a module's `await` could wait for the life of
-the runtime, and a settlement that arrives later would decode against a context
-that is gone. The token is cancelled first, before the `disposed` check,
-because that method returns early for a callback that was disposed explicitly.
-The result is a thenable, and not only an `instanceof Promise`, because
-JavaScript `await` and the iOS implementation use that rule. A `Task<R>` result
-that is an object with a callable `then` is therefore awaited, not decoded.
+context closes, as it does on Android. Waiting until the thenable settles was
+rejected: after teardown with a live runtime a module's `await` could wait for
+the life of the runtime, and a settlement that arrives later would decode
+against a context that is gone. The token is cancelled first, before the
+`disposed` check, because that method returns early for a callback that was
+disposed explicitly. The result is a thenable, and not only an `instanceof
+Promise`, because JavaScript `await` and the iOS implementation use that rule. A
+`Task<R>` result that is an object with a callable `then` is therefore awaited,
+not decoded.
 
 #### Scenario: Async JavaScript function resolves
 
-- **GIVEN** `async Task<int> AwaitCallback(Func<int, Task<int>> fetch)` that returns `await fetch(20) + 1`
+- **GIVEN** `async Task<int> AwaitCallback(Func<int, Task<int>> fetch)` that
+  returns `await fetch(20) + 1`
 - **WHEN** JavaScript calls `awaitCallback(async (x) => x * 2)`
 - **THEN** the Promise SHALL resolve with `41`
 
@@ -240,21 +258,26 @@ that is an object with a callable `then` is therefore awaited, not decoded.
 #### Scenario: Rejection faults the task
 
 - **GIVEN** the same method
-- **WHEN** JavaScript passes `async () => { const e = new Error('nope'); e.code = 'E_NOPE'; throw e; }`
-- **THEN** the task SHALL fault with a `JavaScriptException` whose `Message` is `nope`, whose `Code` is `E_NOPE` and whose `JavaScriptStack` is not null
-- **AND** when the method does not catch it, the Promise SHALL reject with an `Error` whose `message` is `nope` and whose `code` is `E_NOPE`
+- **WHEN** JavaScript passes `async () => { const e = new Error('nope'); e.code
+  = 'E_NOPE'; throw e; }`
+- **THEN** the task SHALL fault with a `JavaScriptException` whose `Message` is
+  `nope`, whose `Code` is `E_NOPE` and whose `JavaScriptStack` is not null
+- **AND** when the method does not catch it, the Promise SHALL reject with an
+  `Error` whose `message` is `nope` and whose `code` is `E_NOPE`
 
 #### Scenario: Synchronous throw faults the task
 
 - **GIVEN** the same method
 - **WHEN** JavaScript passes `() => { throw new Error('nope') }`
 - **THEN** the delegate SHALL return a faulted task and SHALL NOT throw
-- **AND** the exception SHALL be a `JavaScriptException` whose `Message` is `nope`
+- **AND** the exception SHALL be a `JavaScriptException` whose `Message` is
+  `nope`
 
 #### Scenario: Non-Task result is ignored for a Task delegate without a result
 
 - **GIVEN** a `Func<string, Task>` parameter
-- **WHEN** the JavaScript function returns `5`, or a promise that resolves with `5`
+- **WHEN** the JavaScript function returns `5`, or a promise that resolves with
+  `5`
 - **THEN** the task SHALL complete without a decode
 
 #### Scenario: Thenable that is not a Promise is awaited
@@ -266,26 +289,35 @@ that is an object with a callable `then` is therefore awaited, not decoded.
 #### Scenario: Then getter throws
 
 - **GIVEN** a `Func<Task<int>>` parameter
-- **WHEN** the JavaScript function returns `{ get then() { throw new Error('bad then') } }`
-- **THEN** the task SHALL fault with a `JavaScriptException` whose `Message` is `bad then`
+- **WHEN** the JavaScript function returns `{ get then() { throw new Error('bad
+  then') } }`
+- **THEN** the task SHALL fault with a `JavaScriptException` whose `Message` is
+  `bad then`
 
 #### Scenario: Context teardown faults a pending task
 
-- **GIVEN** a `Func<Task<int>>` delegate whose JavaScript function returned a promise that has not settled
+- **GIVEN** a `Func<Task<int>>` delegate whose JavaScript function returned a
+  promise that has not settled
 - **WHEN** the context is torn down and the runtime stays alive
-- **THEN** the task SHALL fault with `InvalidOperationException` before the promise settles
-- **AND** when JavaScript later resolves the promise, the result codec SHALL NOT run
-- **AND** when JavaScript later rejects it instead, the task SHALL keep its `InvalidOperationException`
+- **THEN** the task SHALL fault with `InvalidOperationException` before the
+  promise settles
+- **AND** when JavaScript later resolves the promise, the result codec SHALL NOT
+  run
+- **AND** when JavaScript later rejects it instead, the task SHALL keep its
+  `InvalidOperationException`
 
 #### Scenario: Explicit dispose keeps a pending await
 
-- **GIVEN** a hand-written `JavaScriptCallback<int>` parameter whose `InvokeAndAwaitAsync` task is pending on a promise
-- **WHEN** authored code calls `Dispose` and JavaScript then resolves the promise with `3`
+- **GIVEN** a hand-written `JavaScriptCallback<int>` parameter whose
+  `InvokeAndAwaitAsync` task is pending on a promise
+- **WHEN** authored code calls `Dispose` and JavaScript then resolves the
+  promise with `3`
 - **THEN** the task SHALL complete with `3`
 
 #### Scenario: Context teardown faults a pending await after explicit dispose
 
-- **GIVEN** the same callback with a pending `InvokeAndAwaitAsync` task, and authored code has called `Dispose`
+- **GIVEN** the same callback with a pending `InvokeAndAwaitAsync` task, and
+  authored code has called `Dispose`
 - **WHEN** the context is torn down before the promise settles
 - **THEN** the task SHALL fault with `InvalidOperationException`
 - **AND** a later resolve SHALL NOT run the result codec
@@ -338,28 +370,32 @@ annotations, as in `### Requirement: Diagnostic Type Names Keep Nullable
 Annotations` (`modules-core-functions.md`).
 
 The fixed texts of `EXPOJSI001`, `EXPOJSI002` and `EXPOJSI015` cannot say why a
-delegate is rejected, so reusing them lost. Both upstream platforms reject a
-callback inside a composite, and a tuple is a value like a record, so a tuple
-gets the record-field rule. The walk does not enter records, unions, tuples or
-`List<T>`, and does not enter `Nullable<T>`, because a delegate is a reference
-type. `[Event]` properties are not `[JS]` properties: `Func<Task>` and
+delegate is rejected, so reusing them was rejected. Both upstream platforms
+reject a callback inside a composite, and a tuple is a value like a record, so a
+tuple gets the record-field rule. The walk does not enter records, unions,
+tuples or `List<T>`, and does not enter `Nullable<T>`, because a delegate is a
+reference type. `[Event]` properties are not `[JS]` properties: `Func<Task>` and
 `Func<T, Task>` stay the event shapes.
 
 #### Scenario: Custom delegate type
 
-- **GIVEN** `delegate int Transform(int value)` and a `[JS]` method with a `Transform` parameter
+- **GIVEN** `delegate int Transform(int value)` and a `[JS]` method with a
+  `Transform` parameter
 - **WHEN** the generator runs
-- **THEN** it SHALL report `EXPOJSI040` with a reason that names `System.Action` and `System.Func`
+- **THEN** it SHALL report `EXPOJSI040` with a reason that names `System.Action`
+  and `System.Func`
 
 #### Scenario: Nine parameters
 
 - **GIVEN** a `Func` parameter with nine parameters and a result
 - **WHEN** the generator runs
-- **THEN** it SHALL report `EXPOJSI040` with the parameter count and the limit of 8
+- **THEN** it SHALL report `EXPOJSI040` with the parameter count and the limit
+  of 8
 
 #### Scenario: Delegate takes or returns a callback
 
-- **GIVEN** parameters of type `Action<Action>`, `Func<Func<int>>` and `Func<JavaScriptCallback<int>, int>`
+- **GIVEN** parameters of type `Action<Action>`, `Func<Func<int>>` and
+  `Func<JavaScriptCallback<int>, int>`
 - **WHEN** the generator runs
 - **THEN** it SHALL report `EXPOJSI040` for each
 
@@ -373,18 +409,24 @@ type. `[Event]` properties are not `[JS]` properties: `Func<Task>` and
 
 - **GIVEN** a `Func<System.IO.Stream, int>` parameter
 - **WHEN** the generator runs
-- **THEN** it SHALL report `EXPOJSI040` with a reason that names `System.IO.Stream`
+- **THEN** it SHALL report `EXPOJSI040` with a reason that names
+  `System.IO.Stream`
 
 #### Scenario: Delegate in a return or a property
 
-- **GIVEN** a `[JS]` method that returns `Func<int>`, an async method that returns `Task<Action>`, a `[JS]` property of type `Action`, and a shared-object method that returns `Action`
+- **GIVEN** a `[JS]` method that returns `Func<int>`, an async method that
+  returns `Task<Action>`, a `[JS]` property of type `Action`, and a
+  shared-object method that returns `Action`
 - **WHEN** the generator runs
-- **THEN** it SHALL report `EXPOJSI041` for each, with the position in the message
-- **AND** it SHALL NOT report `EXPOJSI002`, `EXPOJSI015` or `EXPOJSI023` for them
+- **THEN** it SHALL report `EXPOJSI041` for each, with the position in the
+  message
+- **AND** it SHALL NOT report `EXPOJSI002`, `EXPOJSI015` or `EXPOJSI023` for
+  them
 
 #### Scenario: Delegate nested in a parameter type
 
-- **GIVEN** parameters of type `IReadOnlyList<Func<int>>`, `Dictionary<string, Action>`, `IReadOnlyDictionary<string, Action>` and `IReadOnlyList<Action>?`
+- **GIVEN** parameters of type `IReadOnlyList<Func<int>>`, `Dictionary<string,
+  Action>`, `IReadOnlyDictionary<string, Action>` and `IReadOnlyList<Action>?`
 - **WHEN** the generator runs
 - **THEN** it SHALL report `EXPOJSI041` for each
 
@@ -397,13 +439,20 @@ type. `[Event]` properties are not `[JS]` properties: `Func<Task>` and
 
 #### Scenario: Delegate in a record, a union or an event payload
 
-- **GIVEN** a record with an `Action` field, a union case with a `Func<int>` payload, a module `[Event]` property of type `Func<Action, Task>`, and a shared-object `[Event]` property of the same type
+- **GIVEN** a record with an `Action` field, a union case with a `Func<int>`
+  payload, a module `[Event]` property of type `Func<Action, Task>`, and a
+  shared-object `[Event]` property of the same type
 - **WHEN** the generator runs
-- **THEN** it SHALL report `EXPOJSI007`, `EXPOJSI030`, `EXPOJSI019` and `EXPOJSI027`, each with the delegate reason above
+- **THEN** it SHALL report `EXPOJSI007`, `EXPOJSI030`, `EXPOJSI019` and
+  `EXPOJSI027`, each with the delegate reason above
 
 #### Scenario: Delegate in a tuple element
 
 - **GIVEN** parameters of type `(int, Action)` and `(int Count, Func<int> Make)`
 - **WHEN** the generator runs
-- **THEN** it SHALL report `EXPOJSI039` with the reason `element 'Item2' uses delegate type 'global::System.Action', which is supported only as a method or constructor parameter`, and the reason `element 'Make' uses delegate type 'global::System.Func<int>', which is supported only as a method or constructor parameter`
+- **THEN** it SHALL report `EXPOJSI039` with the reason `element 'Item2' uses
+  delegate type 'global::System.Action', which is supported only as a method or
+  constructor parameter`, and the reason `element 'Make' uses delegate type
+  'global::System.Func<int>', which is supported only as a method or constructor
+  parameter`
 - **AND** each parameter SHALL report `EXPOJSI001`

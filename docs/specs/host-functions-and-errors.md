@@ -214,28 +214,35 @@ and `JavaScriptStack` SHALL be null. Every other native failure SHALL keep
 `InvalidOperationException`.
 
 Android has the same type and members. Deriving from `InvalidOperationException`
-lost because a JavaScript throw is not an invalid operation, and no production
+was rejected because a JavaScript throw is not an invalid operation, and no
+production
 code depends on the old type. `Code` and `JavaScriptStack` are set only for a
 rejection that `JavaScriptRuntime.AwaitAsync` reads (`promises.md`); the native
 bridge carries only the message of a synchronous throw.
 
 #### Scenario: Called function throws an Error
 
-- **GIVEN** managed code calls a `JavaScriptFunction` whose body is `throw new Error('nope')`
+- **GIVEN** managed code calls a `JavaScriptFunction` whose body is `throw new
+  Error('nope')`
 - **WHEN** the call returns to managed code
 - **THEN** it SHALL throw `JavaScriptException` with `Message == "nope"`
 
 #### Scenario: Called function throws a non-Error
 
-- **GIVEN** a function whose body is `throw 'plain'`, and another whose body is `throw 7`
+- **GIVEN** a function whose body is `throw 'plain'`, and another whose body is
+  `throw 7`
 - **WHEN** managed code calls them
 - **THEN** `Message` SHALL be `plain` and `7`
 
 #### Scenario: Property access runs JavaScript that throws
 
-- **GIVEN** an object whose `x` getter throws `new Error('get')`, whose `y` setter throws `new Error('set')`, and whose `toString` throws `new Error('str')`
-- **WHEN** managed code reads `x`, writes `y`, and coerces the object to a string
-- **THEN** each SHALL throw `JavaScriptException` with the `Message` `get`, `set` and `str`
+- **GIVEN** an object whose `x` getter throws `new Error('get')`, whose `y`
+  setter throws `new Error('set')`, and whose `toString` throws `new
+  Error('str')`
+- **WHEN** managed code reads `x`, writes `y`, and coerces the object to a
+  string
+- **THEN** each SHALL throw `JavaScriptException` with the `Message` `get`,
+  `set` and `str`
 
 #### Scenario: Native failure keeps its type
 
@@ -245,6 +252,8 @@ bridge carries only the message of a synchronous throw.
 
 #### Scenario: Nested host function failure
 
-- **GIVEN** a managed host function calls a JavaScript function that calls a second managed host function, which throws a value built by its error factory
+- **GIVEN** a managed host function calls a JavaScript function that calls a
+  second managed host function, which throws a value built by its error factory
 - **WHEN** JavaScript does not catch the value
-- **THEN** the first host function SHALL receive a `JavaScriptException` whose `Message` is the message of that value
+- **THEN** the first host function SHALL receive a `JavaScriptException` whose
+  `Message` is the message of that value

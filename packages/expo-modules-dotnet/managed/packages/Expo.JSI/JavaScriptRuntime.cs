@@ -648,8 +648,8 @@ public sealed unsafe class JavaScriptRuntime
   }
 
   /// <summary>
-  /// Returns a task that completes when a JavaScript value settles, with the rule of JavaScript
-  /// <c>await</c>.
+  /// Returns a task that completes when a JavaScript value settles. The fulfilment value goes to
+  /// <c>onFulfilled</c> as it is.
   /// </summary>
   /// <remarks>
   /// <para>
@@ -668,6 +668,10 @@ public sealed unsafe class JavaScriptRuntime
   /// nothing. A canceled token cancels the task on the canceling thread without entering JSI.
   /// Runtime teardown, or JavaScript collecting an unsettled thenable, faults the task with
   /// <see cref="InvalidOperationException"/>. Continuations run asynchronously.
+  /// </para>
+  /// <para>
+  /// A custom thenable that resolves with another thenable is not flattened. A spec-compliant
+  /// promise flattens by itself.
   /// </para>
   /// </remarks>
   public Task<T> AwaitAsync<T>(

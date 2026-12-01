@@ -631,7 +631,8 @@ reason is `element '<name>' uses delegate type '<type>', which is supported only
 as a method or constructor parameter`, where `<name>` is the element name, or
 `Item<n>` for an unlabeled tuple; the walk is the one of `### Requirement:
 Delegate Shapes And Positions Are Build Diagnostics`
-(`modules-core-callbacks.md`). An equal `EXPOJSI039` SHALL be reported once. Such a tuple
+(`modules-core-callbacks.md`). An equal `EXPOJSI039` SHALL be reported once.
+Such a tuple
 SHALL have no codec, and the using position SHALL also report its existing
 unsupported-type diagnostic. Typed event analysis SHALL pass `EXPOJSI039`
 through to the build when its own payload check accepts the payload. In a
@@ -647,7 +648,8 @@ a tuple with an invalid shape and an element type with no codec SHALL report
 `EXPOJSI039`. The delegate element is checked after the whole shape and before
 the element codecs, so a tuple with a wrong shape and a delegate element reports
 the shape reason, and no delegate codec resolves for a tuple element. A tuple is
-a value like a record, so a delegate element follows the record-field rule. The shape reason is what the author has to fix first, and it needs
+a value like a record, so a delegate element follows the record-field rule. The
+shape reason is what the author has to fix first, and it needs
 no codec work. A tuple with a valid shape whose element type has no ordinary
 encode-capable codec SHALL report only the unsupported-type diagnostic of the
 position.

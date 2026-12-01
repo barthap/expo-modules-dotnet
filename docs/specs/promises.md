@@ -439,7 +439,8 @@ continuations asynchronously. `AwaitAsync` SHALL hold no owned JavaScript value
 after it returns. It SHALL use existing ABI entries only.
 
 `then` is read once because a getter can return a different value or throw on a
-second read, so a public `IsThenable` check before the await lost. The value is
+second read, so a public `IsThenable` check before the await was rejected. The
+value is
 a thenable, and not only an `instanceof Promise`, because JavaScript `await` and
 the iOS implementation use that rule and a promise from a polyfill would
 otherwise be missed. The shared state takes the settlement before it reads, so a
@@ -450,7 +451,8 @@ functions.
 
 #### Scenario: Promise fulfils
 
-- **GIVEN** managed code calls `AwaitAsync` with a promise and a function that reads a number
+- **GIVEN** managed code calls `AwaitAsync` with a promise and a function that
+  reads a number
 - **WHEN** JavaScript resolves the promise with `42`
 - **THEN** the task SHALL complete with `42`
 - **AND** the function SHALL have run with runtime access
@@ -458,21 +460,27 @@ functions.
 #### Scenario: Promise rejects with an Error
 
 - **GIVEN** the same call
-- **WHEN** JavaScript rejects with an `Error` that has `message`, `code` and `stack`
-- **THEN** the task SHALL fault with a `JavaScriptException` with the same `Message`, `Code` and `JavaScriptStack`
+- **WHEN** JavaScript rejects with an `Error` that has `message`, `code` and
+  `stack`
+- **THEN** the task SHALL fault with a `JavaScriptException` with the same
+  `Message`, `Code` and `JavaScriptStack`
 
 #### Scenario: Promise rejects with a non-Error
 
 - **GIVEN** the same call
 - **WHEN** JavaScript rejects with `'plain'` or `7`
-- **THEN** `Message` SHALL be `plain` or `7`, and `Code` and `JavaScriptStack` SHALL be null
+- **THEN** `Message` SHALL be `plain` or `7`, and `Code` and `JavaScriptStack`
+  SHALL be null
 
 #### Scenario: Rejection reason cannot be read normally
 
 - **GIVEN** the same call
-- **WHEN** JavaScript rejects with `Object.create(null)`, and then in a second call with an object whose `message` getter throws and whose `code` is `'E_X'`
-- **THEN** the first task SHALL fault with a `JavaScriptException` whose `Message` is the fallback text
-- **AND** the second SHALL fault with a `JavaScriptException` whose `Code` is `E_X` and whose `Message` is the string form of the object
+- **WHEN** JavaScript rejects with `Object.create(null)`, and then in a second
+  call with an object whose `message` getter throws and whose `code` is `'E_X'`
+- **THEN** the first task SHALL fault with a `JavaScriptException` whose
+  `Message` is the fallback text
+- **AND** the second SHALL fault with a `JavaScriptException` whose `Code` is
+  `E_X` and whose `Message` is the string form of the object
 - **AND** JavaScript SHALL observe no exception from the reject function
 
 #### Scenario: Fulfil function throws
@@ -484,14 +492,16 @@ functions.
 
 #### Scenario: Thenable settles more than once
 
-- **GIVEN** a thenable that calls `resolve(1)`, then `resolve(2)`, then `reject(new Error('late'))`
+- **GIVEN** a thenable that calls `resolve(1)`, then `resolve(2)`, then
+  `reject(new Error('late'))`
 - **WHEN** managed code awaits it with an `onFulfilled` that counts its calls
 - **THEN** the task SHALL complete with `1`
 - **AND** `onFulfilled` SHALL have run exactly once
 
 #### Scenario: Then is read once
 
-- **GIVEN** an object whose `then` getter counts its reads and returns a function that resolves with `5`
+- **GIVEN** an object whose `then` getter counts its reads and returns a
+  function that resolves with `5`
 - **WHEN** managed code awaits it
 - **THEN** the task SHALL complete with `5`
 - **AND** the getter SHALL have run exactly once
@@ -500,13 +510,16 @@ functions.
 
 - **GIVEN** an object whose `then` getter throws `new Error('bad then')`
 - **WHEN** managed code awaits it
-- **THEN** the task SHALL fault with a `JavaScriptException` whose `Message` is `bad then`
+- **THEN** the task SHALL fault with a `JavaScriptException` whose `Message` is
+  `bad then`
 
 #### Scenario: Value is not a thenable
 
-- **GIVEN** a number, a plain object, and an object whose `then` is not a function
+- **GIVEN** a number, a plain object, and an object whose `then` is not a
+  function
 - **WHEN** managed code awaits each
-- **THEN** the task SHALL already be complete with `onFulfilled` applied to that value
+- **THEN** the task SHALL already be complete with `onFulfilled` applied to that
+  value
 
 #### Scenario: Cancellation before settlement
 
@@ -531,7 +544,10 @@ functions.
 
 #### Scenario: Bytes are borrowed
 
-- **GIVEN** a thenable passed to `AwaitAsync` inside a byte callback of a JavaScript-backed `JavaScriptArrayBuffer`
+- **GIVEN** a thenable passed to `AwaitAsync` inside a byte callback of a
+  JavaScript-backed `JavaScriptArrayBuffer`
 - **WHEN** the call runs
-- **THEN** the task SHALL fault with `InvalidOperationException` and the message `JavaScript cannot run while ArrayBuffer bytes are borrowed.`
-- **AND** a primitive value awaited inside the same callback SHALL complete with `onFulfilled(value)`
+- **THEN** the task SHALL fault with `InvalidOperationException` and the message
+  `JavaScript cannot run while ArrayBuffer bytes are borrowed.`
+- **AND** a primitive value awaited inside the same callback SHALL complete with
+  `onFulfilled(value)`
