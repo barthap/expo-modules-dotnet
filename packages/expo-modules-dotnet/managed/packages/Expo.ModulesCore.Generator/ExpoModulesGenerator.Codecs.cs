@@ -752,6 +752,14 @@ public sealed partial class ExpoModulesGenerator
       };
     }
 
+    if (typeSymbol.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat) == JavaScriptObjectMetadataName)
+    {
+      return OrdinaryCodec("JavaScriptObjectCodec") with
+      {
+        ResourceOwnership = ExpoResourceOwnership.HoldsLeaves,
+      };
+    }
+
     // A union is classified before the record branch: it is an abstract record, and its cases are
     // positional records that must never become record codecs.
     if (typeSymbol is INamedTypeSymbol unionType && IsUnionType(unionType))

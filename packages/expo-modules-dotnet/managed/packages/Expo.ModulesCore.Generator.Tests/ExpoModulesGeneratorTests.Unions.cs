@@ -67,6 +67,7 @@ public sealed partial class ExpoModulesGeneratorTests
   [InlineData("public sealed record Uri(string Value) : Choice; public sealed record Address(Uri Value) : Choice; }", "Choice.Address", "its payload type binds to the case 'Uri' of this union; rename that case or qualify the payload type")]
   [InlineData("public sealed record Other(Picker.Pick Value) : Choice; } [Union] public abstract record Picker { public sealed record Pick(int Value) : Picker; }", "Choice.Other", "its payload type 'Expo.TestModules.Picker.Pick' has no union codec")]
   [InlineData("} public sealed record Rogue(int Value) : Choice;", "Rogue", "it is not nested directly in the union")]
+  [InlineData("public sealed record Target(JavaScriptObject Value) : Choice; }", "Choice.Target", "its payload type 'Expo.JSI.JavaScriptObject' has no union codec")]
   public void GeneratorReportsInvalidUnionCases(string rest, string typeName, string reason)
   {
     var result = GeneratorTestHost.Run(ModuleSource(ChoiceHead + rest, "[JS] public int Ok() => 0;"));

@@ -2261,33 +2261,6 @@ public sealed partial class ExpoModulesGeneratorTests
   }
 
   [Fact]
-  public void TypedEventJavaScriptObjectPayloadIsRejectedWithoutCodecOrEventState()
-  {
-    var result = GeneratorTestHost.Run(
-        """
-        using System;
-        using System.Threading.Tasks;
-        using Expo.JSI;
-        using Expo.ModulesCore;
-
-        namespace Expo.TestModules;
-
-        [ExpoModule]
-        public sealed partial class DeviceModule
-        {
-          [Event] public partial Func<JavaScriptObject, Task> OnPayload { get; }
-        }
-        """
-    );
-
-    Assert.Single(result.Diagnostics, item => item.Id == "EXPOJSI019");
-    Assert.DoesNotContain("JavaScriptObjectCodec", GeneratedText(result));
-    Assert.DoesNotContain("__expoEvent_OnPayload", GeneratedText(result));
-    Assert.DoesNotContain(result.Diagnostics, item =>
-        item.Id.StartsWith("CS", StringComparison.Ordinal) && item.Severity == DiagnosticSeverity.Error);
-  }
-
-  [Fact]
   public void TypedEventRecordPayloadInspectsOnlySelectedConstructorParameters()
   {
     var result = GeneratorTestHost.Run(
@@ -5487,6 +5460,10 @@ public sealed partial class ExpoModulesGeneratorTests
   [InlineData("[JS] public ArrayBuffer M() => throw new NotImplementedException();", 1, "CodecRelease.Release<global::Expo.ModulesCore.ArrayBuffer, ArrayBufferCodec>(__expoResult, ref __expoReleaseFailures);")]
   [InlineData("[JS] public JavaScriptValue Value { get; set; } = null!;", 2, "__expoValue = JavaScriptValueCodec.Decode(arguments.GetValue(0), runtime, __expoRuntimeContext);")]
   [InlineData("[JS] public JavaScriptValue M(ReadOnlySpan<byte> data, JavaScriptValue label) => label;", 1, "global::Expo.JSI.JavaScriptValue __expoArg1 = default!;")]
+  [InlineData("[JS] public int M(JavaScriptObject value) => 0;", 1, "__expoArg0 = JavaScriptObjectCodec.Decode(arguments.GetValue(0), runtime, __expoRuntimeContext);")]
+  [InlineData("[JS] public int M(JavaScriptObject? value) => 0;", 1, "NullableReferenceCodec<global::Expo.JSI.JavaScriptObject, JavaScriptObjectCodec>.Decode(arguments.GetValue(0), runtime, __expoRuntimeContext)")]
+  [InlineData("[JS] public JavaScriptObject M() => throw new NotImplementedException();", 1, "CodecRelease.Release<global::Expo.JSI.JavaScriptObject, JavaScriptObjectCodec>(__expoResult, ref __expoReleaseFailures);")]
+  [InlineData("[JS] public JavaScriptObject Value { get; set; } = null!;", 2, "__expoValue = JavaScriptObjectCodec.Decode(arguments.GetValue(0), runtime, __expoRuntimeContext);")]
   public void GeneratorReleasesDirectLeafMembersInFinally(
       string member,
       int expectedReleaseBlockCount,
