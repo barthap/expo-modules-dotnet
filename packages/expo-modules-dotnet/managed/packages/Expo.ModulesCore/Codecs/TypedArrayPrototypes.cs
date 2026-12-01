@@ -2,6 +2,7 @@ using Expo.JSI;
 
 namespace Expo.ModulesCore.Codecs;
 
+// @ref docs/specs/modules-core-codecs.md "Typed Array Codecs Prove The Kind By Prototype"
 // The prototypes that the typed array and DataView probes test against. The runtime context owns
 // one cache. The first probe reads, from the globals, the prototype of each kind and of DataView,
 // the isPrototypeOf function of each of those prototypes, and %TypedArray%.prototype. Every later

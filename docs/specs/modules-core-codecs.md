@@ -35,7 +35,8 @@ that runs. A composite SHALL pass the runtime and the context to each child
 unchanged. A codec that does not use the context SHALL ignore it.
 
 The context is a parameter because a shared-object codec needs the registry
-that the context owns, and a codec is a static type that holds no state. A
+that the context owns, the typed array and `DataView` codecs need the prototype
+cache that it owns, and a codec is a static type that holds no state. A
 codec instance that carries the context was rejected: the generator would write
 each codec twice, as a type and as a constructor expression, and `default` of
 such a codec would compile with a null context. Ambient state was rejected
@@ -43,8 +44,8 @@ because settlement code runs after the host-function frame exits.
 
 `IJavaScriptCodec<T>` SHALL also declare `static virtual void Release(T value)`
 with an empty default body. There SHALL be no second codec protocol.
-`JavaScriptValueCodec`, `ArrayBufferCodec`, and `Uint8ArrayCodec` SHALL
-dispose the leaf.
+`JavaScriptValueCodec`, `ArrayBufferCodec`, the eleven typed array kind
+codecs, `TypedArrayCodec`, and `DataViewCodec` SHALL dispose the leaf.
 `JavaScriptValueCodec.Encode` SHALL return `value.Retain()`.
 
 Every list, dictionary, nullable, generated union, and generated record codec
@@ -149,7 +150,7 @@ local declarations and helper type arguments.
 | Branch | Shape | ResourceOwnership |
 | --- | --- | --- |
 | Leaf-free types | `JavaScriptCodec` | `Borrowed` |
-| `JavaScriptValue`, `ArrayBuffer`, `Uint8Array` | `JavaScriptCodec` | `HoldsLeaves` |
+| `JavaScriptValue`, `ArrayBuffer`, the eleven typed array kinds, `TypedArray`, `DataView` | `JavaScriptCodec` | `HoldsLeaves` |
 | List, dictionary, or nullable over a `HoldsLeaves` child | `JavaScriptCodec` | `HoldsLeaves` |
 | `[Union]` type with any `HoldsLeaves` payload | `JavaScriptCodec` | `HoldsLeaves` |
 | Record with any `HoldsLeaves` field | `JavaScriptCodec` | `HoldsLeaves` |
@@ -214,7 +215,8 @@ additional backing kinds.
 | CLR type | Boundary behavior | Generated-binding constraints |
 | --- | --- | --- |
 | `ArrayBuffer` | Preserves wrapper ownership semantics | Every codec position, including list elements, dictionary values, callback types, and nested typed-event payloads, each also as `ArrayBuffer?` |
-| `Uint8Array` | A view over one retained buffer lease with its offset and length; no byte copy in either direction | Every `ArrayBuffer` position, each also as `Uint8Array?`, and a union payload |
+| The eleven typed array kinds and `TypedArray` | A view over one retained buffer lease with its offset and element count; no byte copy in either direction | Every `ArrayBuffer` position, each also nullable, and a union payload |
+| `DataView` | A byte view over one retained buffer lease; no byte copy in either direction | The same positions |
 | `byte[]` | Copies in both directions | Rank-one arrays only |
 | `Memory<byte>` / `ReadOnlyMemory<byte>` | Copies in both directions, encoding exactly the current logical slice | Ordinary codecs |
 | `Span<byte>` / `ReadOnlySpan<byte>` | Borrows an input slice or copies a return value | One synchronous parameter only |
@@ -290,15 +292,16 @@ payload kinds are: `String` for `string`, `Guid`, `Uri`, `DateTimeOffset`,
 `TimeSpan`, and string-represented enums; `Bool` for `bool`; `Number` for the
 `NumberCodec<T>` types and number-represented enums; `ArrayBuffer` for
 `ArrayBuffer`, `byte[]`, `Memory<byte>`, and `ReadOnlyMemory<byte>`; `Object`
-for records, lists, dictionaries, and `Uint8Array`; every kind for
-`JavaScriptValue`; and the kinds of all cases for a nested union. An integer
-case that is not the last case whose kinds contain `Number` SHALL take only a
-whole number that its type holds exactly. Any other case SHALL be attempted
-through its payload codec. The first successful attempt SHALL win. An
-`AggregateException` from an attempt SHALL propagate. Any other exception SHALL
-fail the attempt and move to the next case. If constructing the case throws,
-the codec SHALL release the decoded payload and rethrow. A typed event payload
-is only encoded, so it attempts no case.
+for records, lists, dictionaries, the eleven typed array kinds, `TypedArray`,
+and `DataView`; every kind for `JavaScriptValue`; and the kinds of all cases
+for a nested union. An integer case that is not the last case whose kinds
+contain `Number` SHALL take only a whole number that its type holds exactly.
+Any other case SHALL be attempted through its payload codec. The first
+successful attempt SHALL win. An `AggregateException` from an attempt SHALL
+propagate. Any other exception SHALL fail the attempt and move to the next
+case. If constructing the case throws, the codec SHALL release the decoded
+payload and rethrow. A typed event payload is only encoded, so it attempts no
+case.
 
 When no case takes the value, `Decode` SHALL throw
 `UnionCaseMismatchException` with the message
@@ -355,6 +358,8 @@ A later case is unreachable when:
    later record with the same JavaScript name and either the same C# type or
    the C# type of which the earlier field's type is the nullable form, and,
    when the earlier field is required, the later field is required too.
+9. It has a payload that is one of the eleven typed array kinds, and an earlier
+   case has a `TypedArray` payload.
 
 #### Scenario: Three cases decode by kind
 - **GIVEN** `[Union] abstract record NonceInput` with cases `Base64(string)`,
@@ -576,16 +581,18 @@ A later case is unreachable when:
   `long` case; a `Uri` case follows a `string` case; a `byte[]` case follows an
   `ArrayBuffer` case; a record case follows a
   `Dictionary<string, JavaScriptValue>` case; an `IReadOnlyList<int>` case
-  follows an `IReadOnlyList<JavaScriptValue>` case; and a case with record
+  follows an `IReadOnlyList<JavaScriptValue>` case; a case with record
   payload `Circle(double X, double Y, double Radius)` follows a case with
-  record payload `Point(double X, double Y)`
+  record payload `Point(double X, double Y)`; and a `Float32Array` case follows
+  a `TypedArray` case
 - **WHEN** the generator runs
 - **THEN** it SHALL report `EXPOJSI032` for each later case, naming it, the
   union, and the earlier case
 - **AND** it SHALL NOT report `EXPOJSI032` for `int` then `double`, `Uri` then
   `string`, payload `Circle` then payload `Point`, `Dictionary<string, int>`
-  then `IReadOnlyList<int>`, or payload `Point` then a record payload
-  `Line(string X, double Y)`
+  then `IReadOnlyList<int>`, payload `Point` then a record payload
+  `Line(string X, double Y)`, `Float32Array` then `TypedArray`, or
+  `Float32Array` then `Int16Array`
 
 #### Scenario: Reachable through record defaults
 - **GIVEN** a union with cases `Dot(Point)` and then `Relaxed(Partial)`, where
@@ -621,73 +628,503 @@ A later case is unreachable when:
   `git grep -n -e "Either[<]" -e "Either[C]odec" -e "IJavaScriptValueKind[C]odec" -- packages apps docs/specs docs/module-authoring-guide.md`
 - **THEN** it SHALL print nothing
 
-### Requirement: Uint8Array Is A Byte View
+### Requirement: Typed Arrays And DataView Are Buffer Views
 
-`Uint8Array` SHALL be accepted in every codec position where `ArrayBuffer` is,
-each also as `Uint8Array?`, and as a union payload, through
-`Uint8ArrayCodec`, an ordinary `IJavaScriptCodec<Uint8Array>` that holds a
-leaf. A `Uint8Array` owns one `ArrayBuffer` lease plus an offset and a length.
-Decoding SHALL prove the value is a `Uint8Array` by prototype-chain membership
-(`Uint8Array.prototype.isPrototypeOf`), accepting a subclass instance and
-rejecting every other shape with `InvalidOperationException` and the message
-`Value is not a Uint8Array.`. It SHALL retain the backing buffer without
-copying bytes, and SHALL keep the offset and length. Encoding SHALL produce a
-JavaScript `Uint8Array` over the encoded buffer with the same offset and
-length through the global constructor, and SHALL leave the view usable.
-`Release` SHALL dispose the view, which releases its lease once; `Dispose` is
-idempotent. The view SHALL fail loudly when the buffer no longer covers it.
-`byte[]`, `ArrayBuffer`, `Memory<byte>`, and `ReadOnlyMemory<byte>` SHALL NOT
-accept a `Uint8Array`. No native or ABI surface SHALL be added for typed
-arrays.
+`Expo.ModulesCore` SHALL provide `TypedArray`, `TypedArray<T>`,
+`TypedArrayKind`, the eleven sealed kinds `Int8Array`, `Uint8Array`,
+`Uint8ClampedArray`, `Int16Array`, `Uint16Array`, `Int32Array`, `Uint32Array`,
+`Float32Array`, `Float64Array`, `BigInt64Array`, and `BigUint64Array` with
+element types `sbyte`, `byte`, `byte`, `short`, `ushort`, `int`, `uint`,
+`float`, `double`, `long`, and `ulong`, and the sealed `DataView`, which SHALL
+NOT derive from `TypedArray`. An author SHALL NOT be able to derive a new kind.
+Each view SHALL own one `ArrayBuffer` lease plus a byte offset and a byte
+length, SHALL copy no bytes when it is decoded or encoded, and SHALL release the
+lease once on `Dispose`, which is idempotent. The `TypedArray` base constructor
+and the `DataView` constructor SHALL take the byte offset and the byte length,
+and SHALL reject a negative offset or length and a range past the end of the
+buffer with `ArgumentOutOfRangeException`. The `TypedArray` base constructor
+SHALL also reject an offset that is not a multiple of the element size and a
+byte length that is not a multiple of the element size, with the same exception.
+`Length` SHALL be the element count and `ByteLength` SHALL be `Length *
+BytesPerElement`. `WithElements` and `WithReadOnlyElements` SHALL lend a
+`Span<T>` or `ReadOnlySpan<T>` over exactly the view's bytes for the synchronous
+callback only, and a write SHALL be visible to JavaScript. Before each element
+borrow of a non-empty view, they SHALL check that the storage address is a
+multiple of `BytesPerElement`, on every target, and SHALL throw
+`InvalidOperationException` before the callback runs when it is not. Byte
+callbacks, `ToArray`, `ToArrayAsync`, and `CopyFrom` SHALL work on storage at
+any address. `Allocate` and `CopyFrom` on each sealed kind and on `DataView`
+SHALL create a native-backed view. They SHALL throw
+`ArgumentOutOfRangeException` and allocate nothing for a negative length or for
+a byte length above `int.MaxValue`. `Retain` SHALL return a view of the same
+sealed type with its own lease. `Uint8Array` SHALL have `Buffer`, `ByteOffset`,
+`Length` (the byte count), `Allocate`, `CopyFrom`, `Retain` returning
+`Uint8Array`, `ToArray`, `ToArrayAsync`, the `WithBytes` and `WithReadOnlyBytes`
+families, and `Dispose`. A JavaScript-backed view SHALL check, each time it
+fetches its bytes, that the buffer is attached where the engine can tell and
+that its length did not change. While a callback borrows JavaScript-backed
+storage, no JavaScript SHALL run on that runtime (see `### Requirement:
+Low-Level ArrayBuffer Wrappers` in `managed-jsi-wrappers.md`). No reflection
+SHALL be used to create a view.
 
-#### Scenario: In-place write
-- **GIVEN** a method `void Fill(Uint8Array bytes)` that writes `0x42` to every
-  byte
-- **WHEN** JavaScript passes `new Uint8Array(4)`, and then an instance of a
-  `Uint8Array` subclass, and reads each after its call
-- **THEN** every element SHALL be `0x42`
+Element access is a callback that lends a span, not an indexer as on upstream
+iOS and Android. Each borrow of JavaScript-backed bytes is one bridge call that
+must run on the JavaScript thread, so an indexer would hide one bridge call per
+element. Upstream holds a raw pointer for the life of the object; this bridge
+lends it only inside a callback.
+
+`DataView` is not a `TypedArray`, unlike upstream Android. A `DataView` has no
+element type and no `length` in JavaScript, so a `TypedArray` parameter that
+accepted one would receive a value with no `Kind` and no elements.
+
+The view constructors check the offset and the length against the retained
+buffer, because both come from JavaScript properties that a value can shadow,
+and a spoofed value passes the prototype check. The storage address is checked
+at each element borrow, on every target, because `MemoryMarshal.Cast` is
+supported only where misaligned access is allowed or the memory is aligned, and
+a `jsi::MutableBuffer` from other native code can start at any address. Running
+the check on every target makes CI prove that JavaScript-created and
+bridge-allocated storage pass it. Copying misaligned storage was rejected: it
+hides a copy behind an API that promises none, and a write would reach
+JavaScript only after the callback. A typed element and the JavaScript array
+read the same bytes in the same process, so no byte-order rule applies to
+elements.
+
+#### Scenario: In-place write for every kind
+- **GIVEN** for each of the eleven kinds a method that takes that kind and
+  writes the largest and the smallest value of its element type to elements 0
+  and 1
+- **WHEN** JavaScript passes a new array of 4 elements of that kind and reads it
+  after the call
+- **THEN** elements 0 and 1 SHALL hold those values, and elements 2 and 3 SHALL
+  be zero
+- **AND** `BigInt64Array` SHALL read `-(2n ** 63n)` and `2n ** 63n - 1n`, and
+  `BigUint64Array` SHALL read `2n ** 64n - 1n`
 - **AND** the lease SHALL be released once at invocation end
 
-#### Scenario: Sub-view
-- **GIVEN** a method `string Hex(Uint8Array bytes)`
-- **WHEN** JavaScript passes `new Uint8Array(buffer, 4, 8)` over a 16-byte
+#### Scenario: Sub-view keeps offset and length
+- **GIVEN** a method `string Describe(Float32Array samples)`
+- **WHEN** JavaScript passes `new Float32Array(buffer, 8, 3)` over a 32-byte
   buffer
-- **THEN** authored code SHALL see `ByteOffset 4`, `Length 8`, and exactly
-  those bytes
+- **THEN** authored code SHALL see `ByteOffset 8`, `Length 3`, `ByteLength 12`,
+  `BytesPerElement 4`, and exactly those three elements
 
-#### Scenario: Return and property
-- **GIVEN** a method `Uint8Array Make()`, a `Task<Uint8Array>` method, and a
-  `Uint8Array?` property
+#### Scenario: Empty view
+- **GIVEN** a method that takes and returns each kind, and one for `DataView`
+- **WHEN** JavaScript passes a view of length 0
+- **THEN** authored code SHALL get `Length 0` and an empty span, and JavaScript
+  SHALL receive a view of the same kind with length 0
+
+#### Scenario: Shadowed view fields cannot reach outside the buffer
+- **GIVEN** an object with `Float32Array.prototype` and its own `buffer`,
+  `byteOffset`, and `byteLength` properties, over an 8-byte buffer
+- **WHEN** JavaScript passes it with `byteOffset 0` and `byteLength 8`, then
+  `byteOffset 0` and `byteLength 16`, then `byteOffset 2` and `byteLength 4`,
+  then `byteOffset 0` and `byteLength 6`
+- **THEN** the first SHALL decode as two elements
+- **AND** each of the others SHALL throw `ArgumentOutOfRangeException`, SHALL
+  release its lease once, and authored code SHALL NOT run
+- **AND** the `byteOffset 2` row SHALL fail only because of offset alignment,
+  since its range fits in the buffer
+
+#### Scenario: Element borrow rejects misaligned storage
+- **GIVEN** the internal helper that turns borrowed bytes into an element span,
+  and native memory from `NativeMemory.AlignedAlloc(64, 16)`
+- **WHEN** it is called for `double` with a 16-byte span that starts at that
+  address, then at that address plus 1, then with an empty span at that address
+  plus 1, and for `byte` at that address plus 1
+- **THEN** the first SHALL lend two elements, the second SHALL throw
+  `InvalidOperationException` before the callback runs, the third SHALL lend an
+  empty span, and the `byte` call SHALL lend 16 elements
+
+#### Scenario: Allocation length overflow
+- **GIVEN** `Float64Array.Allocate(int.MaxValue / 8 + 1)`,
+  `BigInt64Array.Allocate(-1)`, and `Float64Array.CopyFrom` with a span of
+  `int.MaxValue / 8 + 1` elements that `MemoryMarshal.CreateReadOnlySpan` builds
+  over a reference that is never read
+- **WHEN** each runs
+- **THEN** each SHALL throw `ArgumentOutOfRangeException` and SHALL allocate no
+  buffer
+
+#### Scenario: Native-backed views
+- **GIVEN** `Int16Array.Allocate(3)`, `Float64Array.CopyFrom([1.5, 2.5])`, and
+  `DataView.Allocate(4)`
+- **WHEN** authored code writes through `WithElements` or `WithBytes`, retains,
+  and disposes the original
+- **THEN** the retained view SHALL read the written values and SHALL have the
+  same sealed type
+- **AND** `Allocate` SHALL be zero-filled, and `CopyFrom` SHALL not alias its
+  source
+
+#### Scenario: Uint8Array source compatibility
+- **GIVEN** code that uses `Uint8Array.Allocate`, `CopyFrom`, `Buffer`,
+  `ByteOffset`, `Length`, `Retain`, `ToArray`, `ToArrayAsync`, and the
+  `WithBytes` and `WithReadOnlyBytes` families
+- **WHEN** it is compiled
+- **THEN** it SHALL compile, and `Retain()` SHALL return `Uint8Array`
+### Requirement: Typed Array Codecs Prove The Kind By Prototype
+
+Each of the eleven kinds SHALL have its own codec struct named `<Kind>Codec`,
+`TypedArray` SHALL have `TypedArrayCodec`, and `DataView` SHALL have
+`DataViewCodec`. Each SHALL be an ordinary `IJavaScriptCodec<T>` that holds a
+leaf. A kind codec SHALL prove the kind by prototype-chain membership
+(`<Kind>.prototype.isPrototypeOf`), SHALL accept a subclass instance, and SHALL
+reject every other value before authored code runs. `TypedArrayCodec` SHALL
+first test membership of `%TypedArray%.prototype`, found as
+`Object.getPrototypeOf(Uint8Array.prototype)`, and SHALL reject a value that
+fails it without running the kind probes. It SHALL then test the eleven kinds in
+`TypedArrayKind` order, SHALL stop at the first match, and SHALL return the
+sealed type of that kind. The pre-check and these probes SHALL call
+`Uint8Array.prototype.isPrototypeOf`. The failure description SHALL run the
+eleven kind probes only after a passed `%TypedArray%` pre-check. `DataViewCodec`
+SHALL use `DataView.prototype.isPrototypeOf`. A typed array of a kind outside
+the eleven SHALL be rejected as another object.
+
+Each `DotnetRuntimeContext` SHALL own one prototype cache for these codecs. The
+first typed-array or `DataView` decode with a context SHALL read from the
+globals the prototype of each of the eleven kinds and of `DataView`, the
+`isPrototypeOf` function of each of those prototypes, and
+`%TypedArray%.prototype`. The cache SHALL hold each as an owned handle until the
+context is disposed. A later decode with the context SHALL read no global and no
+property to probe a kind: each probe SHALL be one `isPrototypeOf` call. A global
+constructor that is not a function, a `prototype` that is not an object, or an
+`isPrototypeOf` that is not a function at that first read SHALL make each probe
+that needs it report no match, and SHALL NOT throw. That result SHALL hold for
+the life of the context, and a global replaced or added after the first read
+SHALL NOT change a probe. If the first read throws, the cache SHALL release
+every handle it read and SHALL stay empty, and the next decode SHALL read again.
+If JavaScript that the first read runs starts another decode with the same
+context, the cache SHALL end with one set of handles. Disposing the context
+SHALL release each held handle once. A decode SHALL throw
+`ArgumentNullException` for a null context, and `ObjectDisposedException` for a
+context that is disposed or being disposed, before it runs JavaScript. Two
+contexts, on one runtime or on two, SHALL NOT share a cache.
+
+Encode SHALL ignore the context and SHALL read the global constructor of the
+kind on each call. Encode of a kind whose global constructor is not a function
+SHALL throw `InvalidOperationException` that names the kind. Decoding SHALL
+retain the backing buffer without copying bytes and SHALL read `buffer`,
+`byteOffset`, and `byteLength` from the value. Encoding SHALL build a new
+JavaScript view over the encoded buffer through the global constructor of the
+kind, with the byte offset and the element count, or the byte length for
+`DataView`, and SHALL leave the managed view usable. A JavaScript-backed buffer
+SHALL keep its JavaScript identity. The view object SHALL be new, and a subclass
+instance SHALL come back as its base kind. `Release` SHALL dispose the view and
+SHALL accept `null`. `byte[]`, `ArrayBuffer`, `Memory<byte>`, and
+`ReadOnlyMemory<byte>` SHALL NOT accept a typed array or a `DataView`. No native
+or ABI surface SHALL be added for typed arrays or `DataView`. No codec struct
+SHALL hold state: the prototype cache of the context SHALL be the only
+per-runtime state of these codecs.
+
+Prototype-chain membership accepts a subclass instance. The upstream Android
+check, which calls the intrinsic `%TypedArray%.prototype[Symbol.toStringTag]`
+getter, was rejected: it rejects a prototype spoof that the view checks already
+make safe. The `%TypedArray%` pre-check makes a value that is not a typed array
+cost one check instead of eleven, which matters for a union whose `TypedArray`
+case comes before a record case.
+
+The runtime context caches the prototypes and their `isPrototypeOf` functions,
+because a probe that read the globals on every decode would make a `TypedArray`
+parameter that receives the last kind cost more than 5 times a `Uint8Array`
+parameter on the testhost. The cache tests the same prototypes with the same
+functions, so it accepts the same values. On the testhost, a `TypedArray`
+parameter that receives the last kind costs at most 5 times a `Uint8Array`
+parameter, and a `Float32Array` parameter at most 1.25 times. The cache is
+filled at the first decode, not when the context is created, so an app that
+passes no typed array pays nothing. A returned view is a new JavaScript object,
+because a view holds a buffer lease and not a handle to the JavaScript view.
+
+#### Scenario: Subclass instance
+- **GIVEN** a method `void Fill(Float32Array samples)` that writes `0.5` to
+  every element
+- **WHEN** JavaScript passes `Reflect.construct(Float32Array, [4], Audio)`,
+  where `Audio` is a function whose `prototype` is
+  `Object.create(Float32Array.prototype)` (the testhost has no `class` syntax)
+- **THEN** every element SHALL be `0.5` after the call
+- **AND** the same value passed to a `TypedArray` parameter SHALL decode as
+  `Float32Array`
+
+#### Scenario: An absent global constructor is no match
+- **GIVEN** `globalThis.BigUint64Array = undefined` in the testhost before the
+  first typed-array decode with a context, a `BigUint64Array` parameter, a
+  `TypedArray` parameter, and a method that returns `BigUint64Array.Allocate(1)`
+- **WHEN** JavaScript passes `{}` to the `BigUint64Array` parameter and a
+  `Float32Array` to the `TypedArray` parameter, and calls the method
+- **THEN** the first SHALL throw `NotTypedArrayException` with `Expected a
+  BigUint64Array, but got another object`, the second SHALL decode as
+  `Float32Array`, and the third SHALL throw `InvalidOperationException` with
+  `The JavaScript runtime has no global BigUint64Array constructor.`
+- **AND** no wrapper error SHALL escape from a probe
+
+#### Scenario: A plain object costs one pre-check
+- **GIVEN** a `TypedArray` parameter and a union with cases
+  `Samples(TypedArray)` and `Point(Point)`, where `Point` is a record
+- **WHEN** JavaScript passes `{ x: 1, y: 2 }` to each
+- **THEN** the parameter SHALL throw `Expected a typed array, such as a
+  Uint8Array, but got another object`, and the union SHALL decode as `Point`
+- **AND** after a first decode has filled the context's cache, the testhost
+  owned-handle counters (the pattern of `HandleCountTests.cs`) SHALL show that
+  the `TypedArray` call with `{}` creates fewer owned handles than the same call
+  with `Object.create(Object.getPrototypeOf(Uint8Array.prototype))`, which
+  passes the pre-check and runs all eleven probes
+
+#### Scenario: The globals are read once per context
+- **GIVEN** a context and a `Float32Array` argument
+- **WHEN** `Float32ArrayCodec` decodes it three times
+- **THEN** the second and the third decode SHALL create the same number of owned
+  handles, fewer than the first
+- **AND** after the first decode, a `TypedArray` decode of an `Int8Array` SHALL
+  create, in the testhost counters, the handles of one `isPrototypeOf` call more
+  than an `Int8ArrayCodec` decode of it: 2 linked and 1 unlinked
+- **AND** a `TypedArray` decode of a `BigUint64Array` SHALL create ten times
+  that more than a `TypedArray` decode of an `Int8Array`
+
+#### Scenario: Context teardown releases the cached prototypes
+- **GIVEN** a context that has decoded a typed array, and on another runtime a
+  context that has not
+- **WHEN** each context is disposed on its runtime thread
+- **THEN** the first SHALL release 25 more value handles than the second: the
+  eleven kind prototypes and `DataView.prototype`, the `isPrototypeOf` function
+  of each, and `%TypedArray%.prototype`
+- **AND** a second `Dispose` SHALL release no more
+- **AND** a later decode with the first context SHALL throw
+  `ObjectDisposedException` and SHALL hold no lease
+
+#### Scenario: Production-order teardown sweeps the cached prototypes
+- **GIVEN** a filled prototype cache
+- **WHEN** the host prepares the runtime for invalidation, invalidates it, and
+  then disposes the cache off the runtime thread
+- **THEN** preparation SHALL sweep every owned handle that the cache held
+- **AND** the dispose SHALL NOT throw, and no owned handle SHALL be abandoned
+
+#### Scenario: A failed or nested first read leaves one set of handles
+- **GIVEN** a `DataView` global whose getter throws, and separately an
+  `Int8Array` global whose getter decodes a `Float32Array` with the same cache
+  once
+- **WHEN** the first probe runs in each case
+- **THEN** the throwing read SHALL throw, the cache SHALL hold no handle, and a
+  probe after the getter is restored SHALL fill it
+- **AND** the nested read SHALL leave the cache with 25 held handles, and both
+  probes SHALL return `true`
+
+#### Scenario: Each context has its own cache
+- **GIVEN** two contexts on one runtime and a third context on a second runtime
+- **WHEN** each decodes a `Float32Array`
+- **THEN** the first decode with each context SHALL read the globals, so each
+  SHALL create the same number of owned handles, more than a second decode with
+  the first context
+- **AND** disposing the second and the third context SHALL NOT change a later
+  decode with the first
+
+#### Scenario: A global changed after the first decode is not seen
+- **GIVEN** a context, a `BigUint64Array` created before
+  `globalThis.BigUint64Array = undefined`, and a first decode of a
+  `Float32Array` with the context
+- **WHEN** JavaScript then restores `BigUint64Array`, sets
+  `globalThis.Float32Array = undefined`, and passes the same `Float32Array` and
+  the `BigUint64Array`
+- **THEN** `Float32ArrayCodec` and `TypedArrayCodec` SHALL decode the
+  `Float32Array` as `Float32Array`
+- **AND** `BigUint64ArrayCodec` SHALL throw `NotTypedArrayException` with
+  `Expected a BigUint64Array, but got another object`
+- **AND** encode of a `Float32Array` SHALL throw `InvalidOperationException`
+  with `The JavaScript runtime has no global Float32Array constructor.`, because
+  encode reads the global on each call
+
+#### Scenario: A typed-array decode needs a live context
+- **GIVEN** `Float32ArrayCodec`, `TypedArrayCodec`, and `DataViewCodec`, and a
+  matching view for each
+- **WHEN** each decodes with a null context, and then with a disposed context
+- **THEN** each SHALL throw `ArgumentNullException`, and then
+  `ObjectDisposedException`
+- **AND** no lease SHALL be taken
+
+#### Scenario: Abstract parameter receives the sealed kind
+- **GIVEN** a method `string KindOf(TypedArray array)` that returns `array.Kind`
+  and the name of the C# type
+- **WHEN** JavaScript passes one array of each of the eleven kinds
+- **THEN** each call SHALL return the matching `TypedArrayKind` and the matching
+  sealed type
+
+#### Scenario: Return, async result, and property
+- **GIVEN** a method `Int32Array Make()`, a `Task<Float64Array>` method, a
+  `TypedArray` method that returns a `Uint16Array`, a `DataView` method, and a
+  `BigInt64Array?` property
 - **WHEN** JavaScript reads them
-- **THEN** each SHALL be a `Uint8Array` with matching bytes, `byteOffset`, and
-  `length`, and `null` for a null property
+- **THEN** each SHALL be an instance of the matching JavaScript constructor with
+  matching elements, `byteOffset`, and `length`, and `null` for a null property
+- **AND** each returned view SHALL release its lease exactly once
 
-#### Scenario: Wrong shapes are rejected
-- **GIVEN** the `Fill` parameter and a `Uint8Array?` parameter
-- **WHEN** JavaScript passes an `ArrayBuffer`, an `Int32Array`, a `DataView`, a
-  plain object, `5`, `null`, or `undefined`
-- **THEN** `Fill` SHALL throw `Value is not a Uint8Array.` for every input
-- **AND** the nullable parameter SHALL pass `null` for `null` and `undefined`
-  and throw for the rest
+#### Scenario: Returned JavaScript-backed view shares the buffer
+- **GIVEN** a method `Float32Array Echo(Float32Array samples)` that returns its
+  argument
+- **WHEN** JavaScript passes `a` and receives `b`
+- **THEN** `b.buffer === a.buffer` SHALL be `true`, and `b === a` SHALL be
+  `false`
 
-#### Scenario: Composition follows ArrayBuffer
-- **GIVEN** `IReadOnlyList<Uint8Array>` and `Dictionary<string, Uint8Array>`
-  parameters and returns, and a record with a `Uint8Array` field
+#### Scenario: Binary copy codecs reject views
+- **GIVEN** `byte[]`, `ArrayBuffer`, `Memory<byte>`, and `ReadOnlyMemory<byte>`
+  parameters
+- **WHEN** JavaScript passes a `Float32Array` or a `DataView`
+- **THEN** each call SHALL fail with the same exception and message as for a
+  `Uint8Array`
+
+#### Scenario: Codecs avoid reflection
+- **GIVEN** the typed-array and `DataView` codec sources
+- **WHEN** a reviewer runs `rg -n
+  "MethodInfo|DynamicInvoke|Activator|MakeGenericType|GetType\(\)"
+  packages/expo-modules-dotnet/managed/packages/Expo.ModulesCore/Codecs`
+- **THEN** it SHALL print no match in those sources
+### Requirement: Typed Array Decode Errors Name Both Kinds
+
+A rejected value SHALL throw before authored code runs, with the message
+`Expected <expected>, but got <received>` and no trailing period. `<expected>`
+SHALL be the kind name with its article (`an` when the name starts with `Int`,
+otherwise `a`), `a typed array, such as a Uint8Array` for `TypedArray`, and `a
+DataView` for `DataView`. `<received>` SHALL be the kind name with its article
+for a typed array of another kind; `a DataView`; ``an ArrayBuffer. Pass a view
+of the buffer, for example `new <Kind>(buffer)` `` for an `ArrayBuffer`, where
+`<Kind>` is the expected kind, `Uint8Array` for `TypedArray`, and `DataView` for
+`DataView`; `another object` for any other object; `<a kind> whose buffer is not
+an ArrayBuffer`, `<a kind> whose byteOffset is not a whole number from 0 to
+2147483647`, or the same for `byteLength`, for a value that passed the probe as
+that kind or as `a DataView`; and `undefined`, `null`, `a boolean`, `a number`,
+`a string`, `a function`, `a symbol`, or `a bigint` otherwise. A symbol or a
+bigint SHALL be told apart from `undefined` on the failure path only, with
+existing function-table calls. A view of the wrong kind SHALL throw
+`TypedArrayKindMismatchException` with `Expected` and `Received`. Every other
+rejected value SHALL throw `NotTypedArrayException` with `Expected`. A field
+failure SHALL be found before the buffer is retained, so it SHALL hold no lease.
+Both SHALL derive from `CodedException`, and their codes SHALL be the derived
+`ERR_TYPED_ARRAY_KIND_MISMATCH` and `ERR_NOT_TYPED_ARRAY`, the codes of upstream
+iOS. A nullable position SHALL decode `null` and `undefined` to C# `null` and
+SHALL reject every other wrong value with the same errors, except a symbol or a
+bigint: the bridge reports both as kind `Undefined`, so a nullable position
+decodes them to C# `null`, as every other nullable codec does.
+
+The text is the upstream Android text, for all twelve types including
+`Uint8Array`, because it names both kinds and tells the caller how to fix a
+bare `ArrayBuffer`. The codes are the upstream iOS codes; upstream Android has
+none. The bridge reads the kind of a symbol and of a bigint as `Undefined`,
+which is why the failure path asks `Object.prototype.toString`, and why a
+nullable position decodes them to C# `null`: the fix belongs to the value kinds
+of the bridge and would change every codec.
+
+#### Scenario: Wrong kind
+- **GIVEN** a method `void Fill(Float32Array samples)`
+- **WHEN** JavaScript passes `new Uint8Array(4)`, `new Int16Array(2)`, and `new
+  DataView(new ArrayBuffer(4))`
+- **THEN** JavaScript SHALL catch `Expected a Float32Array, but got a
+  Uint8Array`, `Expected a Float32Array, but got an Int16Array`, and `Expected a
+  Float32Array, but got a DataView`
+- **AND** each error SHALL have `code === 'ERR_TYPED_ARRAY_KIND_MISMATCH'`
+
+#### Scenario: Bare buffer and other values
+- **GIVEN** the same `Fill` method and a `Float32Array?` parameter
+- **WHEN** JavaScript passes `new ArrayBuffer(8)`, `{}`, `[1, 2]`, `5`, `'x'`,
+  `null`, and `undefined`
+- **THEN** `Fill` SHALL throw ``Expected a Float32Array, but got an ArrayBuffer.
+  Pass a view of the buffer, for example `new Float32Array(buffer)` ``, then
+  `another object` twice, then `a number`, `a string`, `null`, and `undefined`
+- **AND** each error SHALL have `code === 'ERR_NOT_TYPED_ARRAY'`
+- **AND** the nullable parameter SHALL pass C# `null` for `null` and `undefined`
+  and SHALL throw for the rest
+
+#### Scenario: Symbol and bigint
+- **GIVEN** the same `Fill` method and a `Float32Array?` parameter
+- **WHEN** JavaScript passes `Symbol('x')` and `5n` to each
+- **THEN** `Fill` SHALL throw `Expected a Float32Array, but got a symbol` and
+  `Expected a Float32Array, but got a bigint`, each with `code ===
+  'ERR_NOT_TYPED_ARRAY'`
+- **AND** the nullable parameter SHALL pass C# `null` for both, because the
+  bridge reads both as kind `Undefined`
+
+#### Scenario: Unusable view fields after a passed probe
+- **GIVEN** the same `Fill` method and `Float32Array` objects whose own
+  `buffer`, `byteOffset`, or `byteLength` property is shadowed with
+  `Object.defineProperty`
+- **WHEN** JavaScript passes one with `buffer` `5`, one with `byteOffset` `1.5`,
+  one with `byteLength` `-1`, and one with `byteLength` `2 ** 31`
+- **THEN** the messages SHALL be `Expected a Float32Array, but got a
+  Float32Array whose buffer is not an ArrayBuffer`, then `... whose byteOffset
+  is not a whole number from 0 to 2147483647`, then the `byteLength` form twice
+- **AND** each SHALL be a `NotTypedArrayException` with `code ===
+  'ERR_NOT_TYPED_ARRAY'` and SHALL hold no lease
+
+#### Scenario: Abstract and DataView parameters
+- **GIVEN** `void Any(TypedArray array)` and `void View(DataView view)`
+- **WHEN** JavaScript passes a `DataView` to `Any`, an `ArrayBuffer` to `Any`, a
+  `Uint8Array` to `View`, and an `ArrayBuffer` to `View`
+- **THEN** the messages SHALL be `Expected a typed array, such as a Uint8Array,
+  but got a DataView`, ``Expected a typed array, such as a Uint8Array, but got
+  an ArrayBuffer. Pass a view of the buffer, for example `new
+  Uint8Array(buffer)` ``, `Expected a DataView, but got a Uint8Array`, and
+  ``Expected a DataView, but got an ArrayBuffer. Pass a view of the buffer, for
+  example `new DataView(buffer)` ``
+
+#### Scenario: Uint8Array errors name both kinds
+- **GIVEN** a method `void Fill(Uint8Array bytes)`
+- **WHEN** JavaScript passes `new Int32Array(1)` and `{}`
+- **THEN** the messages SHALL be `Expected a Uint8Array, but got an Int32Array`
+  and `Expected a Uint8Array, but got another object`
+### Requirement: Typed Arrays Compose In Every Codec Position
+
+Each of the eleven kinds, `TypedArray`, and `DataView` SHALL be accepted in
+every codec position where `ArrayBuffer` is: parameters, returns, async results,
+properties, record fields, list elements, dictionary values, callback arguments
+and results, typed event payloads, and shared-object constructors and members,
+each also in its nullable form, and as a `[Union]` payload of kind `Object`. The
+generator SHALL pick the codec from one fixed table from CLR type to codec,
+SHALL give each descriptor `HoldsLeaves`, and SHALL read the union payload kind
+from the same table. `TypedArray<T>`, and `Span<T>`, `ReadOnlySpan<T>`, and
+`T[]` for an element type other than `byte`, SHALL have no codec, and the using
+position SHALL report its existing unsupported-type diagnostic. No diagnostic ID
+SHALL be added.
+
+`TypedArray<T>` has no codec, because `Uint8Array` and `Uint8ClampedArray`
+share `byte`, so the element type does not name one kind. Unsupported shapes
+use the diagnostic of their position, because its message already names the
+type.
+
+#### Scenario: Generator picks the codec
+- **GIVEN** a method `void Play(Float32Array samples, DataView? header)`
+- **WHEN** the generator runs
+- **THEN** the binding SHALL decode `samples` through `Float32ArrayCodec` and
+  `header` through a `NullableReferenceCodec` over `DataViewCodec`, and SHALL
+  release both through `CodecRelease`
+
+#### Scenario: Unsupported shapes
+- **GIVEN** parameters of type `TypedArray<float>`, `Span<float>`, and `float[]`
+- **WHEN** the generator runs
+- **THEN** each SHALL report `EXPOJSI001` naming the type, and no binding SHALL
+  be emitted for the method
+
+#### Scenario: Composition releases each lease once
+- **GIVEN** `IReadOnlyList<Float32Array>` and `Dictionary<string, Int16Array>`
+  parameters and returns, and a record with a `Float64Array` field and a
+  `DataView?` field
 - **WHEN** JavaScript passes and receives them
-- **THEN** each view SHALL release its lease exactly once through `Release`,
-  as for `ArrayBuffer`
+- **THEN** each view SHALL release its lease exactly once through `Release`
 
-#### Scenario: Callback, event, and union
-- **GIVEN** a callback whose argument and result are `Uint8Array?`, a
-  `Func<Uint8Array?, Task>` event, and a `StringOrView` union parameter with
-  cases `Text(string)` and `View(Uint8Array)`
+#### Scenario: Callback, event, and shared object
+- **GIVEN** a callback whose argument and result are `Float32Array?`, a
+  `Func<Int32Array?, Task>` event on a module and on a shared object, and a
+  shared-object method `int Sum(Int32Array values)`
 - **WHEN** JavaScript passes a view or `null`
-- **THEN** a view or `null` passed to the callback or the event SHALL stay with
-  the author, and a view returned by the callback SHALL belong to the author
-- **AND** the union SHALL decode a string as `Text` and a view as `View`
-- **AND** it SHALL throw
-  `'StringOrView' expected string or Uint8Array, but received ArrayBuffer` for
-  an `ArrayBuffer`, and
-  `'StringOrView' expected string or Uint8Array, but received object` for
-  another object, whose `InnerException` is `Value is not a Uint8Array.`, so
-  the JavaScript message ends with `\n→ Caused by: Value is not a Uint8Array.`
+- **THEN** a view passed to the callback or the event SHALL stay with the
+  author, and a view returned by the callback SHALL belong to the author
+- **AND** the shared-object method SHALL release its argument once at invocation
+  end
+
+#### Scenario: Union with two typed-array cases
+- **GIVEN** a union `Samples` with cases `Floats(Float32Array)`,
+  `Shorts(Int16Array)`, and `Text(string)`
+- **WHEN** JavaScript passes a `Float32Array`, an `Int16Array`, a string, a
+  `Uint8Array`, and an `ArrayBuffer`
+- **THEN** the first three SHALL decode as `Floats`, `Shorts`, and `Text`
+- **AND** the `Uint8Array` SHALL throw `'Samples' expected Float32Array or
+  Int16Array or string, but received object`, and the JavaScript message SHALL
+  end with `\n→ Caused by: Expected an Int16Array, but got a Uint8Array`
+- **AND** the `ArrayBuffer` SHALL throw with `received ArrayBuffer` and a `null`
+  `InnerException`
+- **AND** a failed attempt SHALL hold no lease

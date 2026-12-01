@@ -1352,6 +1352,7 @@ public sealed partial class ExpoModulesGenerator
       }
       else
       {
+        // @ref docs/specs/ownership-and-scoped-refs.md "Binary Borrowing And Ownership"
         // A codec encode reads and writes properties and calls constructors, which the borrow guard
         // refuses while JavaScript-backed bytes are borrowed. The managed result leaves the callback
         // and is encoded after it.

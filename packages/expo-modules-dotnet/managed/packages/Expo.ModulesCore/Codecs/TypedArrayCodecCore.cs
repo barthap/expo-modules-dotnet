@@ -69,6 +69,7 @@ internal static class TypedArrayCodecCore
     }
   }
 
+  // @ref docs/specs/modules-core-codecs.md "Typed Array Decode Errors Name Both Kinds"
   // Reads buffer, byteOffset, and byteLength after a passed probe. A field that cannot describe a
   // view throws before the buffer is retained, so a failed decode holds no lease. The received text
   // names the kind that passed the probe and the field, because "Expected a Uint8Array, but got a
@@ -94,6 +95,7 @@ internal static class TypedArrayCodecCore
     return ArrayBufferCodec.Decode(bufferValue, runtime, context);
   }
 
+  // @ref docs/specs/modules-core-codecs.md "Typed Array Decode Errors Name Both Kinds"
   // Runs on the failure path only. A view of another kind is a kind mismatch; every other value is
   // not a typed array. `probeTypedArrayKinds` is false when the caller's own probe already ruled
   // out the eleven kinds.
@@ -139,6 +141,7 @@ internal static class TypedArrayCodecCore
     return EncodeView(value.Buffer, value.ByteOffset, value.ByteLength, DataViewName, runtime);
   }
 
+  // @ref docs/specs/modules-core-codecs.md "Typed Array Codecs Prove The Kind By Prototype"
   // A new view over the encoded buffer: a view holds a buffer lease, not a handle to the JavaScript
   // view object, so a JavaScript-backed buffer keeps its identity and the view object does not. The
   // third argument is the element count for a typed array and the byte length for a DataView.
@@ -173,6 +176,7 @@ internal static class TypedArrayCodecCore
     return prototypes.IsDataView(value, runtime) ? "a DataView" : null;
   }
 
+  // @ref docs/specs/modules-core-codecs.md "Typed Array Decode Errors Name Both Kinds"
   // The bridge reads the kind of a symbol and of a bigint as Undefined. Object.prototype.toString
   // tells them apart from undefined with existing calls; it runs only on the failure path.
   private static string DescribeUndefinedKind(JavaScriptValueRef value, JavaScriptRuntime runtime)

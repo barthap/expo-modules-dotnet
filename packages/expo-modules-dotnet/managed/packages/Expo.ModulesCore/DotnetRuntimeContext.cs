@@ -216,6 +216,7 @@ public sealed class DotnetRuntimeContext : IDisposable
     }
   }
 
+  // @ref docs/specs/modules-core-codecs.md "Typed Array Codecs Prove The Kind By Prototype"
   // The prototype cache of the typed array and DataView codecs. A decode while the context is being
   // disposed, or after, fails like any other use of a disposed context.
   internal TypedArrayPrototypes TypedArrayPrototypes

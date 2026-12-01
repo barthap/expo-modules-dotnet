@@ -149,8 +149,12 @@ code takes that handle. Do not dispose it after returning it.
 ## Generated Module Ownership
 
 Every `IJavaScriptCodec<T>` follows one contract. A leaf is a
-`JavaScriptValue`, an `ArrayBuffer`, or a `Uint8Array` wrapper. A `Uint8Array`
-owns one `ArrayBuffer` lease.
+`JavaScriptValue`, an `ArrayBuffer`, a typed array, or a `DataView` wrapper. A
+typed array or `DataView` owns one `ArrayBuffer` lease. While a byte or element
+callback borrows JavaScript-backed bytes, `Expo.JSI` refuses every call that
+can run JavaScript on that runtime. The runtime context owns the prototype cache
+of the typed array codecs, filled at the first decode and released at context
+teardown.
 
 - `Decode` gives the caller every leaf in the result.
 - `Encode` returns a new JavaScript value. It never disposes `value` or a leaf

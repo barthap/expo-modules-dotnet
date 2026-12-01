@@ -19,6 +19,7 @@ internal static class TypedArrayElements
     return MemoryMarshal.Cast<byte, T>(bytes);
   }
 
+  // @ref docs/specs/modules-core-codecs.md "Typed Arrays And DataView Are Buffer Views"
   // MemoryMarshal.Cast is supported only where misaligned access is allowed or the memory is
   // aligned. ArrayBufferCodec accepts any jsi::MutableBuffer, whose storage can start at any
   // address. The check runs on every target, so CI proves that JavaScript-created and

@@ -355,8 +355,8 @@ std::string run_checks(expo::dotnet::HermesConsoleRuntimeConnector &connector,
     try {
       auto value_release_count = release_counter.value_release_count;
       std::cout << "Released owned value handles: " << value_release_count << std::endl;
-      if (value_release_count != 167) {
-        throw std::runtime_error("Expected exactly 167 counted owned value handle releases.");
+      if (value_release_count != 241) {
+        throw std::runtime_error("Expected exactly 241 counted owned value handle releases.");
       }
 
       auto string_release_count = release_counter.string_release_count;

@@ -332,6 +332,7 @@ public sealed partial class ExpoModulesGenerator
   private const string TypedArrayMetadataName = "global::Expo.ModulesCore.TypedArray";
   private const string DataViewMetadataName = "global::Expo.ModulesCore.DataView";
 
+  // @ref docs/specs/modules-core-codecs.md "Typed Arrays Compose In Every Codec Position"
   // The view types and their codecs. ResolveCodec and the union payload kinds both read this table,
   // so the rule that a view payload has the kind Object is in one place.
   private static readonly Dictionary<string, string> ViewCodecs = new(StringComparer.Ordinal)

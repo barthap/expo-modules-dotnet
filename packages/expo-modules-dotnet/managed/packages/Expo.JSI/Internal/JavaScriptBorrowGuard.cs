@@ -1,5 +1,6 @@
 namespace Expo.JSI.Internal;
 
+// @ref docs/specs/managed-jsi-wrappers.md "Low-Level ArrayBuffer Wrappers"
 // While a byte callback of a JavaScript-backed ArrayBuffer runs, JavaScript on the same runtime could
 // detach or resize the buffer, and the span would point at freed memory: the native detach and
 // length check runs only when the bytes are fetched, and an engine can report the detach check as

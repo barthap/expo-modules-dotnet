@@ -4,6 +4,7 @@ namespace Expo.ModulesCore;
 // from TypedArray, so the shared parts live here.
 internal static class ArrayBufferViews
 {
+  // @ref docs/specs/modules-core-codecs.md "Typed Arrays And DataView Are Buffer Views"
   // The offset and the length come from JavaScript properties that a value can shadow, so they are
   // checked against the retained buffer before any byte is lent. An element span also needs the
   // offset and the length to be whole elements.

@@ -199,9 +199,10 @@ SHALL report an existing context-specific diagnostic at error severity. It SHALL
 NOT add a new diagnostic code, SHALL NOT raise a context-free diagnostic from
 codec resolution, SHALL NOT emit a binding for the rejected member, and SHALL
 NOT fall through to that type's non-nullable codec. The same non-nullable types
-SHALL keep their current supported or diagnostic behavior. `ArrayBuffer?` and
-`Uint8Array?` are supported through `NullableReferenceCodec` (see "Nullable
-ArrayBuffer Is A Nullable Reference" and "Uint8Array Is A Byte View"). A
+SHALL keep their current supported or diagnostic behavior. `ArrayBuffer?`, the
+nullable form of each typed array kind and of `TypedArray`, and `DataView?` are
+supported through `NullableReferenceCodec` (see "Nullable ArrayBuffer Is A
+Nullable Reference" and "Typed Arrays Compose In Every Codec Position"). A
 nullable callback is supported as a method or constructor parameter (see
 "Nullish Callback Parameters Decode To Null Without Retention") and keeps the
 non-null rejection on every other position.
