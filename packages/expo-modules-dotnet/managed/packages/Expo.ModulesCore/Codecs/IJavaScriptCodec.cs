@@ -5,8 +5,10 @@ namespace Expo.ModulesCore.Codecs;
 /// <summary>Converts between a managed <typeparamref name="T"/> and a JavaScript value.</summary>
 /// <remarks>
 /// Every call receives the <see cref="DotnetRuntimeContext"/> that owns the binding that runs. A
-/// composite codec passes <c>runtime</c> and <c>context</c> to each child unchanged. A leaf codec
-/// ignores the context and does not null-check it.
+/// composite codec passes <c>runtime</c> and <c>context</c> to each child unchanged. A codec that
+/// does not use the context ignores it and does not null-check it. The shared-object codecs read the
+/// registry of the context, and the typed array and <c>DataView</c> codecs read its prototype cache
+/// when they decode, so those decodes throw <see cref="ArgumentNullException"/> for a null context.
 /// </remarks>
 public interface IJavaScriptCodec<T>
 {

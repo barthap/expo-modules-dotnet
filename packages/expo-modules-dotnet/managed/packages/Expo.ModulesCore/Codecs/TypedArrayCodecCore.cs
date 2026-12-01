@@ -23,18 +23,23 @@ internal readonly record struct ExpectedView(TypedArrayKind? Kind, bool IsDataVi
       : "Uint8Array";
 }
 
-// The kind probe, the view-field read, the error text, and encode for the typed array and
-// DataView codecs. The codecs are thin structs that call this helper with a constant kind.
+// The view-field read, the error text, and encode for the typed array and DataView codecs. The
+// codecs are thin structs that call this helper with a constant kind. The kind probes are in
+// TypedArrayPrototypes, which the runtime context owns.
 internal static class TypedArrayCodecCore
 {
   internal const string DataViewName = "DataView";
 
-  // %TypedArray%.prototype has no global name. It is the prototype of Uint8Array.prototype, and
-  // Uint8Array is the anchor because the bridge already needs it.
-  private const string AnchorName = "Uint8Array";
-
   internal static string WithArticle(string name) =>
       (name.StartsWith("Int", StringComparison.Ordinal) ? "an " : "a ") + name;
+
+  // The typed array and DataView codecs probe against the prototype cache of the context, so a
+  // decode needs a live context, as a shared-object decode does.
+  internal static TypedArrayPrototypes PrototypesOf(DotnetRuntimeContext context)
+  {
+    ArgumentNullException.ThrowIfNull(context);
+    return context.TypedArrayPrototypes;
+  }
 
   internal static TView DecodeKind<TView>(
       JavaScriptValueRef value,
@@ -44,13 +49,15 @@ internal static class TypedArrayCodecCore
       Func<ArrayBuffer, int, int, TView> create)
       where TView : TypedArray
   {
-    var name = TypedArrayKinds.NameOf(kind);
-    if (!value.IsObject || !IsKind(value, runtime, name))
+    var prototypes = PrototypesOf(context);
+    if (!value.IsObject || !prototypes.IsKind(value, runtime, kind))
     {
-      throw Reject(value, runtime, ExpectedView.ForKind(kind), probeTypedArrayKinds: true);
+      throw Reject(value, runtime, prototypes, ExpectedView.ForKind(kind), probeTypedArrayKinds: true);
     }
 
-    var buffer = RetainBuffer(value, runtime, context, ExpectedView.ForKind(kind), name, out var byteOffset, out var byteLength);
+    var buffer = RetainBuffer(
+        value, runtime, context, ExpectedView.ForKind(kind), TypedArrayKinds.NameOf(kind),
+        out var byteOffset, out var byteLength);
     try
     {
       return create(buffer, byteOffset, byteLength);
@@ -87,77 +94,13 @@ internal static class TypedArrayCodecCore
     return ArrayBufferCodec.Decode(bufferValue, runtime, context);
   }
 
-  // A kind is proved by prototype-chain membership, so a subclass instance passes and the probe
-  // keeps no state. The upstream Android probe, which calls
-  // the intrinsic %TypedArray%.prototype[Symbol.toStringTag] getter, was rejected: it needs a cached
-  // function handle per runtime, and it rejects a prototype spoof that the view-range checks already
-  // make safe. A global that is missing or of the wrong type is no match, so an engine without one
-  // kind rejects that kind and keeps the others working.
-  internal static bool IsKind(JavaScriptValueRef value, JavaScriptRuntime runtime, string constructorName)
-  {
-    using var global = runtime.Global();
-    using var prototype = TryGetPrototype(global, constructorName);
-    if (prototype is null)
-    {
-      return false;
-    }
-    using var isPrototypeOf = TryGetFunction(prototype, "isPrototypeOf");
-    if (isPrototypeOf is null)
-    {
-      return false;
-    }
-    using var candidate = value.Retain();
-    return IsPrototypeOf(isPrototypeOf, prototype, candidate);
-  }
-
-  // The kind of a value that passes the %TypedArray% pre-check and then one kind probe, in
-  // TypedArrayKind order, or null. The pre-check makes a value that is not a typed array cost one
-  // check instead of eleven, which matters for a union whose TypedArray case comes before a record
-  // case. No kind's prototype is in the chain of another kind, so the order changes only the cost.
-  internal static TypedArrayKind? ProbeAnyKind(JavaScriptValueRef value, JavaScriptRuntime runtime)
-  {
-    using var global = runtime.Global();
-    using var anchor = TryGetPrototype(global, AnchorName);
-    if (anchor is null)
-    {
-      return null;
-    }
-    using var isPrototypeOf = TryGetFunction(anchor, "isPrototypeOf");
-    if (isPrototypeOf is null)
-    {
-      return null;
-    }
-    using var typedArrayPrototype = TryGetTypedArrayPrototype(global, anchor);
-    if (typedArrayPrototype is null)
-    {
-      return null;
-    }
-    using var candidate = value.Retain();
-    if (!IsPrototypeOf(isPrototypeOf, typedArrayPrototype, candidate))
-    {
-      return null;
-    }
-
-    foreach (var kind in TypedArrayKinds.All)
-    {
-      using var prototype = TryGetPrototype(global, TypedArrayKinds.NameOf(kind));
-      if (prototype is not null && IsPrototypeOf(isPrototypeOf, prototype, candidate))
-      {
-        return kind;
-      }
-    }
-    return null;
-  }
-
-  internal static bool IsDataView(JavaScriptValueRef value, JavaScriptRuntime runtime) =>
-      IsKind(value, runtime, DataViewName);
-
   // Runs on the failure path only. A view of another kind is a kind mismatch; every other value is
   // not a typed array. `probeTypedArrayKinds` is false when the caller's own probe already ruled
   // out the eleven kinds.
   internal static CodedException Reject(
       JavaScriptValueRef value,
       JavaScriptRuntime runtime,
+      TypedArrayPrototypes prototypes,
       ExpectedView expected,
       bool probeTypedArrayKinds)
   {
@@ -178,7 +121,7 @@ internal static class TypedArrayCodecCore
       return new NotTypedArrayException(expected.Text, received);
     }
 
-    var view = DescribeView(value, runtime, probeTypedArrayKinds);
+    var view = DescribeView(value, runtime, prototypes, probeTypedArrayKinds);
     return view is null
         ? new NotTypedArrayException(expected.Text, "another object")
         : new TypedArrayKindMismatchException(expected.Text, view);
@@ -220,13 +163,14 @@ internal static class TypedArrayCodecCore
     return constructor.CallAsConstructor(bufferValue, offset, length);
   }
 
-  private static string? DescribeView(JavaScriptValueRef value, JavaScriptRuntime runtime, bool probeTypedArrayKinds)
+  private static string? DescribeView(
+      JavaScriptValueRef value, JavaScriptRuntime runtime, TypedArrayPrototypes prototypes, bool probeTypedArrayKinds)
   {
-    if (probeTypedArrayKinds && ProbeAnyKind(value, runtime) is { } kind)
+    if (probeTypedArrayKinds && prototypes.ProbeAnyKind(value, runtime) is { } kind)
     {
       return WithArticle(TypedArrayKinds.NameOf(kind));
     }
-    return IsDataView(value, runtime) ? "a DataView" : null;
+    return prototypes.IsDataView(value, runtime) ? "a DataView" : null;
   }
 
   // The bridge reads the kind of a symbol and of a bigint as Undefined. Object.prototype.toString
@@ -283,44 +227,9 @@ internal static class TypedArrayCodecCore
   private static NotTypedArrayException FieldError(ExpectedView expected, string receivedName, string problem) =>
       new(expected.Text, $"{WithArticle(receivedName)} whose {problem}");
 
-  private static JavaScriptObject? TryGetPrototype(JavaScriptObject global, string constructorName)
-  {
-    using var constructorValue = global.GetProperty(constructorName);
-    if (!constructorValue.IsFunction)
-    {
-      return null;
-    }
-    using var constructor = constructorValue.AsObject();
-    using var prototypeValue = constructor.GetProperty("prototype");
-    return prototypeValue.IsObject ? prototypeValue.AsObject() : null;
-  }
-
   internal static JavaScriptFunction? TryGetFunction(JavaScriptObject owner, string name)
   {
     using var value = owner.GetProperty(name);
     return value.IsFunction ? value.AsFunction() : null;
-  }
-
-  private static JavaScriptObject? TryGetTypedArrayPrototype(JavaScriptObject global, JavaScriptObject anchor)
-  {
-    using var objectValue = global.GetProperty("Object");
-    if (!objectValue.IsFunction)
-    {
-      return null;
-    }
-    using var objectConstructor = objectValue.AsObject();
-    using var getPrototypeOf = TryGetFunction(objectConstructor, "getPrototypeOf");
-    if (getPrototypeOf is null)
-    {
-      return null;
-    }
-    using var result = getPrototypeOf.CallWithThis(objectConstructor, anchor);
-    return result.IsObject ? result.AsObject() : null;
-  }
-
-  private static bool IsPrototypeOf(JavaScriptFunction isPrototypeOf, JavaScriptObject prototype, JavaScriptValue candidate)
-  {
-    using var verdict = isPrototypeOf.CallWithThis(prototype, candidate);
-    return verdict.IsBool && verdict.AsBool();
   }
 }

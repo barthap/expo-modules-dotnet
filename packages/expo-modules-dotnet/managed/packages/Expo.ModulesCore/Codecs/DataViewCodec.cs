@@ -12,9 +12,10 @@ public readonly struct DataViewCodec : IJavaScriptCodec<DataView>
 {
   public static DataView Decode(JavaScriptValueRef value, JavaScriptRuntime runtime, DotnetRuntimeContext context)
   {
-    if (!value.IsObject || !TypedArrayCodecCore.IsDataView(value, runtime))
+    var prototypes = TypedArrayCodecCore.PrototypesOf(context);
+    if (!value.IsObject || !prototypes.IsDataView(value, runtime))
     {
-      throw TypedArrayCodecCore.Reject(value, runtime, ExpectedView.AnyDataView, probeTypedArrayKinds: true);
+      throw TypedArrayCodecCore.Reject(value, runtime, prototypes, ExpectedView.AnyDataView, probeTypedArrayKinds: true);
     }
 
     var buffer = TypedArrayCodecCore.RetainBuffer(

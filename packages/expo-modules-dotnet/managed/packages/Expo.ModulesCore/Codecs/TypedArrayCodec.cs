@@ -5,17 +5,19 @@ namespace Expo.ModulesCore.Codecs;
 /// <summary>Converts a JavaScript typed array of any of the eleven kinds to the sealed <see cref="TypedArray" /> type of its kind, with no copy.</summary>
 /// <remarks>
 /// Decode first checks that <c>%TypedArray%.prototype</c> is in the prototype chain, then probes the
-/// kinds in <see cref="TypedArrayKind" /> order. A <c>DataView</c> is not a typed array and is
+/// kinds in <see cref="TypedArrayKind" /> order. The prototypes come from the cache that the runtime context owns,
+/// so decode throws <see cref="ArgumentNullException" /> for a null context. A <c>DataView</c> is not a typed array and is
 /// rejected. Encode builds a new view of the kind of the value.
 /// </remarks>
 public readonly struct TypedArrayCodec : IJavaScriptCodec<TypedArray>
 {
   public static TypedArray Decode(JavaScriptValueRef value, JavaScriptRuntime runtime, DotnetRuntimeContext context)
   {
-    if (!value.IsObject || TypedArrayCodecCore.ProbeAnyKind(value, runtime) is not { } kind)
+    var prototypes = TypedArrayCodecCore.PrototypesOf(context);
+    if (!value.IsObject || prototypes.ProbeAnyKind(value, runtime) is not { } kind)
     {
       // The probe already ruled out the eleven kinds, so the error text checks only for a DataView.
-      throw TypedArrayCodecCore.Reject(value, runtime, ExpectedView.AnyTypedArray, probeTypedArrayKinds: false);
+      throw TypedArrayCodecCore.Reject(value, runtime, prototypes, ExpectedView.AnyTypedArray, probeTypedArrayKinds: false);
     }
 
     var buffer = TypedArrayCodecCore.RetainBuffer(
