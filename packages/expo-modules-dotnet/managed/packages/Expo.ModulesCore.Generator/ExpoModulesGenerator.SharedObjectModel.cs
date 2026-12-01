@@ -149,6 +149,12 @@ public sealed partial class ExpoModulesGenerator
 
       if (parameterCodec is null)
       {
+        if (IsDelegateType(parameter.Type))
+        {
+          diagnostics.Add(CreateUnsupportedCallbackDelegate(parameter, typeSymbol.Name, codecs));
+          return null;
+        }
+
         diagnostics.Add(CreateUnsupportedSharedObjectUsage(
             typeSymbol.Name,
             $"{positionDescription} uses unsupported type '{GetDiagnosticTypeName(parameter.Type)}'",

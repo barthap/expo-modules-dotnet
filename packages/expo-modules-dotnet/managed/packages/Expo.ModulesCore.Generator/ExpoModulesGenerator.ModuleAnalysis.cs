@@ -679,6 +679,12 @@ public sealed partial class ExpoModulesGenerator
         }
         if (passingKind == ExpoParameterPassingKind.Codec && parameterCodec is null)
         {
+          if (IsDelegateType(parameter.Type))
+          {
+            diagnostics.Add(CreateUnsupportedCallbackDelegate(parameter, member.Name, codecs));
+            continue;
+          }
+
           var descriptor = IsJavaScriptCallbackType(parameter.Type)
               ? ExpoModulesDiagnostics.UnsupportedCallbackCodec
               : ExpoModulesDiagnostics.UnsupportedParameterType;

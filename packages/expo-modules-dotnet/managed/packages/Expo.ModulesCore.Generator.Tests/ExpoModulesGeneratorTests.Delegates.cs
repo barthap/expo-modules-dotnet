@@ -230,4 +230,47 @@ public sealed partial class ExpoModulesGeneratorTests
     Assert.Contains($"private static class {DelegateCodecName(key)}", text, StringComparison.Ordinal);
     Assert.Contains("if (value.IsNullish)", text, StringComparison.Ordinal);
   }
+
+  [Theory]
+  [InlineData("public delegate int Transform(int value);", "[JS] public int M(Transform f) => 0;", "it is not System.Action or System.Func")]
+  [InlineData("", "[JS] public int M(Func<int, int, int, int, int, int, int, int, int, int> f) => 0;", "it has 9 parameters and at most 8 are supported")]
+  [InlineData("", "[JS] public void M(Action<int, int, int, int, int, int, int, int, int> f) { }", "it has 9 parameters and at most 8 are supported")]
+  [InlineData("", "[JS] public void M(Action<Action> f) { }", "a callback cannot take or return another callback")]
+  [InlineData("", "[JS] public int M(Func<Func<int>> f) => 0;", "a callback cannot take or return another callback")]
+  [InlineData("", "[JS] public int M(Func<JavaScriptCallback<int>, int> f) => 0;", "a callback cannot take or return another callback")]
+  [InlineData("", "[JS] public void M(Func<int, ValueTask> f) { }", "use Task or Task<R> instead of ValueTask")]
+  [InlineData("", "[JS] public void M(Func<int, ValueTask<int>> f) { }", "use Task or Task<R> instead of ValueTask")]
+  [InlineData("", "[JS] public void M(Func<int, Task<int>?> f) { }", "the Task result cannot be nullable")]
+  [InlineData("", "[JS] public int M(Func<System.IO.Stream, int> f) => 0;", "type 'global::System.IO.Stream' has no codec")]
+  [InlineData("", "[JS] public void M(Func<System.IO.Stream> f) { }", "type 'global::System.IO.Stream' has no codec")]
+  public void AnUnsupportedDelegateShapeReportsEXPOJSI040(string declarations, string member, string reason)
+  {
+    var result = GeneratorTestHost.Run(ModuleSource(declarations, member));
+
+    AssertNoCompilerErrors(result);
+    Assert.Equal(new[] { "EXPOJSI040" }, GeneratorDiagnosticIds(result));
+    var diagnostic = result.GeneratorDiagnostics![0];
+    Assert.EndsWith($": {reason}", diagnostic.GetMessage(), StringComparison.Ordinal);
+    Assert.StartsWith("Callback parameter 'f' on 'M' uses unsupported delegate type '", diagnostic.GetMessage(), StringComparison.Ordinal);
+  }
+
+  [Fact]
+  public void TheCallbackCodecMessageNamesThePlainForm()
+  {
+    var result = GeneratorTestHost.Run(ModuleSource(string.Empty, "[JS] public int M(JavaScriptCallback<System.IO.Stream> f) => 0;"));
+
+    var diagnostic = Assert.Single(result.GeneratorDiagnostics!, item => item.Id == "EXPOJSI008");
+    Assert.EndsWith("For a plain callback, use an Action or Func parameter.", diagnostic.GetMessage(), StringComparison.Ordinal);
+  }
+
+  // A shared-object constructor parameter reports the same shape diagnostic, not EXPOJSI023.
+  [Fact]
+  public void ASharedObjectConstructorReportsTheShapeDiagnostic()
+  {
+    var result = GeneratorTestHost.Run(SharedObjectMemberSource("[JS] public Entry(Func<int, ValueTask<int>> f) { }"));
+
+    AssertNoCompilerErrors(result);
+    Assert.Equal(new[] { "EXPOJSI040" }, GeneratorDiagnosticIds(result));
+    Assert.EndsWith(": use Task or Task<R> instead of ValueTask", result.GeneratorDiagnostics![0].GetMessage(), StringComparison.Ordinal);
+  }
 }

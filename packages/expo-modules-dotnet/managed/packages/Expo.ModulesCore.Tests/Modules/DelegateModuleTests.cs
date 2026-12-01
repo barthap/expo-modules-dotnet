@@ -287,14 +287,12 @@ public sealed class DelegateModuleTests
     scenario.Run("globalThis.b1 = new ArrayBuffer(4); globalThis.b2 = new ArrayBuffer(4); true");
     scenario.Fixture.WaitUntilIdle();
 
-    // Reads with no delegate fix the baseline. A read leaves one value handle behind until the next
-    // turn releases it, so the count is steady from the third read on.
-    for (var warmup = 0; warmup < 3; warmup++)
-    {
-      scenario.Fixture.ResetCounters();
-      scenario.ReadString("String(1)");
-      scenario.Fixture.WaitUntilIdle();
-    }
+    // The baseline is a read that calls no delegate. A read adds no handle that stays: the handles
+    // that stay are the ones of the module registration and, from the first delegate call on, one
+    // retained function per decoded delegate.
+    scenario.Fixture.ResetCounters();
+    scenario.ReadString("String(1)");
+    scenario.Fixture.WaitUntilIdle();
     var tracked = scenario.Fixture.Counters.OwnedValuesTracked;
 
     scenario.Fixture.ResetCounters();

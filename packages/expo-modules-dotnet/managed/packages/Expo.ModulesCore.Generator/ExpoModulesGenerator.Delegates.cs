@@ -197,4 +197,41 @@ public sealed partial class ExpoModulesGenerator
     codecs.Delegates.Add(model);
     return CallbackCodec(model.CodecTypeName);
   }
+
+  // Why a delegate parameter has no codec. Resolves again in a throwaway fork with throwaway
+  // diagnostics, so it adds no model and reports nothing twice.
+  private static string GetDelegateRejection(ITypeSymbol declaredType, ExpoCodecCollector codecs)
+  {
+    var delegateType = (INamedTypeSymbol)declaredType.WithNullableAnnotation(NullableAnnotation.NotAnnotated);
+    if (GetDelegateShapeRejection(delegateType, out var shape) is { } rejection)
+    {
+      return rejection;
+    }
+
+    var fork = codecs.Fork();
+    var scratch = new List<ExpoDiagnosticModel>();
+    var types = shape!.Result is null ? shape.Parameters : shape.Parameters.Concat(new[] { shape.Result });
+    foreach (var type in types)
+    {
+      if (AsCompositeChildCodec(GetCodec(type, scratch, fork)) is null)
+      {
+        return $"type '{GetDiagnosticTypeName(type)}' has no codec";
+      }
+    }
+    return "it has no codec";
+  }
+
+  private static ExpoDiagnosticModel CreateUnsupportedCallbackDelegate(
+      IParameterSymbol parameter, string memberName, ExpoCodecCollector codecs) =>
+      new(
+          ExpoModulesDiagnostics.UnsupportedCallbackDelegate.Id,
+          parameter.Locations.FirstOrDefault(),
+          new EquatableArray<string>(new[]
+          {
+              parameter.Name,
+              memberName,
+              GetDiagnosticTypeName(parameter.Type),
+              GetDelegateRejection(parameter.Type, codecs),
+          })
+      );
 }

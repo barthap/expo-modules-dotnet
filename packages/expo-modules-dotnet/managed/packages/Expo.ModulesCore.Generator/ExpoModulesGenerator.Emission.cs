@@ -837,6 +837,7 @@ public sealed partial class ExpoModulesGenerator
       "EXPOJSI037" => ExpoModulesDiagnostics.ConstantWithSetter,
       "EXPOJSI038" => ExpoModulesDiagnostics.UnsupportedConstantType,
       "EXPOJSI039" => ExpoModulesDiagnostics.InvalidTuple,
+      "EXPOJSI040" => ExpoModulesDiagnostics.UnsupportedCallbackDelegate,
       "EXPOJSI041" => ExpoModulesDiagnostics.CallbackDelegateInUnsupportedPosition,
       _ => throw new InvalidOperationException($"Unknown diagnostic descriptor: {model.DescriptorId}"),
     };
