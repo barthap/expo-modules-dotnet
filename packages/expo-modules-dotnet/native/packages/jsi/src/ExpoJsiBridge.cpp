@@ -826,7 +826,7 @@ expo_jsi_value_result createNumber(expo_jsi_runtime_handle runtime, double numbe
     return makeValueResult(
       expo::dotnet::ValueHandle::owned(runtimeHandle->stateRef(), jsi::Value(number)));
   } catch (const jsi::JSError &ex) {
-    // TODO(ref)
+    // @ref docs/specs/runtime-and-abi.md "ABI Entries Report JavaScript Exceptions Distinctly"
     // jsi::JSError derives from std::exception, so it must be caught first. It means that
     // JavaScript threw during this entry's JSI work; every entry reports it with one code and the
     // bare message, so managed code can tell it from a native failure.

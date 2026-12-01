@@ -290,7 +290,7 @@ SHALL encode as JavaScript `null`. The author keeps every leaf and SHALL keep it
 alive until the returned task completes. A free-form payload (`object?` and
 collections of it) is an ordinary payload with no leaf and MAY be raised from
 any thread. A payload
-containing `JavaScriptCallback` SHALL stay rejected. A payload that is or
+containing `JavaScriptCallback` or a callback delegate SHALL stay rejected. A payload that is or
 contains a concrete shared-object class SHALL be valid. Generated glue SHALL
 encode it on the owning runtime with the emitter's context and SHALL NOT
 release the instance. A payload that contains `SharedObject`, `SharedRef<T>`,
@@ -364,8 +364,10 @@ or blank explicit names; unsupported static, indexed, non-partial, implemented,
 setter, explicit-interface, ref-return, `[JS]`, or modifier shapes; unsupported
 delegate types; and file-local, nested, generic, or non-partial containers.
 `EXPOJSI019` covers payloads with no encode-capable event codec, a callback
-codec, a nullable annotation on a `JavaScriptValue` at any depth, or a
-shared-object type that is not a valid concrete class.
+codec or a callback delegate at any depth (with the reason `it contains a
+delegate, which is decode-only` for a delegate), a nullable annotation on a
+`JavaScriptValue` at any depth, or a shared-object type that is not a valid
+concrete class.
 A callback or a `JavaScriptValue?` inside a tuple SHALL report `EXPOJSI019` with
 the same reason as inside a record. This check runs before codec resolution, so
 such a payload SHALL report only `EXPOJSI019`, also when it holds an invalid
@@ -387,6 +389,14 @@ safely.
 - **WHEN** the generator analyzes the property
 - **THEN** it SHALL report `EXPOJSI018` and explain that an awaitable
   `Func<T, Task>` is required
+
+#### Scenario: Event payload holds a delegate
+- **GIVEN** a module declares `[Event] public partial Func<Action, Task> OnReady { get; }`
+  and `[Event] public partial Func<IReadOnlyList<Func<int>>, Task> OnBatch { get; }`
+- **WHEN** the generator analyzes the events
+- **THEN** it SHALL report `EXPOJSI019` for each with the reason `it contains a
+  delegate, which is decode-only`
+- **AND** it SHALL NOT report `EXPOJSI041`
 
 #### Scenario: Typed event payload is unsupported
 - **GIVEN** a valid-shaped typed event has an unsupported payload, a callback,
@@ -621,9 +631,10 @@ proceeds. It SHALL perform no later registry or weak-wrapper access.
 Shared-object event validation SHALL use `EXPOJSI026` for invalid placement or
 property shapes, `EXPOJSI027` for unsupported event payloads, and `EXPOJSI028`
 for duplicate effective names. `EXPOJSI027` covers payloads with no
-encode-capable event codec, a callback codec, a nullable annotation on a
-`JavaScriptValue` at any depth, or a shared-object type that is not a valid
-concrete class. A callback or a `JavaScriptValue?` inside a tuple SHALL report
+encode-capable event codec, a callback codec or a callback delegate at any depth
+(with the reason `it contains a delegate, which is decode-only` for a delegate),
+a nullable annotation on a `JavaScriptValue` at any depth, or a shared-object
+type that is not a valid concrete class. A callback or a `JavaScriptValue?` inside a tuple SHALL report
 `EXPOJSI027` with the same reason as inside a record. This check runs before
 codec resolution, so such a payload SHALL report only `EXPOJSI027`, also when it
 holds an invalid tuple. Any other payload that is or holds an invalid tuple
@@ -649,6 +660,14 @@ source order SHALL NOT select one declaration for dispatch glue.
   or a record with an authored abstract-base field
 - **WHEN** the generator analyzes it
 - **THEN** it SHALL report `EXPOJSI027` and SHALL NOT report `EXPOJSI023`
+
+#### Scenario: Shared-object event payload holds a delegate
+
+- **GIVEN** a shared-object class declares
+  `[Event] public partial Func<Action, Task> OnReady { get; }`
+- **WHEN** the generator analyzes it
+- **THEN** it SHALL report `EXPOJSI027` with the reason `it contains a delegate,
+  which is decode-only`
 
 #### Scenario: Derived shared-object event names collide
 

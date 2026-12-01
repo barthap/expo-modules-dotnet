@@ -199,3 +199,52 @@ built-but-unthrown value.
 - **WHEN** managed code wraps it as `JavaScriptErrorObject`
 - **THEN** accessors SHOULD tolerate JavaScript-visible mutation of ordinary
   error fields
+
+### Requirement: JavaScript Throws Become JavaScriptException
+
+`Expo.JSI` SHALL expose `JavaScriptException` with `Message`, `Code` and
+`JavaScriptStack`. A managed operation that fails because JavaScript code threw
+SHALL throw `JavaScriptException` whose `Message` is the message of a thrown
+object, or the string form of a thrown primitive, without the native error
+prefix and without the stack. This covers a function call, a property get or
+set, an own-property-name listing, an array element get or set, a string
+coercion, and a Promise or Error check, which run getters, setters, Proxy traps,
+`toString`, `valueOf` and `Symbol.hasInstance`. For a synchronous throw, `Code`
+and `JavaScriptStack` SHALL be null. Every other native failure SHALL keep
+`InvalidOperationException`.
+
+Android has the same type and members. Deriving from `InvalidOperationException`
+lost because a JavaScript throw is not an invalid operation, and no production
+code depends on the old type. `Code` and `JavaScriptStack` are set only for a
+rejection that `JavaScriptRuntime.AwaitAsync` reads (`promises.md`); the native
+bridge carries only the message of a synchronous throw.
+
+#### Scenario: Called function throws an Error
+
+- **GIVEN** managed code calls a `JavaScriptFunction` whose body is `throw new Error('nope')`
+- **WHEN** the call returns to managed code
+- **THEN** it SHALL throw `JavaScriptException` with `Message == "nope"`
+
+#### Scenario: Called function throws a non-Error
+
+- **GIVEN** a function whose body is `throw 'plain'`, and another whose body is `throw 7`
+- **WHEN** managed code calls them
+- **THEN** `Message` SHALL be `plain` and `7`
+
+#### Scenario: Property access runs JavaScript that throws
+
+- **GIVEN** an object whose `x` getter throws `new Error('get')`, whose `y` setter throws `new Error('set')`, and whose `toString` throws `new Error('str')`
+- **WHEN** managed code reads `x`, writes `y`, and coerces the object to a string
+- **THEN** each SHALL throw `JavaScriptException` with the `Message` `get`, `set` and `str`
+
+#### Scenario: Native failure keeps its type
+
+- **GIVEN** managed code calls a function through a value that is not a function
+- **WHEN** the call fails
+- **THEN** it SHALL throw `InvalidOperationException`, not `JavaScriptException`
+
+#### Scenario: Nested host function failure
+
+- **GIVEN** a managed host function calls a JavaScript function that calls a second managed host function, which throws a value built by its error factory
+- **WHEN** JavaScript does not catch the value
+- **THEN** the first host function SHALL receive a `JavaScriptException` whose `Message` is the message of that value

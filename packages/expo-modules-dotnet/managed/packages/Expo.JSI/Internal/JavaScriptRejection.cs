@@ -1,6 +1,6 @@
 namespace Expo.JSI.Internal;
 
-// TODO(ref)
+// @ref docs/specs/promises.md "JavaScript Thenables Complete Managed Tasks"
 // The message rule of JSError::setValue in jsi.cpp, so a synchronous throw and a rejection of the
 // same value give the same Message. A property read that throws counts as an absent property.
 internal static class JavaScriptRejection

@@ -7,7 +7,7 @@ public sealed partial class ExpoModulesGenerator
 {
   private static bool IsDelegateType(ITypeSymbol typeSymbol) => typeSymbol.TypeKind == TypeKind.Delegate;
 
-  // TODO(ref)
+  // @ref docs/specs/modules-core-callbacks.md "Delegate Shapes And Positions Are Build Diagnostics"
   // The containers whose element resolves as a composite child: IReadOnlyList<T> and string-key
   // dictionaries, in either nullable form. List<T> keeps its unsupported-type diagnostic, a record,
   // a union or a tuple reports at its field, case or element, and Nullable<T> cannot hold a delegate.
@@ -84,7 +84,7 @@ public sealed partial class ExpoModulesGenerator
     public ITypeSymbol? Result { get; }
   }
 
-  // TODO(ref)
+  // @ref docs/specs/modules-core-callbacks.md "Delegate Shapes And Positions Are Build Diagnostics"
   // Checked from the symbol before any codec resolves. The order is the order of the reasons in
   // the diagnostic table: delegate kind, arity, nested callbacks, ValueTask, nullable Task.
   private static string? GetDelegateShapeRejection(INamedTypeSymbol type, out DelegateShape? shape)

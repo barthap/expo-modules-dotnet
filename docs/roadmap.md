@@ -42,7 +42,8 @@ matches it, even if existing C# modules must change.
 
 - The bridge and authoring core on Android, iOS, macOS, and Windows
 - Build-time generated bindings with NativeAOT support
-- Promises, events (also on shared objects), and JavaScript callbacks
+- Promises, events (also on shared objects), and JavaScript callbacks, also as
+  `Action` and `Func` parameters
 - Shared objects (`SharedObject`, `SharedRef<T>`), also as nullable and
   abstract-base parameters
 - Codecs for records (with optional fields that have defaults), lists,
@@ -66,7 +67,7 @@ matches it, even if existing C# modules must change.
 - A demo app that uses upstream Expo, expo-desktop, and .NET modules on all
   four platforms
 - Authoring API parity with upstream Expo Modules v2: constants, more typed
-  arrays, tuples, callbacks as delegates, and upstream naming for modules
+  arrays, tuples, and upstream naming for modules
 - TypeScript types generated with the upstream `typegen` tool
 - Desktop packaging for macOS (HostFXR and NativeAOT)
 - Mobile NativeAOT hardening

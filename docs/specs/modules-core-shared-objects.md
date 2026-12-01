@@ -554,6 +554,13 @@ decoded, that element needs no cleanup.
 - **AND** authored code SHALL receive the managed instance that JavaScript
   returned, or `null`
 
+#### Scenario: Delegate carries shared objects
+- **GIVEN** a parameter `Func<IReadOnlyList<Entry>, Entry?>`
+- **WHEN** authored code calls it
+- **THEN** JavaScript SHALL receive an array of the paired objects
+- **AND** authored code SHALL receive the managed instance that JavaScript
+  returned, or `null`
+
 #### Scenario: Event payload holds a shared object
 - **GIVEN** a module event and a shared-object event whose payload is a record
   with an `Entry` field

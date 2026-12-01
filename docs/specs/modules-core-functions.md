@@ -5,7 +5,8 @@
 Define generated sync and async module functions, the JavaScript errors that
 module failures become, and the build diagnostics for unsupported signatures.
 Generated `[JS]` property accessors and `[Constant]` properties are in
-`modules-core-properties.md`.
+`modules-core-properties.md`. Delegate parameters are in
+`modules-core-callbacks.md`.
 
 ## Requirements
 
@@ -132,6 +133,10 @@ directly, and encode return values through typed helpers.
   codec
 - **AND** this current-runtime invocation SHALL NOT require generic synchronous
   runtime execution support from the host scheduler
+- **AND** `InvokeAndAwaitAsync` SHALL call the function inline under runtime
+  access and through the owning runtime otherwise, as defined in
+  `### Requirement: Task Delegates Await Returned Thenables`
+  (`modules-core-callbacks.md`)
 - **AND** `InvokeAsync` SHALL schedule invocation through the owning runtime for
   later event-style use
 - **AND** callback invocation after runtime-context teardown SHALL fail loudly
@@ -327,11 +332,11 @@ a managed exception through `GeneratedFunction.CreateJavaScriptError`. The
 result SHALL be a JavaScript `Error`. Its `message` SHALL be the thrown
 exception's `Message`, followed, for each exception in its `InnerException`
 chain from the direct inner exception to the root, by `\n→ Caused by: ` and that
-exception's `Message`. When the thrown exception is a `CodedException` whose
-`Code` is not null or empty, the `Error` SHALL have a string `code` property
-with that value; otherwise it SHALL have no `code` property. The converter SHALL
-NOT add the .NET type name, the stack trace, or the code of a cause to the
-message, and SHALL NOT filter, shorten, or limit the chain. A module that must
+exception's `Message`. When the thrown exception is a `CodedException` or a
+`JavaScriptException` whose `Code` is not null or empty, the `Error` SHALL have
+a string `code` property with that value; otherwise it SHALL have no `code`
+property. The converter SHALL NOT add `JavaScriptStack`, the .NET type name, the
+stack trace, or the code of a cause to the message, and SHALL NOT filter, shorten, or limit the chain. A module that must
 keep data out of JavaScript SHALL keep it out of every exception in the chain it
 throws.
 
@@ -342,6 +347,21 @@ throws.
 - **WHEN** JavaScript calls it
 - **THEN** JavaScript SHALL catch an `Error` with `e instanceof Error`,
   `e.code === 'ERR_INVALID_PATH'`, and `e.message === 'bad path'`
+
+#### Scenario: JavaScript exception from a delegate reaches the JavaScript caller
+- **GIVEN** a sync member that calls a `Func<int, int>` parameter and does not
+  catch
+- **WHEN** JavaScript passes `() => { throw new Error('nope') }`
+- **THEN** JavaScript SHALL catch an `Error` with `e.message === 'nope'`
+- **AND** `'code' in e` SHALL be `false`
+
+#### Scenario: Rejection code reaches the JavaScript caller
+- **GIVEN** an async member that awaits a `Func<Task>` parameter and does not
+  catch
+- **WHEN** the JavaScript function rejects with an `Error` whose `code` is
+  `E_NOPE`
+- **THEN** the Promise SHALL reject with an `Error` with `code === 'E_NOPE'` and
+  the same `message`
 
 #### Scenario: Plain exception has no code
 - **GIVEN** a module member throws `InvalidOperationException("plain")`
@@ -487,6 +507,8 @@ covers duplicate method names.
 - **WHEN** the project is compiled
 - **THEN** the generator SHALL report a callback-specific diagnostic naming the
   unsupported callback type
+- **AND** the message SHALL name `Action` and `Func` parameters as the plain
+  form
 - **AND** generated runtime glue SHALL NOT emit a dynamic callback fallback
 
 #### Scenario: Unsupported return type is used
@@ -569,6 +591,12 @@ covers duplicate method names.
   argument
 - **AND** a type that holds a leaf is not in this scenario in any of these
   positions
+- **AND** a list element or dictionary value that contains a callback delegate,
+  in a parameter, return, async result or property type, SHALL instead report
+  `EXPOJSI041`, as defined in `### Requirement: Delegate Shapes And Positions
+  Are Build Diagnostics` (`modules-core-callbacks.md`)
+- **AND** `List<T>` SHALL keep its unsupported-type diagnostic whatever its
+  element is
 
 #### Scenario: Record field holds a callback
 - **GIVEN** a generated record has a `JavaScriptCallback` field, or a field
@@ -577,6 +605,10 @@ covers duplicate method names.
   constructor parameter uses the record
 - **THEN** the generator SHALL report `EXPOJSI007` naming the record and field
 - **AND** the using member SHALL report its unsupported-type diagnostic
+- **AND** a record field whose type contains a callback delegate SHALL report
+  `EXPOJSI007` with the reason `uses delegate type '<type>', which is supported
+  only as a method or constructor parameter`, and the using member SHALL report
+  its unsupported-type diagnostic, as for a `JavaScriptCallback` field
 - **AND** a `[JS]` property whose type contains a callback SHALL keep
   reporting only `EXPOJSI015`
 - **AND** a record with a concrete shared-object field SHALL be accepted

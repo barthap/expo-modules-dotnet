@@ -35,6 +35,7 @@ public sealed partial class ExpoModulesGenerator
       return null;
     }
 
+    // @ref docs/specs/modules-core-records-and-enums.md "Invalid Tuples Are Build Diagnostics"
     // A delegate element follows the record-field rule. It is read from the symbol like the shape,
     // after it and before any element codec resolves, so the tuple adds no codec model.
     if (GetTupleDelegateRejection(elementTypes, names) is { } delegateRejection)

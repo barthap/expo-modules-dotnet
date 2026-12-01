@@ -185,7 +185,7 @@ public sealed class JavaScriptCallback<TArgs, TResult> : IDisposable, IRuntimeCo
 
   void IRuntimeContextRetainedCallback.DisposeFromRuntimeContext()
   {
-    // TODO(ref)
+    // @ref docs/specs/modules-core-callbacks.md "Task Delegates Await Returned Thenables"
     // Cancel first: a callback that was disposed explicitly can still have a pending await, and the
     // disposed check below returns early for it.
     Interlocked.Exchange(ref tornDown, 1);

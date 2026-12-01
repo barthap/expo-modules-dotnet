@@ -625,8 +625,13 @@ The generator SHALL report `EXPOJSI039` at error severity, at the parameter,
 member, or record field that uses the tuple, with the message
 `Tuple '<tuple>' cannot cross to JavaScript: <reason>`, for a
 `System.ValueTuple` value with no elements, with one element, with names on some
-elements but not all, or with two element names that give the same lower-camel
-JavaScript name. An equal `EXPOJSI039` SHALL be reported once. Such a tuple
+elements but not all, with two element names that give the same lower-camel
+JavaScript name, or with an element whose type contains a delegate. The delegate
+reason is `element '<name>' uses delegate type '<type>', which is supported only
+as a method or constructor parameter`, where `<name>` is the element name, or
+`Item<n>` for an unlabeled tuple; the walk is the one of `### Requirement:
+Delegate Shapes And Positions Are Build Diagnostics`
+(`modules-core-callbacks.md`). An equal `EXPOJSI039` SHALL be reported once. Such a tuple
 SHALL have no codec, and the using position SHALL also report its existing
 unsupported-type diagnostic. Typed event analysis SHALL pass `EXPOJSI039`
 through to the build when its own payload check accepts the payload. In a
@@ -639,7 +644,10 @@ unsupported types. `ValueTuple` and `ValueTuple<T>` SHALL stay valid as the
 
 The generator SHALL check the tuple shape before it resolves element codecs, so
 a tuple with an invalid shape and an element type with no codec SHALL report
-`EXPOJSI039`. The shape reason is what the author has to fix first, and it needs
+`EXPOJSI039`. The delegate element is checked after the whole shape and before
+the element codecs, so a tuple with a wrong shape and a delegate element reports
+the shape reason, and no delegate codec resolves for a tuple element. A tuple is
+a value like a record, so a delegate element follows the record-field rule. The shape reason is what the author has to fix first, and it needs
 no codec work. A tuple with a valid shape whose element type has no ordinary
 encode-capable codec SHALL report only the unsupported-type diagnostic of the
 position.
@@ -653,6 +661,14 @@ One diagnostic ID with a reason keeps the rule in one place. A union case
 payload reports the reason through `EXPOJSI030` instead, because a union is
 checked once per declaration, also when no member uses it, while `EXPOJSI039` is
 reported at a using position.
+
+#### Scenario: A tuple element holds a delegate
+- **GIVEN** a method parameter of type `(int, Action)`
+- **WHEN** the generator runs
+- **THEN** it SHALL report `EXPOJSI039` with `element 'Item2' uses delegate type
+  'global::System.Action', which is supported only as a method or constructor
+  parameter`
+- **AND** the parameter SHALL report `EXPOJSI001`
 
 #### Scenario: One element
 - **GIVEN** a method returns `ValueTuple<int>`

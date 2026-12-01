@@ -116,6 +116,13 @@ JavaScriptObjectRef.GetProperty()   // returns JavaScriptValueRef
 
 No dispose. The result is borrowed and scoped.
 
+## Callback Delegates
+
+An `Action` or `Func` parameter is a context-retained callback in a lambda. The
+runtime context owns the JavaScript function until teardown, so you cannot
+dispose a delegate. Use `JavaScriptCallback` and `Dispose` when you need to
+release the function early.
+
 ## The Whole Model
 
 Owned wrapper:

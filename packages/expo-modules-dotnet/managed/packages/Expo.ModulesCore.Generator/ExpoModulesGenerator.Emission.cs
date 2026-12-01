@@ -1446,7 +1446,7 @@ public sealed partial class ExpoModulesGenerator
           codec.IsValueType,
           $"new {codec.RecordTypeName}({string.Join(", ", codec.Fields.Values.Select(GetRecordFieldLocalName))})");
 
-  // TODO(ref)
+  // @ref docs/specs/modules-core-callbacks.md "Delegate Parameters Wrap JavaScript Functions"
   // A typed lambda over the callback that JavaScriptCallbackCodec decodes: no reflection, no
   // object?[], and closed generic types only, so NativeAOT compiles it ahead of time.
   private static void EmitDelegateCodec(StringBuilder builder, ExpoGeneratedDelegateCodecModel codec)

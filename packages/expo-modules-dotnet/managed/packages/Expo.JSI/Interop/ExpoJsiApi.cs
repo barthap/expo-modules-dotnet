@@ -606,7 +606,7 @@ internal readonly unsafe struct ExpoJsiApi
   {
     var code = error.Code;
     var message = error.GetMessageAndRelease();
-    // TODO(ref)
+    // @ref docs/specs/runtime-and-abi.md "ABI Entries Report JavaScript Exceptions Distinctly"
     // Only this code means that JavaScript threw. Its message is the thrown message as is, also when
     // it is empty, so the fallback never replaces it.
     if (code == ExpoJsiErrorCodes.JavaScriptException)

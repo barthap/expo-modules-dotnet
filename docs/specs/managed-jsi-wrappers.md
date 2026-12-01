@@ -127,13 +127,21 @@ autolinking, SharedObject, or SharedRef.
 ### Requirement: Function Wrapper Invocation
 
 `JavaScriptFunction` SHALL expose managed function invocation over the native
-function-call ABI.
+function-call ABI. `Call`, `CallWithThis` and `CallAsConstructor` SHALL throw
+`JavaScriptException` when the JavaScript function throws, as defined in
+`### Requirement: JavaScript Throws Become JavaScriptException`
+(`host-functions-and-errors.md`).
 
 #### Scenario: Function is called
 - **GIVEN** managed code owns a `JavaScriptFunction`
 - **WHEN** it calls `Call` with zero or more representable JavaScript values
 - **THEN** the wrapper SHALL call the ABI function-call entry
 - **AND** return the JavaScript result as an owned `JavaScriptValue`
+
+#### Scenario: Function call throws in JavaScript
+- **GIVEN** managed code owns a `JavaScriptFunction` that throws
+- **WHEN** it calls `Call`, `CallWithThis` or `CallAsConstructor`
+- **THEN** each SHALL throw `JavaScriptException` with the thrown message
 
 #### Scenario: Function is called with explicit this
 - **GIVEN** managed code owns a `JavaScriptFunction`

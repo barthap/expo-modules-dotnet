@@ -1,6 +1,6 @@
 namespace Expo.JSI.Internal;
 
-// TODO(ref)
+// @ref docs/specs/promises.md "JavaScript Thenables Complete Managed Tasks"
 // The JavaScript await rule, built from existing ABI entries: then is read once, and a then that is
 // a function receives two host functions over one shared state.
 internal static class JavaScriptThenable

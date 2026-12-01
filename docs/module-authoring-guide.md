@@ -557,8 +557,11 @@ compile-time codecs (`Expo.ModulesCore.Codecs`):
   `IReadOnlyDictionary<string, object?>`, and `Dictionary<string, object?>`, for
   data whose shape you do not know. They decode to plain managed values and hold
   no handle, so they follow no leaf rule. See `### Free-form values`.
+- `Action`, `Action<T1..T8>`, `Func<R>`, `Func<T1..T8, R>`, `Func<..., Task>` and
+  `Func<..., Task<R>>` for JS function arguments, each also nullable (parameter
+  only; see Closure arguments below).
 - `JavaScriptCallback<TResult>` / `JavaScriptCallback<TArgs, TResult>` for
-  JS function arguments (see Closure arguments below). A callback is a parameter
+  JS function arguments that you release early with `Dispose` (see Closure arguments below). A callback is a parameter
   type only: it cannot be a return value, a collection element, or a record
   field.
   `JavaScriptCallback<...>?` is accepted as a method or shared-object
@@ -670,9 +673,11 @@ inside records, lists, and dictionaries:
 1. A leaf parameter is valid until the call ends (async: until the returned
    `Task` completes). To keep it, call `Retain()`.
 2. A leaf you return is no longer yours.
-3. A leaf you pass to a callback or an event stays yours. Keep it alive until
+3. A leaf you pass to a callback, a callback delegate or an event stays yours.
+   Keep it alive until
    the call or the returned `Task` completes.
-4. A leaf you get back from a callback is yours. Dispose it.
+4. A leaf you get back from a callback or a callback delegate is yours. Dispose
+   it.
 
 Call `JavaScriptValue.Retain()` or `JavaScriptObject.Retain()` on the JavaScript
 runtime thread. In an async method, call it before the first `await`. A free-form
@@ -742,9 +747,11 @@ lower camel case fails the build with `EXPOJSI039`. `System.Tuple` and
 
 ### Closure arguments
 
-`JavaScriptCallback<TResult>` (zero arguments) and
-`JavaScriptCallback<TArgs, TResult>` (one to eight arguments via `ValueTuple`)
-let a `[JS]` method accept a JavaScript function and call back into it:
+A `[JS]` method or shared-object constructor can take a JavaScript function as
+an `Action`, `Action<T1..T8>`, `Func<R>`, `Func<T1..T8, R>`, `Func<..., Task>`
+or `Func<..., Task<R>>` parameter, each also nullable (`Action<string>? cb =
+null`). It is a parameter type only: it cannot be a return value, a property,
+a collection element, a record field, a union payload or an event payload.
 
 ```csharp
 // packages/example-module/dotnet/ExampleModule/ExampleMathModule.cs
@@ -755,21 +762,58 @@ let a `[JS]` method accept a JavaScript function and call back into it:
   }
 ```
 
-`TArgs` is an argument list, not a value: `JavaScriptCallback<(int, int), int>`
-passes two arguments, and names on `TArgs` have no effect. To pass one tuple
-argument, wrap it: `JavaScriptCallback<ValueTuple<(int, int)>, int>` passes one
-array.
+Arguments and the result use the same codecs as every other parameter, so a
+record, an enum, an `ArrayBuffer` or a shared object works at any depth.
+`Action` and `Func<..., Task>` ignore what the JavaScript function returns.
+There are at most eight parameters. JavaScript `null` and `undefined` arrive as
+`null` for a nullable delegate. A required delegate given a non-function throws
+a catchable JavaScript error before your code runs.
 
-The callback is retained and owned by the current `DotnetRuntimeContext`.
-Calling `Invoke` while already executing on the owning JavaScript runtime runs
-synchronously; `InvokeAsync` schedules the call through the runtime for later,
-event-style use. Invoking a callback after its runtime context has torn down
-fails loudly instead of touching released native state — don't cache a
-callback past the lifetime of the module/runtime that received it.
+A `Task` delegate awaits the value that the JavaScript function returns when
+it is a thenable (an object with a callable `then`, such as a promise), so
+`await fetch(20)` works with `async (x) => x * 2` and with `(x) => x * 2`.
+
+Which thread runs the call depends on the delegate and on the caller:
+
+| Delegate | Caller has runtime access | Caller has no runtime access |
+| --- | --- | --- |
+| `Action`, `Func<..., R>` | Runs inline and returns when JavaScript returns | Blocks until the runtime has run it; throws `NotSupportedException` when the host does not support synchronous execution |
+| `Func<..., Task>`, `Func<..., Task<R>>` | Calls the function inline | Schedules the call through the runtime and never blocks |
+
+A `Task` delegate never throws: every failure faults the returned task. When
+the call ran inline and the function returned a value that is not a thenable,
+the task is already complete, so code after the `await` continues at once. In
+every other case it completes later and the code after the `await` has no
+runtime access.
+
+| What happens | Sync delegate | `Task` delegate |
+| --- | --- | --- |
+| The JavaScript function throws | `JavaScriptException` with the message | Faulted task with `JavaScriptException` |
+| The returned promise rejects | Not awaited | Faulted task with `JavaScriptException` with `Message`, `Code` and `JavaScriptStack` |
+| The context is torn down | `InvalidOperationException` | Faulted task with `InvalidOperationException` |
+
+`JavaScriptException` has `Code` and `JavaScriptStack` only for a rejection. A
+synchronous throw carries the message alone. If you do not catch the exception,
+the JavaScript caller gets an `Error` with the same message, and with the same
+`code` when there is one.
+
+A decoded delegate is retained until its runtime context is torn down. You
+cannot dispose it, and a pending `Task` delegate faults at teardown. A method
+that JavaScript calls in a loop with a delegate adds one retained entry per
+call, so use `JavaScriptCallback` and `Dispose` for it. Do not block on a `Task`
+delegate (`.Result`, `.Wait()`) from a synchronous method: it deadlocks when the
+function returns a promise.
+
+`JavaScriptCallback<TResult>` (zero arguments) and
+`JavaScriptCallback<TArgs, TResult>` (one to eight arguments via `ValueTuple`)
+are the hand-written form. They have `Dispose` for early release, `Invoke`,
+`InvokeAsync` (schedules the call through the runtime) and `InvokeAndAwaitAsync`
+(awaits a returned thenable). `JavaScriptCallback<(int, int), int>` passes two
+arguments, and names on `TArgs` have no effect.
 
 Leaves follow rules 3 and 4 in Leaf ownership above. A leaf you pass as an
-argument stays yours. With `InvokeAsync`, keep it alive until the returned task
-completes. A leaf in the callback result is yours, so dispose it.
+argument stays yours; with a `Task` delegate, keep it alive until the returned
+task completes. A leaf in the result is yours, so dispose it.
 
 ## Shared objects
 
@@ -1550,7 +1594,9 @@ A typed event dispatches inline when invoked with runtime access. Otherwise it
 schedules. It never blocks the caller.
 
 `JavaScriptCallback.Invoke` runs synchronously on the owning runtime.
-`InvokeAsync` schedules the call.
+`InvokeAsync` schedules the call. An `Action` or `Func<..., R>` delegate runs
+inline under runtime access and blocks otherwise. A `Task` delegate runs inline
+under runtime access and schedules otherwise; it never blocks.
 
 `OnRelease()` must not depend on a thread.
 
@@ -1610,7 +1656,7 @@ subset works. `Not yet` means it is not built.
 | Array buffers | Supported | Not supported yet (in Kotlin, use a byte array) | Supported: `ArrayBuffer` |
 | Typed arrays | Supported | Supported | Differs: the eleven kinds, `TypedArray`, and `DataView`, which is a separate type; elements through span callbacks instead of an indexer |
 | Tuples | Supported | Supported (`Pair` and `Triple`) | Differs: unlabeled tuples cross as arrays and labeled tuples as objects; names cross in lower camel case, and a missing required property fails before the element codec runs |
-| Closure arguments | Supported | Not supported yet | Partial: `JavaScriptCallback` as a parameter only |
+| Closure arguments | Supported | Supported | Supported: `Action` and `Func` parameters |
 | JavaScript values as arguments | Supported | Supported | Supported: `JavaScriptValue` and `JavaScriptObject` |
 | Free-form values | Supported | Supported | Differs: `object?`, `IReadOnlyList<object?>`, `IReadOnlyDictionary<string, object?>`; numbers decode as `double`; `Date`, `Map`, `Set`, `Error` and bigint are rejected |
 
@@ -1639,7 +1685,7 @@ subset works. `Not yet` means it is not built.
 | Record | positional `record` | `@Record` on a struct | `@Record` on a data class |
 | Enum | `enum`, `[EnumMember(Value = ...)]` for a raw value, `[JSEnum]` for numbers | enum that implements `Enumerable` | enum class that implements `Enumerable` |
 | Union | `[Union]` on an `abstract record` with nested `sealed record` cases | `@Union` on an enum | Not supported yet |
-| Closure argument | `JavaScriptCallback<TArgs, TResult>` parameter | closure | Not supported yet |
+| Closure argument | `Action` or `Func` parameter | closure | lambda |
 | Free-form value | `object?`, `IReadOnlyDictionary<string, object?>` | `Any`, `[String: Any]` | `Any?`, `Map<String, Any?>` |
 | App context | `DotnetRuntimeContext` | `appContext` | `androidContext`, `reactContext`, `context` |
 | Another module | Not yet | `appContext?.moduleRegistry.get(moduleWithName:)` | `context.module<T>()` |
