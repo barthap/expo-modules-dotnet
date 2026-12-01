@@ -15,13 +15,15 @@ public sealed partial class ExpoModulesGenerator
   {
     var sharedObjectModels = sharedObjects.ToArray();
 
-    // EXPOJSI033 to 035 describe an enum declaration, and every position that uses the enum finds the
-    // same error, so an equal one (same ID, location, and arguments) is reported once. Other IDs keep
-    // their reporting.
-    var reportedEnumDiagnostics = new HashSet<ExpoDiagnosticModel>();
+    // EXPOJSI033 to 035 describe an enum declaration, and EXPOJSI039 a tuple that a record field can
+    // hold, so every position that resolves the enum or the record again finds the same error. An
+    // equal one (same ID, location, and arguments) is reported once. Other IDs keep their reporting.
+    var reportedOnceDiagnostics = new HashSet<ExpoDiagnosticModel>();
     void Report(ExpoDiagnosticModel diagnostic)
     {
-      if (IsEnumDeclarationDiagnostic(diagnostic.DescriptorId) && !reportedEnumDiagnostics.Add(diagnostic))
+      if ((IsEnumDeclarationDiagnostic(diagnostic.DescriptorId) ||
+           diagnostic.DescriptorId == ExpoModulesDiagnostics.InvalidTuple.Id) &&
+          !reportedOnceDiagnostics.Add(diagnostic))
       {
         return;
       }
@@ -807,6 +809,7 @@ public sealed partial class ExpoModulesGenerator
       "EXPOJSI036" => ExpoModulesDiagnostics.ConstantNotExported,
       "EXPOJSI037" => ExpoModulesDiagnostics.ConstantWithSetter,
       "EXPOJSI038" => ExpoModulesDiagnostics.UnsupportedConstantType,
+      "EXPOJSI039" => ExpoModulesDiagnostics.InvalidTuple,
       _ => throw new InvalidOperationException($"Unknown diagnostic descriptor: {model.DescriptorId}"),
     };
     return Diagnostic.Create(descriptor, model.Location, model.Arguments.Values.Cast<object>().ToArray());

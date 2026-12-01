@@ -752,6 +752,13 @@ public sealed partial class ExpoModulesGenerator
       return null;
     }
 
+    // A ValueTuple of any spelling is a value here. A callback's TArgs never reaches this branch:
+    // TryGetValueTupleArgsCodec reads its element types directly.
+    if (typeSymbol is INamedTypeSymbol tupleType && GetValueTupleElements(tupleType) is { } tupleElements)
+    {
+      return TryGetTupleCodec(tupleType, tupleElements, diagnostics, codecs);
+    }
+
     if (TryGetNullableCodec(typeSymbol, diagnostics, codecs, usageAttributes) is { } nullableCodec)
     {
       return nullableCodec;

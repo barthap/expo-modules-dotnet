@@ -345,4 +345,13 @@ internal static class ExpoModulesDiagnostics
       defaultSeverity: DiagnosticSeverity.Error,
       isEnabledByDefault: true
   );
+
+  public static readonly DiagnosticDescriptor InvalidTuple = new(
+      id: "EXPOJSI039",
+      title: "Tuple cannot cross to JavaScript",
+      messageFormat: "Tuple '{0}' cannot cross to JavaScript: {1}",
+      category: "Expo.ModulesCore",
+      defaultSeverity: DiagnosticSeverity.Error,
+      isEnabledByDefault: true
+  );
 }
