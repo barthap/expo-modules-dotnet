@@ -1,4 +1,5 @@
 using Expo.JSI;
+using Expo.ModulesCore.Codecs;
 
 namespace Expo.ModulesCore;
 
@@ -45,6 +46,7 @@ public sealed class DotnetRuntimeContext : IDisposable
   private readonly SharedObjectRegistry sharedObjects;
   private readonly AppDirectories appDirectories;
   private readonly HostAppMetadata appMetadata;
+  private readonly TypedArrayPrototypes typedArrayPrototypes = new();
   private LifecycleState state = LifecycleState.Active;
   private int disposingThreadId;
 
@@ -214,6 +216,20 @@ public sealed class DotnetRuntimeContext : IDisposable
     }
   }
 
+  // The prototype cache of the typed array and DataView codecs. A decode while the context is being
+  // disposed, or after, fails like any other use of a disposed context.
+  internal TypedArrayPrototypes TypedArrayPrototypes
+  {
+    get
+    {
+      lock (gate)
+      {
+        ThrowIfNotActiveLocked();
+        return typedArrayPrototypes;
+      }
+    }
+  }
+
   internal GeneratedHostFunctionRegistration RegisterHostFunction(
       JavaScriptHostFunction callback,
       object callbackState
@@ -329,6 +345,7 @@ public sealed class DotnetRuntimeContext : IDisposable
       DisposeAndCapture(moduleRegistry.Dispose, ref exceptions);
       DisposeAndCapture(events, ref exceptions);
       DisposeAndCapture(objects, ref exceptions);
+      DisposeAndCapture(typedArrayPrototypes, ref exceptions);
     }
     finally
     {

@@ -295,7 +295,7 @@ internal static class TypedArrayCodecCore
     return prototypeValue.IsObject ? prototypeValue.AsObject() : null;
   }
 
-  private static JavaScriptFunction? TryGetFunction(JavaScriptObject owner, string name)
+  internal static JavaScriptFunction? TryGetFunction(JavaScriptObject owner, string name)
   {
     using var value = owner.GetProperty(name);
     return value.IsFunction ? value.AsFunction() : null;
