@@ -215,4 +215,19 @@ public sealed partial class ExpoModulesGeneratorTests
     Assert.Empty(GeneratorDiagnosticIds(result));
     AssertNoCompilerDiagnostics(result);
   }
+
+  [Theory]
+  [InlineData("[JS] public bool M(Action<string>? a = null) => a is not null;", "global::System.Action<string>?")]
+  [InlineData("[JS] public bool M(int x, Func<int, int>? f) => f is not null;", "global::System.Func<int, int>?")]
+  [InlineData("[JS] public Task<bool> M(Func<int, Task<int>>? f) => Task.FromResult(f is not null);", "global::System.Func<int, global::System.Threading.Tasks.Task<int>>?")]
+  public void ANullableDelegateEmitsANullableCodec(string member, string key)
+  {
+    var result = GeneratorTestHost.Run(ModuleSource(string.Empty, member));
+
+    Assert.Empty(GeneratorDiagnosticIds(result));
+    AssertNoCompilerDiagnostics(result);
+    var text = GeneratedText(result);
+    Assert.Contains($"private static class {DelegateCodecName(key)}", text, StringComparison.Ordinal);
+    Assert.Contains("if (value.IsNullish)", text, StringComparison.Ordinal);
+  }
 }

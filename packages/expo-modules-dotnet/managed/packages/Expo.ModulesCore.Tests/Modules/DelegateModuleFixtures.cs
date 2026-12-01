@@ -34,6 +34,12 @@ public sealed partial class DelegateScenariosModule : Module
   public static Action<string>? KeptAction { get; set; }
   public static Func<int, Task<int>>? KeptTask { get; set; }
 
+  public static int OptionalCalls { get; set; }
+
+  [JS] public bool Optional(Action<string>? callback = null) { callback?.Invoke("called"); return callback is not null; }
+  [JS] public int RequiredNullable(Func<int, int>? transform) => transform?.Invoke(1) ?? -1;
+  [JS] public async Task<int> OptionalTask(Func<int, Task<int>>? fetch) => fetch is null ? -1 : await fetch(21);
+
   [JS] public void Keep(Action<string> action, Func<int, Task<int>> task) { KeptAction = action; KeptTask = task; }
 
   [JS] public int Transform(int value, Func<int, int> transform) => transform(value);

@@ -274,6 +274,14 @@ public sealed partial class ExpoModulesGenerator
       return true;
     }
 
+    // The nullable form of a supported delegate gets its own generated codec, which returns null for
+    // JavaScript null and undefined without a registration.
+    if (IsDelegateType(valueType))
+    {
+      codec = TryGetDelegateCodec(typeSymbol, diagnostics, codecs);
+      return true;
+    }
+
     if (valueType is INamedTypeSymbol namedType)
     {
       var constructedType = namedType.ConstructedFrom.ToDisplayString(

@@ -335,6 +335,55 @@ public sealed class DelegateModuleTests
     return control.Fixture.Counters.OwnedValuesTracked;
   }
 
+  [Theory]
+  [InlineData("m.optional(null)")]
+  [InlineData("m.optional(undefined)")]
+  [InlineData("m.optional()")]
+  public void ANullishDelegateReachesAuthoredCodeAsNull(string expression)
+  {
+    using var scenario = Scenario.Create();
+    var before = scenario.Context.RetainedCallbackCount;
+
+    Assert.Equal("false", scenario.ReadString($"String({expression})"));
+
+    Assert.Equal(before, scenario.Context.RetainedCallbackCount);
+  }
+
+  [Fact]
+  public void AFunctionForANullableDelegateIsRetained()
+  {
+    using var scenario = Scenario.Create();
+    var before = scenario.Context.RetainedCallbackCount;
+
+    var result = scenario.ReadString(
+        "JSON.stringify((() => { let got; const r = m.optional(v => { got = v; }); return [r, got]; })())");
+
+    Assert.Equal("[true,\"called\"]", result);
+    Assert.Equal(before + 1, scenario.Context.RetainedCallbackCount);
+  }
+
+  [Fact]
+  public void ANonFunctionForANullableDelegateIsRejected()
+  {
+    using var scenario = Scenario.Create();
+    var before = scenario.Context.RetainedCallbackCount;
+
+    var result = scenario.ReadString(
+        "try { m.requiredNullable(5); 'no error'; } catch (e) { e instanceof Error ? 'error' : 'other'; }");
+
+    Assert.Equal("error", result);
+    Assert.Equal(before, scenario.Context.RetainedCallbackCount);
+  }
+
+  [Fact]
+  public async Task ANullableTaskDelegate()
+  {
+    using var host = CreateHost();
+
+    Assert.Equal("-1", await ReadAsync(host, "m.optionalTask(null)"));
+    Assert.Equal("42", await ReadAsync(host, "m.optionalTask(async (x) => x * 2)"));
+  }
+
   [Fact]
   public async Task ADelegateCallInsideAByteCallbackIsRefused()
   {
