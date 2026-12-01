@@ -19,9 +19,9 @@ public interface IJavaScriptCodec<T>
   /// <summary>Releases every JavaScript-backed leaf that <paramref name="value"/> owns.</summary>
   /// <remarks>
   /// Generated bindings call this for a decoded argument after the module call and for a returned
-  /// value after it is encoded. A leaf is a <see cref="JavaScriptValue"/>, an
-  /// <see cref="ArrayBuffer"/>, a <see cref="TypedArray"/> of any kind, or a
-  /// <see cref="DataView"/>. The default releases nothing.
+  /// value after it is encoded. A leaf is a <see cref="JavaScriptValue"/>, a
+  /// <see cref="JavaScriptObject"/>, an <see cref="ArrayBuffer"/>, a <see cref="TypedArray"/> of any
+  /// kind, or a <see cref="DataView"/>. The default releases nothing.
   /// Release is idempotent and accepts a null value.
   /// </remarks>
   static virtual void Release(T value) { }
