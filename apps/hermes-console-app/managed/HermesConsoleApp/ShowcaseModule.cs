@@ -38,11 +38,9 @@ internal sealed partial class ShowcaseModule : Module
   }
 
   [JS("transformWithCallback")]
-  public string TransformWithCallback(
-      string value,
-      JavaScriptCallback<ValueTuple<string>, string> callback)
+  public string TransformWithCallback(string value, Func<string, string> callback)
   {
-    return callback.Invoke(ValueTuple.Create($"C# sent {value}"));
+    return callback($"C# sent {value}");
   }
 
   [JS("normalizeSamples")]

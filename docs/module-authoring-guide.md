@@ -749,11 +749,9 @@ let a `[JS]` method accept a JavaScript function and call back into it:
 ```csharp
 // packages/example-module/dotnet/ExampleModule/ExampleMathModule.cs
   [JS]
-  public string TransformWithCallback(
-      string value,
-      JavaScriptCallback<ValueTuple<string>, string> callback)
+  public string TransformWithCallback(string value, Func<string, string> callback)
   {
-    return callback.Invoke(ValueTuple.Create($"C# sent {value}"));
+    return callback($"C# sent {value}");
   }
 ```
 
