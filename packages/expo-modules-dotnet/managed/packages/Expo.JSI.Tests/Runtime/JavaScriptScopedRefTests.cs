@@ -113,4 +113,79 @@ public sealed class JavaScriptScopedRefTests
       return true;
     });
   }
+
+  // RetainAsObject is one retain-as call with the object expectation. The result is owned and
+  // outlives the frame, and every JavaScript object passes, functions and buffers included.
+  [Fact]
+  public void RetainAsObjectReturnsAnOwnedObjectForEveryObjectValue()
+  {
+    using var fixture = HermesRuntimeFixture.Create();
+    var sources = new[]
+    {
+      "({ tag: 'object' })",
+      "Object.assign([1], { tag: 'array' })",
+      "Object.assign(function () {}, { tag: 'function' })",
+      "Object.assign(new ArrayBuffer(1), { tag: 'buffer' })",
+    };
+
+    var retained = fixture.Runtime.Execute(_ => sources.Select(source =>
+    {
+      using var value = fixture.Evaluate(source, "retain-as-object.js");
+      return value.Ref.RetainAsObject();
+    }).ToArray());
+
+    var tags = fixture.Runtime.Execute(_ =>
+    {
+      var read = retained.Select(target =>
+      {
+        using var tag = target.GetProperty("tag");
+        return tag.AsString();
+      }).ToArray();
+      foreach (var target in retained)
+      {
+        target.Dispose();
+      }
+      return read;
+    });
+
+    Assert.Equal(new[] { "object", "array", "function", "buffer" }, tags);
+  }
+
+  [Theory]
+  [InlineData("5")]
+  [InlineData("'x'")]
+  [InlineData("null")]
+  [InlineData("undefined")]
+  [InlineData("Symbol('s')")]
+  public void RetainAsObjectRejectsEveryOtherValue(string source)
+  {
+    using var fixture = HermesRuntimeFixture.Create();
+
+    fixture.Runtime.Execute(_ =>
+    {
+      using var value = fixture.Evaluate(source, "retain-as-object-reject.js");
+      var error = Assert.Throws<InvalidOperationException>(() =>
+      {
+        using var target = value.Ref.RetainAsObject();
+      });
+      Assert.Contains("Value is not an object.", error.Message, StringComparison.Ordinal);
+      return true;
+    });
+  }
+
+  [Fact]
+  public void RetainAsObjectCreatesOneOwnedHandle()
+  {
+    using var fixture = HermesRuntimeFixture.Create();
+
+    fixture.Runtime.Execute(_ =>
+    {
+      using var value = fixture.Evaluate("({})", "retain-as-object-count.js");
+      fixture.ResetCounters();
+      using var target = value.Ref.RetainAsObject();
+      var counters = fixture.Counters;
+      Assert.Equal(1u, counters.OwnedValuesCreatedLinked + counters.OwnedValuesCreatedUnlinked);
+      return true;
+    });
+  }
 }
