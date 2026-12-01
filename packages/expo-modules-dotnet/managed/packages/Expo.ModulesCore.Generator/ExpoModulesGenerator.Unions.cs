@@ -685,6 +685,11 @@ public sealed partial class ExpoModulesGenerator
       return $"its payload type '{payloadType.ToDisplayString()}' contains itself, which generated codecs do not support";
     }
 
+    if (FindDelegate(payloadType) is not null)
+    {
+      return $"its payload type '{payloadType.ToDisplayString()}' contains a delegate, {DelegateParameterOnly}";
+    }
+
     // The record-field rule: the union codec calls the payload codec directly with Decode and
     // Encode, so the payload needs both. A shared-object payload stays out of unions, because a
     // union picks a case by value kind and first successful decode, and a record case can decode a

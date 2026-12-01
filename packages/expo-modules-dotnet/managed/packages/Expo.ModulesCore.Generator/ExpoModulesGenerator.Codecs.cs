@@ -517,6 +517,21 @@ public sealed partial class ExpoModulesGenerator
         return null;
       }
 
+      if (FindDelegate(parameter.Type) is { } fieldDelegate)
+      {
+        diagnostics.Add(new ExpoDiagnosticModel(
+            ExpoModulesDiagnostics.UnsupportedRecordField.Id,
+            parameterLocation,
+            new EquatableArray<string>(new[]
+            {
+                typeSymbol.Name,
+                parameter.Name,
+                $"uses delegate type '{GetDiagnosticTypeName(fieldDelegate)}', {DelegateParameterOnly}",
+            })
+        ));
+        return null;
+      }
+
       var property = typeSymbol.GetMembers().OfType<IPropertySymbol>()
           .FirstOrDefault(item => item.Name == parameter.Name);
       var fieldCodec = GetCodecAt(parameterLocation, parameter.Type, diagnostics, codecs);

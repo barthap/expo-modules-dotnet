@@ -35,6 +35,18 @@ public sealed partial class ExpoModulesGenerator
       return null;
     }
 
+    // A delegate element follows the record-field rule. It is read from the symbol like the shape,
+    // after it and before any element codec resolves, so the tuple adds no codec model.
+    if (GetTupleDelegateRejection(elementTypes, names) is { } delegateRejection)
+    {
+      diagnostics.Add(new ExpoDiagnosticModel(
+          ExpoModulesDiagnostics.InvalidTuple.Id,
+          codecs.UseSite,
+          new EquatableArray<string>(new[] { tupleType.ToDisplayString(), delegateRejection })
+      ));
+      return null;
+    }
+
     // Elements resolve in a fork, so a rejected tuple adds no codec model. No usage attribute is
     // passed: a usage-level [JSEnum] stops at a tuple as it stops at a record or a list.
     var fork = codecs.Fork();

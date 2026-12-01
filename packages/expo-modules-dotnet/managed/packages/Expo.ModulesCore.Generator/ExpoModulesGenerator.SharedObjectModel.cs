@@ -115,6 +115,14 @@ public sealed partial class ExpoModulesGenerator
       var parameterLocation = parameter.Locations.FirstOrDefault() ?? target.Locations.FirstOrDefault();
       var positionDescription = $"its [JS] constructor parameter '{parameter.Name}'";
       ExpoCodecDescriptor? parameterCodec;
+      if (GetParameterPassingKind(parameter.Type) == ExpoParameterPassingKind.Codec && !IsDelegateType(parameter.Type) &&
+          FindDelegate(parameter.Type) is { } nestedDelegate)
+      {
+        diagnostics.Add(CreateDelegatePosition(
+            typeSymbol.Name, nestedDelegate, $"a type argument of parameter '{parameter.Name}'", parameterLocation));
+        return null;
+      }
+
       if (GetParameterPassingKind(parameter.Type) != ExpoParameterPassingKind.Codec)
       {
         parameterCodec = null;

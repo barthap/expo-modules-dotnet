@@ -208,6 +208,7 @@ public sealed partial class ExpoModulesGenerator
     if (!visitedTypes.Add(typeSymbol) || typeSymbol is not INamedTypeSymbol namedType) return false;
     if (namedType.IsTupleType) return TryFindFirstNestedSharedObjectType(namedType.TupleElements.Select(element => element.Type), includeValidClasses, visitedTypes, out sharedObjectType);
     if (IsJavaScriptCallbackType(namedType)) return TryFindFirstNestedSharedObjectType(namedType.TypeArguments, includeValidClasses, visitedTypes, out sharedObjectType);
+    if (IsDelegateType(namedType)) return TryFindFirstNestedSharedObjectType(namedType.TypeArguments, includeValidClasses, visitedTypes, out sharedObjectType);
     if (namedType.ConstructedFrom.SpecialType == SpecialType.System_Nullable_T || namedType.ConstructedFrom.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat) == "global::System.Collections.Generic.IReadOnlyList<T>") return TryFindFirstNestedSharedObjectType(namedType.TypeArguments, includeValidClasses, visitedTypes, out sharedObjectType);
     var constructedType = namedType.ConstructedFrom.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
     if (constructedType is "global::System.Collections.Generic.Dictionary<TKey, TValue>" or "global::System.Collections.Generic.IReadOnlyDictionary<TKey, TValue>") return TryFindFirstNestedSharedObjectType(new[] { namedType.TypeArguments[1] }, includeValidClasses, visitedTypes, out sharedObjectType);

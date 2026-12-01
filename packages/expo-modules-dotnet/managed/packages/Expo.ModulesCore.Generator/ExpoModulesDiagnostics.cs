@@ -346,6 +346,15 @@ internal static class ExpoModulesDiagnostics
       isEnabledByDefault: true
   );
 
+  public static readonly DiagnosticDescriptor CallbackDelegateInUnsupportedPosition = new(
+      id: "EXPOJSI041",
+      title: "JavaScript callback delegate in an unsupported position",
+      messageFormat: "'{0}' uses delegate type '{1}' as {2}. A JavaScript callback delegate is supported only as the type of a method or constructor parameter, optionally nullable.",
+      category: "Expo.ModulesCore",
+      defaultSeverity: DiagnosticSeverity.Error,
+      isEnabledByDefault: true
+  );
+
   public static readonly DiagnosticDescriptor InvalidTuple = new(
       id: "EXPOJSI039",
       title: "Tuple cannot cross to JavaScript",
