@@ -81,6 +81,12 @@ public sealed partial class TupleScenariosModule : Module
   }
 
   [JS]
+  public (int A, int B) ShapeAb() => (1, 2);
+
+  [JS]
+  public (int C, int D) ShapeCd() => (1, 2);
+
+  [JS]
   public string DescribeLongForm(ValueTuple<int, string> pair) => $"{pair.Item1}:{pair.Item2}";
 
   [JS]

@@ -190,10 +190,13 @@ keep its codec's behavior for `undefined`.
 The effective representation of an enum at a codec position SHALL be the
 usage-level `[JSEnum]` on the parameter or return value when present, else the
 enum type's `[JSEnum]` when present, else `String`. The usage-level attribute
-SHALL apply to the enum inside `Nullable<TEnum>` at that position, and a
-return attribute SHALL apply to the result of a `Task<T>` return value, with or
-without `Nullable<TEnum>` inside it. It SHALL NOT reach into a collection,
-record, tuple, callback, event, or union.
+SHALL apply to the enum inside `Nullable<TEnum>` at that position, and a return
+attribute SHALL apply to the result of a `Task<T>` return value, with or without
+`Nullable<TEnum>` inside it. It SHALL NOT reach into a collection, record,
+tuple, callback, event, or union. A usage-level `[JSEnum]` stops at a tuple, as
+it stops at a record field or a list element, because the shape key of a tuple
+carries no enum representation, and an element codec depends only on the element
+type.
 
 Each member of a string enum SHALL have one JavaScript string: the `Value` of
 its `System.Runtime.Serialization.EnumMemberAttribute` when the attribute sets
@@ -308,7 +311,7 @@ declare SHALL fail that case's attempt, so decoding moves to the next case.
 - **WHEN** JavaScript passes `['Red', 1]`
 - **THEN** authored code SHALL receive `(Color.Red, 1)`
 - **AND** the generator SHALL report no diagnostic, as for the attribute on
-  `IReadOnlyList<Color>` today
+  `IReadOnlyList<Color>`
 
 #### Scenario: One codec per enum per provider
 - **GIVEN** two modules and a shared object in one assembly that all use
@@ -643,8 +646,8 @@ position.
 
 A partly named tuple has no clear JavaScript shape. Treating it as unlabeled
 would drop a name the author wrote with no message. Zero and one element tuples
-are not values because `(T)` is `T` in tuple syntax, and upstream Swift needs
-two or more elements.
+are not values because C# has no tuple syntax for fewer than two elements (error
+CS8124), and upstream Swift needs two or more elements.
 
 One diagnostic ID with a reason keeps the rule in one place. A union case
 payload reports the reason through `EXPOJSI030` instead, because a union is

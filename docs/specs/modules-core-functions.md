@@ -467,11 +467,11 @@ property, SHALL use `EXPOJSI036`. `[Constant]` on a property that has a public
 or internal ordinary setter SHALL use `EXPOJSI037`; a private or protected
 setter SHALL NOT, because `[JS]` does not see it. `[Constant]` on a property
 whose type holds a leaf, or is or contains a shared-object type, SHALL use
-`EXPOJSI038`. An invalid tuple SHALL report `EXPOJSI039` under
+`EXPOJSI038`. These three IDs SHALL be the same on modules and on shared-object
+classes. An invalid tuple SHALL report `EXPOJSI039` under
 `### Requirement: Invalid Tuples Are Build Diagnostics`
 (`modules-core-records-and-enums.md`) and the unsupported-type diagnostic of the
-position. These three IDs SHALL be the same on modules and on shared-object
-classes. Method-only meanings SHALL remain stable:
+position. Method-only meanings SHALL remain stable:
 `EXPOJSI004` covers unsupported or reserved method shapes, and `EXPOJSI005`
 covers duplicate method names.
 
@@ -614,7 +614,7 @@ covers duplicate method names.
 
 #### Scenario: Constant of a leaf-bearing type
 - **GIVEN** a `[JS] [Constant]` property returns `ArrayBuffer`, `Uint8Array`,
-  `JavaScriptValue`, or a list, record, or union that holds one
+  `JavaScriptValue`, or a list, record, tuple, or union that holds one
 - **WHEN** the project is compiled
 - **THEN** the generator SHALL report `EXPOJSI038` naming the property and
   type
@@ -622,7 +622,7 @@ covers duplicate method names.
 
 #### Scenario: Constant of a shared-object type
 - **GIVEN** a `[JS] [Constant]` property whose type is a concrete shared
-  object, or a list, dictionary, nullable, or record that contains one
+  object, or a list, dictionary, nullable, record, or tuple that contains one
 - **WHEN** the project is compiled
 - **THEN** the generator SHALL report `EXPOJSI038` naming the property and
   type

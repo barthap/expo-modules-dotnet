@@ -357,7 +357,10 @@ where `<reason>` is the `EXPOJSI039` reason of
 Two tuple payloads SHALL be the same payload type for `EXPOJSI031` when they are
 the same type with the same element names at every depth; `(int, int)` and
 `ValueTuple<int, int>` are the same, and `(int X, int Y)` and `(int A, int B)`
-are not.
+are not. `EXPOJSI031` ignores reference nullability, as it does for every other
+payload, so `(string, int)` followed by `(string?, int)` reports `EXPOJSI031`
+though the second case would take `[null, 1]`. Tuples follow the rule every
+other payload follows.
 
 A later case is unreachable when:
 
@@ -400,6 +403,7 @@ An array is an object, so a later case that decodes only arrays can still follow
 an earlier record or labeled tuple whose members are all optional: the array's
 own and prototype properties can fail an earlier member's codec. These cases are
 not reported, as later list cases after such a record are not.
+
 #### Scenario: Three cases decode by kind
 - **GIVEN** `[Union] abstract record NonceInput` with cases `Base64(string)`,
   `Bytes(byte[])`, and `Length(int)`, and a method

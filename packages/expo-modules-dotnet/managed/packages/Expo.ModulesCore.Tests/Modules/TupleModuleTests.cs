@@ -19,6 +19,15 @@ public sealed class TupleModuleTests
     Assert.Equal("\"1:a\"", await ReadAsync(host, "m.describeLongForm([1, 'a'])"));
   }
 
+  // Two tuples of one CLR type keep their own element names.
+  [Fact]
+  public async Task TuplesOfOneClrTypeKeepTheirOwnPropertyNames()
+  {
+    using var host = CreateHost();
+
+    Assert.Equal("[{\"a\":1,\"b\":2},{\"c\":1,\"d\":2}]", await ReadAsync(host, "[m.shapeAb(), m.shapeCd()]"));
+  }
+
   [Fact]
   public async Task LabeledTupleIsAnObjectWithLowerCamelNames()
   {

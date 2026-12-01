@@ -13,6 +13,7 @@ public sealed partial class ExpoModulesGeneratorTests
   [InlineData("[JS] public int M(ValueTuple value) => 0;", "System.ValueTuple", "it has no elements; a tuple value needs two or more", "EXPOJSI001", "value")]
   [InlineData("[JS] public ValueTuple<int> M() => default;", "System.ValueTuple<int>", "it has one element; a tuple value needs two or more", "EXPOJSI002", "M")]
   [InlineData("[JS] public int M((int a, int) value) => 0;", "(int a, int)", "it names some elements but not all; name every element to cross as an object, or none to cross as an array", "EXPOJSI001", "value")]
+  [InlineData("[JS] public int M((int a, decimal) value) => 0;", "(int a, decimal)", "it names some elements but not all; name every element to cross as an object, or none to cross as an array", "EXPOJSI001", "value")]
   [InlineData("[JS] public int M((int Width, int width) value) => 0;", "(int Width, int width)", "elements 'Width' and 'width' both cross to JavaScript as \"width\"", "EXPOJSI001", "value")]
   public void InvalidTupleReportsEXPOJSI039AndThePositionDiagnostic(
       string member, string tuple, string reason, string positionId, string locationText)
@@ -130,8 +131,8 @@ public sealed partial class ExpoModulesGeneratorTests
     Assert.Equal(1, CountOccurrences(text, TupleCodecDeclaration("(int, int, int, int, int, int, int, int, int)")));
   }
 
-  // Two shapes of one CLR type keep two codecs: names (review focus 5 includes Item1/Item2) and
-  // nullable reference annotations are part of the key.
+  // Two shapes of one CLR type keep two codecs: names (also the default names Item1 and Item2,
+  // which Roslyn marks as explicit) and nullable reference annotations are part of the key.
   [Fact]
   public void TupleNamesGiveSeparateTupleCodecs()
   {

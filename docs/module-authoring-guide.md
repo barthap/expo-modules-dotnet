@@ -661,10 +661,11 @@ properties, record fields, lists, dictionaries, nullable values such as
 Tuples nest, and there is no upper limit on the element count.
 
 An unlabeled tuple decodes only from an array of exactly its length; any other
-length fails with `Expected an array of 2 elements for '(int, string)', but got
-3 elements`. A labeled tuple reads each property once and ignores other
-properties. An element that is not nullable and not `JavaScriptValue` is
-required, and a missing one fails with the record message. A tuple with one
+length fails with
+`Expected an array of 2 elements for '(int, string)', but got 3 elements`. A
+labeled tuple reads each property once and ignores other properties. An element
+that is not nullable and not `JavaScriptValue` is required, and a missing one
+fails with the record message. A tuple with no elements (`ValueTuple`), with one
 element, with names on only some elements, or with two names that are equal in
 lower camel case fails the build with `EXPOJSI039`. `System.Tuple` and
 `KeyValuePair` are not supported.
