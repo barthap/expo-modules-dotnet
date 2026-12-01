@@ -58,26 +58,28 @@ public sealed class TypedArrayCodecTests
   private static string Article(string name) => name.StartsWith("Int", StringComparison.Ordinal) ? "an" : "a";
 
   // Decodes through the codec that `codec` names. Returns the view as IDisposable so DataView fits.
-  private static IDisposable DecodeAny(string codec, JavaScriptValueRef value, JavaScriptRuntime runtime) => codec switch
-  {
-    "Int8Array" => Int8ArrayCodec.Decode(value, runtime, CodecTestContext.Unused),
-    "Uint8Array" => Uint8ArrayCodec.Decode(value, runtime, CodecTestContext.Unused),
-    "Uint8ClampedArray" => Uint8ClampedArrayCodec.Decode(value, runtime, CodecTestContext.Unused),
-    "Int16Array" => Int16ArrayCodec.Decode(value, runtime, CodecTestContext.Unused),
-    "Uint16Array" => Uint16ArrayCodec.Decode(value, runtime, CodecTestContext.Unused),
-    "Int32Array" => Int32ArrayCodec.Decode(value, runtime, CodecTestContext.Unused),
-    "Uint32Array" => Uint32ArrayCodec.Decode(value, runtime, CodecTestContext.Unused),
-    "Float32Array" => Float32ArrayCodec.Decode(value, runtime, CodecTestContext.Unused),
-    "Float64Array" => Float64ArrayCodec.Decode(value, runtime, CodecTestContext.Unused),
-    "BigInt64Array" => BigInt64ArrayCodec.Decode(value, runtime, CodecTestContext.Unused),
-    "BigUint64Array" => BigUint64ArrayCodec.Decode(value, runtime, CodecTestContext.Unused),
-    "TypedArray" => TypedArrayCodec.Decode(value, runtime, CodecTestContext.Unused),
-    "DataView" => DataViewCodec.Decode(value, runtime, CodecTestContext.Unused),
-    _ => throw new ArgumentOutOfRangeException(nameof(codec)),
-  };
+  private static IDisposable DecodeAny(
+      string codec, JavaScriptValueRef value, JavaScriptRuntime runtime, DotnetRuntimeContext context) => codec switch
+      {
+        "Int8Array" => Int8ArrayCodec.Decode(value, runtime, context),
+        "Uint8Array" => Uint8ArrayCodec.Decode(value, runtime, context),
+        "Uint8ClampedArray" => Uint8ClampedArrayCodec.Decode(value, runtime, context),
+        "Int16Array" => Int16ArrayCodec.Decode(value, runtime, context),
+        "Uint16Array" => Uint16ArrayCodec.Decode(value, runtime, context),
+        "Int32Array" => Int32ArrayCodec.Decode(value, runtime, context),
+        "Uint32Array" => Uint32ArrayCodec.Decode(value, runtime, context),
+        "Float32Array" => Float32ArrayCodec.Decode(value, runtime, context),
+        "Float64Array" => Float64ArrayCodec.Decode(value, runtime, context),
+        "BigInt64Array" => BigInt64ArrayCodec.Decode(value, runtime, context),
+        "BigUint64Array" => BigUint64ArrayCodec.Decode(value, runtime, context),
+        "TypedArray" => TypedArrayCodec.Decode(value, runtime, context),
+        "DataView" => DataViewCodec.Decode(value, runtime, context),
+        _ => throw new ArgumentOutOfRangeException(nameof(codec)),
+      };
 
-  private static TypedArray DecodeKind(string codec, JavaScriptValueRef value, JavaScriptRuntime runtime) =>
-      (TypedArray)DecodeAny(codec, value, runtime);
+  private static TypedArray DecodeKind(
+      string codec, JavaScriptValueRef value, JavaScriptRuntime runtime, DotnetRuntimeContext context) =>
+      (TypedArray)DecodeAny(codec, value, runtime, context);
 
   // Encodes through the codec of the view's sealed type.
   private static JavaScriptValue EncodeKind(TypedArray view, JavaScriptRuntime runtime) => view switch
@@ -149,13 +151,14 @@ public sealed class TypedArrayCodecTests
 
     fixture.Runtime.Execute(runtime =>
     {
+      using var context = CodecTestContext.Create(runtime);
       using var source = fixture.Evaluate($"globalThis.v = new {kind}(4); v", "typed-write.js");
-      using (var view = DecodeKind(kind, source.Ref, runtime))
+      using (var view = DecodeKind(kind, source.Ref, runtime, context))
       {
         Assert.Equal(4, view.Length);
         WriteExtremes(view);
       }
-      using (var viaAbstract = DecodeKind("TypedArray", source.Ref, runtime))
+      using (var viaAbstract = DecodeKind("TypedArray", source.Ref, runtime, context))
       {
         Assert.Equal(kind, viaAbstract.GetType().Name);
         Assert.Equal(kind, TypedArrayKinds.NameOf(viaAbstract.Kind));
@@ -187,10 +190,11 @@ public sealed class TypedArrayCodecTests
 
     fixture.Runtime.Execute(runtime =>
     {
+      using var context = CodecTestContext.Create(runtime);
       using var source = fixture.Evaluate(
           "globalThis.f = new Float32Array(new Float32Array([0, 1, 2, 3, 4, 5, 6, 7]).buffer, 8, 3); f",
           "typed-sub.js");
-      using var view = Float32ArrayCodec.Decode(source.Ref, runtime, CodecTestContext.Unused);
+      using var view = Float32ArrayCodec.Decode(source.Ref, runtime, context);
 
       Assert.Equal(8, view.ByteOffset);
       Assert.Equal(3, view.Length);
@@ -209,8 +213,9 @@ public sealed class TypedArrayCodecTests
 
     fixture.Runtime.Execute(runtime =>
     {
+      using var context = CodecTestContext.Create(runtime);
       using var source = fixture.Evaluate($"new {kind}(0)", "typed-empty.js");
-      using var view = DecodeKind(kind, source.Ref, runtime);
+      using var view = DecodeKind(kind, source.Ref, runtime, context);
       Assert.Equal(0, view.Length);
       Assert.Equal(0, view.WithReadOnlyBytes(bytes => bytes.Length));
       using var encoded = EncodeKind(view, runtime);
@@ -231,9 +236,10 @@ public sealed class TypedArrayCodecTests
 
     fixture.Runtime.Execute(runtime =>
     {
+      using var context = CodecTestContext.Create(runtime);
       using var source = fixture.Evaluate(
           $"globalThis.buf = new ArrayBuffer(32); globalThis.s = new {kind}(buf, 8, 2); s", "typed-encode.js");
-      using var view = DecodeKind(kind, source.Ref, runtime);
+      using var view = DecodeKind(kind, source.Ref, runtime, context);
       using var global = runtime.Global();
       using (var encoded = EncodeKind(view, runtime))
       {
@@ -261,12 +267,13 @@ public sealed class TypedArrayCodecTests
 
     fixture.Runtime.Execute(runtime =>
     {
+      using var context = CodecTestContext.Create(runtime);
       using var source = fixture.Evaluate(
           $"(() => {{ function Sub() {{}} Sub.prototype = Object.create({kind}.prototype); "
           + $"globalThis.Sub = Sub; return Reflect.construct({kind}, [4], Sub); }})()",
           "typed-subclass.js");
-      using var view = DecodeKind(kind, source.Ref, runtime);
-      using var viaAbstract = DecodeKind("TypedArray", source.Ref, runtime);
+      using var view = DecodeKind(kind, source.Ref, runtime, context);
+      using var viaAbstract = DecodeKind("TypedArray", source.Ref, runtime, context);
       Assert.Equal(4, view.Length);
       Assert.Equal(kind, viaAbstract.GetType().Name);
       return 0;
@@ -280,8 +287,9 @@ public sealed class TypedArrayCodecTests
     using var fixture = HermesRuntimeFixture.Create();
     var view = fixture.Runtime.Execute(runtime =>
     {
+      using var context = CodecTestContext.Create(runtime);
       using var source = fixture.Evaluate("globalThis.f = new Float32Array([1, 2]); f", "typed-async.js");
-      return Float32ArrayCodec.Decode(source.Ref, runtime, CodecTestContext.Unused);
+      return Float32ArrayCodec.Decode(source.Ref, runtime, context);
     });
     try
     {
@@ -310,6 +318,7 @@ public sealed class TypedArrayCodecTests
 
     fixture.Runtime.Execute(runtime =>
     {
+      using var context = CodecTestContext.Create(runtime);
       using var source = fixture.Evaluate(
           "Object.defineProperties(Object.create(Float32Array.prototype), { "
           + "buffer: { value: new ArrayBuffer(8) }, "
@@ -317,13 +326,13 @@ public sealed class TypedArrayCodecTests
           "typed-spoof.js");
       if (failingParameter is null)
       {
-        using var view = Float32ArrayCodec.Decode(source.Ref, runtime, CodecTestContext.Unused);
+        using var view = Float32ArrayCodec.Decode(source.Ref, runtime, context);
         Assert.Equal(2, view.Length);
       }
       else
       {
         var error = Assert.Throws<ArgumentOutOfRangeException>(
-            () => Float32ArrayCodec.Decode(source.Ref, runtime, CodecTestContext.Unused));
+            () => Float32ArrayCodec.Decode(source.Ref, runtime, context));
         Assert.Equal(failingParameter, error.ParamName);
       }
       return 0;
@@ -355,12 +364,13 @@ public sealed class TypedArrayCodecTests
 
     fixture.Runtime.Execute(runtime =>
     {
+      using var context = CodecTestContext.Create(runtime);
       foreach (var (field, value, problem) in rows)
       {
         using var source = fixture.Evaluate(
             $"Object.defineProperty(new {type}(new ArrayBuffer(16)), '{field}', {{ value: {value} }})",
             "typed-fields.js");
-        var error = Assert.Throws<NotTypedArrayException>(() => DecodeAny(type, source.Ref, runtime));
+        var error = Assert.Throws<NotTypedArrayException>(() => DecodeAny(type, source.Ref, runtime, context));
         Assert.Equal($"Expected {Article(type)} {type}, but got {Article(type)} {type} whose {problem}", error.Message);
         Assert.Equal("ERR_NOT_TYPED_ARRAY", error.Code);
       }
@@ -382,8 +392,9 @@ public sealed class TypedArrayCodecTests
 
     fixture.Runtime.Execute(runtime =>
     {
+      using var context = CodecTestContext.Create(runtime);
       using var source = fixture.Evaluate("Object.create(Float32Array.prototype)", "typed-bare-prototype.js");
-      Assert.Throws<InvalidOperationException>(() => Float32ArrayCodec.Decode(source.Ref, runtime, CodecTestContext.Unused));
+      Assert.Throws<InvalidOperationException>(() => Float32ArrayCodec.Decode(source.Ref, runtime, context));
       return 0;
     });
     fixture.WaitUntilIdle();
@@ -398,15 +409,16 @@ public sealed class TypedArrayCodecTests
 
     fixture.Runtime.Execute(runtime =>
     {
+      using var context = CodecTestContext.Create(runtime);
       fixture.Evaluate("globalThis.BigUint64Array = undefined; true", "typed-absent.js").Dispose();
 
       using var plain = fixture.Evaluate("({})", "typed-absent-plain.js");
       var rejected = Assert.Throws<NotTypedArrayException>(
-          () => BigUint64ArrayCodec.Decode(plain.Ref, runtime, CodecTestContext.Unused));
+          () => BigUint64ArrayCodec.Decode(plain.Ref, runtime, context));
       Assert.Equal("Expected a BigUint64Array, but got another object", rejected.Message);
 
       using var floats = fixture.Evaluate("new Float32Array(2)", "typed-absent-floats.js");
-      using var decoded = TypedArrayCodec.Decode(floats.Ref, runtime, CodecTestContext.Unused);
+      using var decoded = TypedArrayCodec.Decode(floats.Ref, runtime, context);
       Assert.IsType<Float32Array>(decoded);
 
       using var native = BigUint64Array.Allocate(1);
@@ -430,20 +442,24 @@ public sealed class TypedArrayCodecTests
     Assert.True(plain < fake, $"{plain} owned handles for a plain object, {fake} for a %TypedArray% object.");
   }
 
-  private static ulong CountOwnedHandles(HermesRuntimeFixture fixture, string source)
-  {
-    fixture.Runtime.Execute(runtime =>
-    {
-      using var value = fixture.Evaluate(source, "typed-cost.js");
-      fixture.ResetCounters();
-      var error = Assert.Throws<NotTypedArrayException>(
-          () => TypedArrayCodec.Decode(value.Ref, runtime, CodecTestContext.Unused));
-      Assert.Equal("Expected a typed array, such as a Uint8Array, but got another object", error.Message);
-      return 0;
-    });
-    fixture.WaitUntilIdle();
-    return (ulong)fixture.Counters.OwnedValuesCreatedLinked + fixture.Counters.OwnedValuesCreatedUnlinked;
-  }
+  private static ulong CountOwnedHandles(HermesRuntimeFixture fixture, string source) =>
+      fixture.Runtime.Execute(runtime =>
+      {
+        using var context = CodecTestContext.Create(runtime);
+        // A first decode fills what the context caches, so the count below is the cost of a call
+        // that a running app makes.
+        using (var warm = fixture.Evaluate("new Float32Array(1)", "typed-cost-warm.js"))
+        using (TypedArrayCodec.Decode(warm.Ref, runtime, context))
+        {
+        }
+
+        using var value = fixture.Evaluate(source, "typed-cost.js");
+        fixture.ResetCounters();
+        var error = Assert.Throws<NotTypedArrayException>(
+            () => TypedArrayCodec.Decode(value.Ref, runtime, context));
+        Assert.Equal("Expected a typed array, such as a Uint8Array, but got another object", error.Message);
+        return (ulong)fixture.Counters.OwnedValuesCreatedLinked + fixture.Counters.OwnedValuesCreatedUnlinked;
+      });
 
   [Theory]
   [MemberData(nameof(CodecRows))]
@@ -485,10 +501,11 @@ public sealed class TypedArrayCodecTests
     fixture.ResetCounters();
     fixture.Runtime.Execute(runtime =>
     {
+      using var context = CodecTestContext.Create(runtime);
       foreach (var (source, received, mismatch) in rows)
       {
         using var value = fixture.Evaluate(source, "typed-reject.js");
-        var error = Assert.ThrowsAny<CodedException>(() => DecodeAny(codec, value.Ref, runtime));
+        var error = Assert.ThrowsAny<CodedException>(() => DecodeAny(codec, value.Ref, runtime, context));
         Assert.Equal($"Expected {expected}, but got {received}", error.Message);
         Assert.IsType(mismatch ? typeof(TypedArrayKindMismatchException) : typeof(NotTypedArrayException), error);
         Assert.Equal(mismatch ? "ERR_TYPED_ARRAY_KIND_MISMATCH" : "ERR_NOT_TYPED_ARRAY", error.Code);
@@ -511,8 +528,9 @@ public sealed class TypedArrayCodecTests
 
     var view = fixture.Runtime.Execute(runtime =>
     {
+      using var context = CodecTestContext.Create(runtime);
       using var value = fixture.Evaluate(source, "typed-release.js");
-      return DecodeAny(codec, value.Ref, runtime);
+      return DecodeAny(codec, value.Ref, runtime, context);
     });
 
     fixture.ResetCounters();
@@ -545,10 +563,11 @@ public sealed class TypedArrayCodecTests
 
     fixture.Runtime.Execute(runtime =>
     {
+      using var context = CodecTestContext.Create(runtime);
       using var source = fixture.Evaluate(
           "globalThis.buf = new Uint8Array(16).map((_, i) => i).buffer; globalThis.s = new DataView(buf, 3, 5); s",
           "dataview-sub.js");
-      using var view = DataViewCodec.Decode(source.Ref, runtime, CodecTestContext.Unused);
+      using var view = DataViewCodec.Decode(source.Ref, runtime, context);
       Assert.Equal(3, view.ByteOffset);
       Assert.Equal(5, view.ByteLength);
       Assert.Equal(new byte[] { 3, 4, 5, 6, 7 }, view.ToArray());
@@ -572,11 +591,12 @@ public sealed class TypedArrayCodecTests
 
     fixture.Runtime.Execute(runtime =>
     {
+      using var context = CodecTestContext.Create(runtime);
       using var source = fixture.Evaluate(
           "(() => { function View() {} View.prototype = Object.create(DataView.prototype); "
           + "return Reflect.construct(DataView, [new ArrayBuffer(4)], View); })()",
           "dataview-subclass.js");
-      using var view = DataViewCodec.Decode(source.Ref, runtime, CodecTestContext.Unused);
+      using var view = DataViewCodec.Decode(source.Ref, runtime, context);
       Assert.Equal(4, view.ByteLength);
       return 0;
     });
@@ -592,10 +612,11 @@ public sealed class TypedArrayCodecTests
 
     fixture.Runtime.Execute(runtime =>
     {
+      using var context = CodecTestContext.Create(runtime);
       using var source = fixture.Evaluate(
           $"Object.defineProperty(new DataView(new ArrayBuffer(8)), '{field}', {{ value: {value} }})",
           "dataview-shadow.js");
-      Assert.Throws<ArgumentOutOfRangeException>(() => DataViewCodec.Decode(source.Ref, runtime, CodecTestContext.Unused));
+      Assert.Throws<ArgumentOutOfRangeException>(() => DataViewCodec.Decode(source.Ref, runtime, context));
       return 0;
     });
     fixture.WaitUntilIdle();
@@ -649,6 +670,7 @@ public sealed class TypedArrayCodecTests
 
     fixture.Runtime.Execute(runtime =>
     {
+      using var context = CodecTestContext.Create(runtime);
       using var source = fixture.Evaluate(
           "globalThis.calls = 0; globalThis.f = function () { return ++calls; }; new Float32Array(2)",
           "typed-guard.js");
@@ -656,7 +678,7 @@ public sealed class TypedArrayCodecTests
       using var functionValue = global.GetProperty("f");
       using var function = functionValue.AsFunction();
 
-      using (var view = Float32ArrayCodec.Decode(source.Ref, runtime, CodecTestContext.Unused))
+      using (var view = Float32ArrayCodec.Decode(source.Ref, runtime, context))
       {
         var inside = view.WithElements(_ =>
         {

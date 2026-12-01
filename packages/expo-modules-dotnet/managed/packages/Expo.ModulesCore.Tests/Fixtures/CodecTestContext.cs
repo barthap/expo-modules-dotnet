@@ -1,3 +1,5 @@
+using Expo.JSI;
+
 namespace Expo.ModulesCore.Tests.Fixtures;
 
 /// <summary>
@@ -8,4 +10,10 @@ namespace Expo.ModulesCore.Tests.Fixtures;
 internal static class CodecTestContext
 {
   public static DotnetRuntimeContext Unused => null!;
+
+  /// <summary>
+  /// Creates a real context on <paramref name="runtime"/>. Create it and dispose it with runtime
+  /// access, before the fixture is disposed.
+  /// </summary>
+  public static DotnetRuntimeContext Create(JavaScriptRuntime runtime) => new(runtime);
 }
