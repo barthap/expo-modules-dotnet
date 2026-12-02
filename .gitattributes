@@ -7,6 +7,9 @@
 *.sh text eol=lf
 *.py text eol=lf
 *.cs text eol=lf
+# cmake-format rejects CRLF, so CMake files stay LF on every platform.
+CMakeLists.txt text eol=lf
+*.cmake text eol=lf
 .envrc text eol=lf
 *.podspec text eol=lf
 *.xcode.env text eol=lf
