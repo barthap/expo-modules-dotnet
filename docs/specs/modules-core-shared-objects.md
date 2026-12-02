@@ -473,15 +473,14 @@ and scoped wrapper before returning.
 ### Requirement: Shared Objects Compose In Every Codec Position
 
 A valid concrete `[ExpoSharedObject]` class `T`, and `T?`, SHALL be accepted as
-a list element, a dictionary value, a record field, a nullable inner type, a
-callback argument, a callback result, an async result, and a typed event
-payload or a part of one, on modules and on shared objects, nested to any depth
-that the composite codecs allow. The class SHALL pass the same validity and
-module-ownership rules as in a direct position: module ownership is a
-declaration-level check, so it is the same in every position. Each element
-SHALL decode and encode through `SharedObjectCodec<T>` with the context of the
-binding that runs, so identity rules apply to each element as they do to a
-direct value.
+a list element, a dictionary value, a record field, a tuple element, a nullable
+inner type, a callback argument, a callback result, an async result, and a typed
+event payload or a part of one, on modules and on shared objects, nested to any
+depth that the composite codecs allow. The class SHALL pass the same validity
+and module-ownership rules as in a direct position: module ownership is a
+declaration-level check, so it is the same in every position. Each element SHALL
+decode and encode through `SharedObjectCodec<T>` with the context of the binding
+that runs, so identity rules apply to each element as they do to a direct value.
 
 `SharedObject`, `SharedRef<T>`, an authored abstract base, and an invalid
 shared-object class inside a composed type SHALL report `EXPOJSI023` with a
@@ -519,6 +518,13 @@ decoded, that element needs no cleanup.
   prototype
 - **AND** a second call that returns the same instances SHALL return strictly
   equal objects
+
+#### Scenario: Tuple with a shared object keeps identity
+- **GIVEN** a method `(Entry, int) Echo((Entry, int) pair)` for a concrete
+  shared-object class `Entry`
+- **WHEN** JavaScript passes `[entry, 1]`
+- **THEN** the first item of the result SHALL be the same JavaScript object
+- **AND** generated glue SHALL emit no `Release` for the tuple
 
 #### Scenario: Async result holds shared objects
 - **GIVEN** an async method returns `Task<IReadOnlyList<Entry>>` and completes

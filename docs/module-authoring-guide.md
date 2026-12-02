@@ -500,7 +500,8 @@ first read. `ExpoConstantsModule` exposes its values this way:
 - `[Constant]` needs `[JS]` (`EXPOJSI036`), no public or internal setter
   (`EXPOJSI037`), and a type that holds no leaf and no shared object
   (`EXPOJSI038`). A leaf is a `JavaScriptValue`, an `ArrayBuffer`, a
-  typed array, or a `DataView`, or a list, record, or union that holds one.
+  typed array, or a `DataView`, or a list, record, tuple, or union that holds
+  one.
 
 ### Naming conventions
 
@@ -542,6 +543,10 @@ compile-time codecs (`Expo.ModulesCore.Codecs`):
   `### Enums`.
 - `[Union]` types, for a value that JavaScript passes as one of several shapes.
   See `## Unions`.
+- C# tuples with two or more elements. An unlabeled tuple such as
+  `(int, string)` crosses as a JavaScript array of exactly that length; a tuple
+  with every element named crosses as an object with lower-camel property names.
+  See `### Tuples`.
 - `JavaScriptValue` directly, for cases the typed codecs don't cover. See
   "Leaf ownership" below and `docs/specs/managed-jsi-wrappers.md`.
 - `JavaScriptCallback<TResult>` / `JavaScriptCallback<TArgs, TResult>` for
@@ -633,6 +638,38 @@ C# default, while explicit `null` arrives as `null`. Only an explicit `?`
 annotation turns any of this on. In a file with `#nullable disable`, an
 unannotated reference keeps its strict codec.
 
+### Tuples
+
+A tuple with no element names crosses as a JavaScript array, and a tuple with
+every element named crosses as an object. Names cross in lower camel case, as
+record fields do:
+
+```csharp
+  // JavaScript: swap([1, 'a']) returns ['a', 1]
+  [JS]
+  public (string, int) Swap((int, string) pair) => (pair.Item2, pair.Item1);
+
+  // JavaScript: scale({ x: 1, y: 2 }, 3) returns { x: 3, y: 6 }
+  [JS]
+  public (double X, double Y) Scale((double X, double Y) point, double factor) =>
+      (point.X * factor, point.Y * factor);
+```
+
+A tuple works in every position a record works in: parameters, results,
+properties, record fields, lists, dictionaries, nullable values such as
+`(int, int)?`, events, shared objects, callback results, and union payloads.
+Tuples nest, and there is no upper limit on the element count.
+
+An unlabeled tuple decodes only from an array of exactly its length; any other
+length fails with
+`Expected an array of 2 elements for '(int, string)', but got 3 elements`. A
+labeled tuple reads each property once and ignores other properties. An element
+that is not nullable and not `JavaScriptValue` is required, and a missing one
+fails with the record message. A tuple with no elements (`ValueTuple`), with one
+element, with names on only some elements, or with two names that are equal in
+lower camel case fails the build with `EXPOJSI039`. `System.Tuple` and
+`KeyValuePair` are not supported.
+
 ### Closure arguments
 
 `JavaScriptCallback<TResult>` (zero arguments) and
@@ -649,6 +686,11 @@ let a `[JS]` method accept a JavaScript function and call back into it:
     return callback.Invoke(ValueTuple.Create($"C# sent {value}"));
   }
 ```
+
+`TArgs` is an argument list, not a value: `JavaScriptCallback<(int, int), int>`
+passes two arguments, and names on `TArgs` have no effect. To pass one tuple
+argument, wrap it: `JavaScriptCallback<ValueTuple<(int, int)>, int>` passes one
+array.
 
 The callback is retained and owned by the current `DotnetRuntimeContext`.
 Calling `Invoke` while already executing on the owning JavaScript runtime runs
@@ -958,7 +1000,7 @@ value:
 | `bool` | boolean |
 | numeric types, number enum | number |
 | `ArrayBuffer`, `byte[]`, `Memory<byte>`, `ReadOnlyMemory<byte>` | `ArrayBuffer` |
-| record, `IReadOnlyList<T>`, dictionary, typed array, `TypedArray`, `DataView` | object (an array is an object) |
+| record, `IReadOnlyList<T>`, dictionary, tuple, typed array, `TypedArray`, `DataView` | object (an array is an object) |
 | `JavaScriptValue` | any |
 | another `[Union]` | the kinds of its cases |
 
@@ -1485,7 +1527,7 @@ subset works. `Not yet` means it is not built.
 | Byte arrays | Supported | Supported | Differs: `byte[]` decodes from and encodes to `ArrayBuffer` only |
 | Array buffers | Supported | Not supported yet (in Kotlin, use a byte array) | Supported: `ArrayBuffer` |
 | Typed arrays | Supported | Supported | Differs: the eleven kinds, `TypedArray`, and `DataView`, which is a separate type; elements through span callbacks instead of an indexer |
-| Tuples | Supported | Not supported yet | Not yet: `ValueTuple` is only a callback argument list |
+| Tuples | Supported | Supported (`Pair` and `Triple`) | Differs: unlabeled tuples cross as arrays and labeled tuples as objects; names cross in lower camel case, and a missing required property fails before the element codec runs |
 | Closure arguments | Supported | Not supported yet | Partial: `JavaScriptCallback` as a parameter only |
 | JavaScript values as arguments | Supported | Supported | Partial: `JavaScriptValue` only |
 

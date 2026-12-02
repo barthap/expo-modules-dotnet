@@ -46,6 +46,13 @@ public sealed partial class HandleCountModule
   public void Take13(HandleCountRecord13 value)
   {
   }
+
+  // The callback result decodes through the owned Decode overload of its codec.
+  [JS]
+  public void TakeTupleResult(JavaScriptCallback<(int, string)> body) => body.Invoke();
+
+  [JS]
+  public void TakeIntResult(JavaScriptCallback<int> body) => body.Invoke();
 }
 
 internal sealed class HandleCountFixture : IDisposable

@@ -159,4 +159,26 @@ public sealed class HandleCountTests
       });
     }
   }
+
+  // A tuple callback result decodes through the owned overload: the array and each element wrapper
+  // it creates are released, so the tuple call leaves exactly as many unreleased handles as a
+  // leaf-free int twin (the retained callback itself is the same in both).
+  [Fact]
+  public void TupleCallbackResultLeavesNoExtraHandle()
+  {
+    using var fixture = HandleCountFixture.Create();
+
+    long Unreleased(string script)
+    {
+      fixture.Fixture.ResetCounters();
+      fixture.Run(script);
+      fixture.Fixture.WaitUntilIdle();
+      var c = fixture.Fixture.Counters;
+      return (long)c.OwnedValuesCreatedLinked + c.OwnedValuesCreatedUnlinked - c.ReleasedValues;
+    }
+
+    Assert.Equal(
+        Unreleased("m.takeIntResult(() => 1); undefined"),
+        Unreleased("m.takeTupleResult(() => [1, 'a']); undefined"));
+  }
 }

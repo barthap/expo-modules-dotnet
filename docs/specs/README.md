@@ -45,7 +45,7 @@ below:
   errors, and signature diagnostics.
 - `modules-core-properties.md`: Generated `[JS]` property accessors and
   `[Constant]` properties.
-- `modules-core-records-and-enums.md`: Record and string enum codecs.
+- `modules-core-records-and-enums.md`: Record, tuple, and string enum codecs.
 - `modules-core-codecs.md`: Typed conversion policy, leaf release protocol,
   binary codecs, and named unions.
 - `modules-core-nullable-and-collection-codecs.md`: Nullable reference and

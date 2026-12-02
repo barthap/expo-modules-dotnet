@@ -234,11 +234,12 @@ of the payload of the case it holds, under these same rules: an `ArrayBuffer`,
 typed array, `DataView`, or `JavaScriptValue` payload is a leaf, a list,
 dictionary, record, or union payload holds the leaves it contains, and other
 payloads hold none. A failed case attempt during decode holds nothing after it
-fails. A nullable callback parameter that decodes to `null` holds nothing. A
-non-null one is context-retained by `DotnetRuntimeContext`, never a leaf holder.
-A concrete `[ExpoSharedObject]` value, in a direct position or inside a list,
-dictionary, record, or nullable, is a borrowed shared object owned by the
-registry, never a leaf holder; a `null` one holds nothing.
+fails. A tuple value holds the leaves of its elements under these same rules. A
+nullable callback parameter that decodes to `null` holds nothing. A non-null one
+is context-retained by `DotnetRuntimeContext`, never a leaf holder. A concrete
+`[ExpoSharedObject]` value, in a direct position or inside a list, dictionary,
+record, tuple, or nullable, is a borrowed shared object owned by the registry,
+never a leaf holder; a `null` one holds nothing.
 
 Authored code SHALL follow four rules:
 
@@ -261,6 +262,13 @@ Authored code SHALL follow four rules:
   inputs, or a record that contains one
 - **WHEN** JavaScript calls it
 - **THEN** the call or the Promise SHALL produce that value
+- **AND** the leaf SHALL release exactly once
+
+#### Scenario: Returned tuple leaf belongs to generated glue
+- **GIVEN** a method returns `(JavaScriptValue, int)` built from one of its
+  inputs
+- **WHEN** JavaScript calls it
+- **THEN** the array SHALL hold that value
 - **AND** the leaf SHALL release exactly once
 
 #### Scenario: Async inputs live until settlement

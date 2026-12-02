@@ -225,10 +225,12 @@ public sealed partial class ExpoModulesGenerator
           eventCodec = AsCompositeChildCodec(GetCodecAt(property.Locations.FirstOrDefault(), payloadType, scratchDiagnostics, scratch));
           if (eventCodec is null)
           {
-            // A union from a referenced assembly and an invalid enum are reported here; the other
-            // scratch diagnostics stay dropped.
+            // @ref docs/specs/modules-core-events.md "Invalid Typed Events Are Build Diagnostics"
+            // A union from a referenced assembly, an invalid enum, and an invalid tuple are
+            // reported here; the other scratch diagnostics stay dropped.
             diagnostics.AddRange(scratchDiagnostics.Where(item =>
                 item.DescriptorId == ExpoModulesDiagnostics.InvalidUnionDeclaration.Id ||
+                item.DescriptorId == ExpoModulesDiagnostics.InvalidTuple.Id ||
                 IsEnumDeclarationDiagnostic(item.DescriptorId)));
             diagnostics.Add(CreateUnsupportedEventPayload(
                 moduleName,
@@ -423,6 +425,10 @@ public sealed partial class ExpoModulesGenerator
         return namedType.TypeArguments[0].SpecialType == SpecialType.System_String
             ? GetUnsupportedEventPayload(namedType.TypeArguments[1], visitedTypes)
             : null;
+      if (GetValueTupleElements(namedType) is { } tupleElements)
+        return tupleElements
+            .Select(element => GetUnsupportedEventPayload(element, visitedTypes))
+            .FirstOrDefault(reason => reason is not null);
       if (IsUnionType(namedType))
       {
         // A union is an abstract record with no record constructor; walk its case payloads.

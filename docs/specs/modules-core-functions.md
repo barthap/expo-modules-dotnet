@@ -116,6 +116,12 @@ directly, and encode return values through typed helpers.
 - **AND** callback argument and result values SHALL use generated
   `Expo.ModulesCore` codecs without runtime reflection or dynamic invocation
 - **AND** a callback argument or result type MAY hold leaves at any depth
+- **AND** names on the elements of `TArgs` SHALL have no effect on the
+  JavaScript arguments
+- **AND** an element of `TArgs` that is itself a tuple SHALL be one JavaScript
+  argument under
+  `### Requirement: Tuples Cross As JavaScript Arrays And Objects`
+  (`modules-core-records-and-enums.md`)
 
 #### Scenario: Retained callback is invoked from C#
 - **GIVEN** managed module code holds a retained `JavaScriptCallback`
@@ -462,7 +468,10 @@ or internal ordinary setter SHALL use `EXPOJSI037`; a private or protected
 setter SHALL NOT, because `[JS]` does not see it. `[Constant]` on a property
 whose type holds a leaf, or is or contains a shared-object type, SHALL use
 `EXPOJSI038`. These three IDs SHALL be the same on modules and on shared-object
-classes. Method-only meanings SHALL remain stable:
+classes. An invalid tuple SHALL report `EXPOJSI039` under
+`### Requirement: Invalid Tuples Are Build Diagnostics`
+(`modules-core-records-and-enums.md`) and the unsupported-type diagnostic of the
+position. Method-only meanings SHALL remain stable:
 `EXPOJSI004` covers unsupported or reserved method shapes, and `EXPOJSI005`
 covers duplicate method names.
 
@@ -547,8 +556,8 @@ covers duplicate method names.
 - **AND** generated source SHALL NOT call a missing `Encode` method
 
 #### Scenario: Static helper codec is used as a generic codec argument
-- **GIVEN** a list element, dictionary value, `Nullable<T>` inner type,
-  callback result, or callback-argument tuple element is a
+- **GIVEN** a list element, dictionary value, tuple element, `Nullable<T>` inner
+  type, callback result, or callback-argument tuple element is a
   `JavaScriptCallback` or a type that holds one, a nullable-reference inner
   type holds a `JavaScriptCallback` inside a list, dictionary, or record, or
   the annotated type is `JavaScriptValue?`
@@ -605,7 +614,7 @@ covers duplicate method names.
 
 #### Scenario: Constant of a leaf-bearing type
 - **GIVEN** a `[JS] [Constant]` property returns `ArrayBuffer`, `Uint8Array`,
-  `JavaScriptValue`, or a list, record, or union that holds one
+  `JavaScriptValue`, or a list, record, tuple, or union that holds one
 - **WHEN** the project is compiled
 - **THEN** the generator SHALL report `EXPOJSI038` naming the property and
   type
@@ -613,7 +622,7 @@ covers duplicate method names.
 
 #### Scenario: Constant of a shared-object type
 - **GIVEN** a `[JS] [Constant]` property whose type is a concrete shared
-  object, or a list, dictionary, nullable, or record that contains one
+  object, or a list, dictionary, nullable, record, or tuple that contains one
 - **WHEN** the project is compiled
 - **THEN** the generator SHALL report `EXPOJSI038` naming the property and
   type
