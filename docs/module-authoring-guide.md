@@ -1656,7 +1656,7 @@ subset works. `Not yet` means it is not built.
 | Array buffers | Supported | Not supported yet (in Kotlin, use a byte array) | Supported: `ArrayBuffer` |
 | Typed arrays | Supported | Supported | Differs: the eleven kinds, `TypedArray`, and `DataView`, which is a separate type; elements through span callbacks instead of an indexer |
 | Tuples | Supported | Supported (`Pair` and `Triple`) | Differs: unlabeled tuples cross as arrays and labeled tuples as objects; names cross in lower camel case, and a missing required property fails before the element codec runs |
-| Closure arguments | Supported | Not supported yet | Supported: `Action` and `Func` parameters |
+| Closure arguments | Supported | Supported | Supported: `Action` and `Func` parameters |
 | JavaScript values as arguments | Supported | Supported | Supported: `JavaScriptValue` and `JavaScriptObject` |
 | Free-form values | Supported | Supported | Differs: `object?`, `IReadOnlyList<object?>`, `IReadOnlyDictionary<string, object?>`; numbers decode as `double`; `Date`, `Map`, `Set`, `Error` and bigint are rejected |
 
@@ -1685,7 +1685,7 @@ subset works. `Not yet` means it is not built.
 | Record | positional `record` | `@Record` on a struct | `@Record` on a data class |
 | Enum | `enum`, `[EnumMember(Value = ...)]` for a raw value, `[JSEnum]` for numbers | enum that implements `Enumerable` | enum class that implements `Enumerable` |
 | Union | `[Union]` on an `abstract record` with nested `sealed record` cases | `@Union` on an enum | Not supported yet |
-| Closure argument | `Action` or `Func` parameter | closure | Not supported yet |
+| Closure argument | `Action` or `Func` parameter | closure | `JavaScriptFunction<T>` parameter |
 | Free-form value | `object?`, `IReadOnlyDictionary<string, object?>` | `Any`, `[String: Any]` | `Any?`, `Map<String, Any?>` |
 | App context | `DotnetRuntimeContext` | `appContext` | `androidContext`, `reactContext`, `context` |
 | Another module | Not yet | `appContext?.moduleRegistry.get(moduleWithName:)` | `context.module<T>()` |
