@@ -14,8 +14,9 @@ namespace Expo.ModulesCore.Codecs;
 // Android probe, which calls the intrinsic %TypedArray%.prototype[Symbol.toStringTag] getter, was
 // rejected: it rejects a prototype spoof that the view-range checks already make safe. A global that
 // is missing or of the wrong type at the first probe is no match for the life of the cache, so an
-// engine without one kind rejects that kind and keeps the others working. A global replaced or
-// added after the first probe is not seen.
+// engine without one kind rejects that kind and keeps the others working. The exception is
+// ProbeAnyKind, which needs the Uint8Array anchor and %TypedArray%.prototype: without either, it
+// finds no kind at all. A global replaced or added after the first probe is not seen.
 //
 // Every member runs with runtime access, on the thread that runs JavaScript, so the cache takes no
 // lock.
