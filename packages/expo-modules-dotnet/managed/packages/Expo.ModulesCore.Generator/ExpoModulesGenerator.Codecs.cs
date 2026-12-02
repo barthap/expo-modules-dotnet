@@ -566,7 +566,7 @@ public sealed partial class ExpoModulesGenerator
       return $"arguments.{argumentCountMember} <= {index} || arguments.GetValue({index}).Kind == global::Expo.JSI.JavaScriptValueKind.Undefined ? {parameter.DefaultValueExpression} : {decodeExpression}";
     }
 
-    // @ref docs/specs/modules-core-functions-and-properties.md "Trailing Nullable Parameters Are Optional"
+    // @ref docs/specs/modules-core-functions.md "Trailing Nullable Parameters Are Optional"
     // An omitted nullable parameter is null without reading the missing argument, because an
     // out-of-range GetValue throws. An explicit undefined or null still goes through the codec.
     return parameter.IsNullable

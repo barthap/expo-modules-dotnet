@@ -1726,7 +1726,7 @@ public sealed partial class ExpoModulesGenerator
   private static string GetRecordFieldPropertyLocalName(ExpoGeneratedRecordFieldModel field) =>
       $"{field.ParameterName}Value";
 
-  // @ref docs/specs/modules-core-functions-and-properties.md "Trailing Nullable Parameters Are Optional"
+  // @ref docs/specs/modules-core-functions.md "Trailing Nullable Parameters Are Optional"
   // The trailing run of defaulted or nullable parameters is optional. Counting every parameter
   // without a default would make a nullable parameter required when JavaScript leaves it out.
   private static int GetRequiredParameterCount(ExpoFunctionModel function) =>

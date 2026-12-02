@@ -502,7 +502,7 @@ default for omission or explicit JavaScript `undefined`. Explicit JavaScript
 `null` SHALL decode as C# `null`. A nullable reference parameter without a
 default SHALL decode explicit JavaScript `undefined` as C# `null`, and
 `### Requirement: Trailing Nullable Parameters Are Optional`
-(`modules-core-functions-and-properties.md`) says when it can be omitted. This
+(`modules-core-functions.md`) says when it can be omitted. This
 matches the existing optional nullable value-type behavior.
 
 #### Scenario: Optional nullable reference is omitted

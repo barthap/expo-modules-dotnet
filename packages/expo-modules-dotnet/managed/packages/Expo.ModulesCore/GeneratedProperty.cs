@@ -105,7 +105,7 @@ public static class GeneratedProperty
   /// <param name="name">The JavaScript property name.</param>
   /// <param name="enumerable">Whether the cached property is enumerable.</param>
   /// <param name="value">The encoded value that the getter also returns.</param>
-  // @ref docs/specs/modules-core-functions-and-properties.md "Constant Properties Read Their Getter Once"
+  // @ref docs/specs/modules-core-properties.md "Constant Properties Read Their Getter Once"
   // Reflect.defineProperty returns false for a frozen receiver where Object.defineProperty would
   // throw, so do not swap them: a frozen receiver must still get the value.
   public static void CacheConstant(

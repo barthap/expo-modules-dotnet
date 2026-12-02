@@ -13,7 +13,7 @@ Define the behavior of the `packages/expo-constants-dotnet` authored module.
 package. It SHALL expose exactly seven getter-only `[JS]` properties. All
 except `manifest` SHALL be `[Constant]`: after one successful read, later reads
 do not call the module (`### Requirement: Constant Properties Read Their Getter
-Once` in `modules-core-functions-and-properties.md`):
+Once` in `modules-core-properties.md`):
 
 | Property | Type | Source |
 | --- | --- | --- |

@@ -846,7 +846,7 @@ public sealed partial class ExpoModulesGenerator
         continue;
       }
 
-      // @ref docs/specs/modules-core-functions-and-properties.md "Constant Properties Read Their Getter Once"
+      // @ref docs/specs/modules-core-properties.md "Constant Properties Read Their Getter Once"
       // A constant is cached for the life of its JavaScript object, so it must not hold a leaf (a
       // buffer or value that C# code can still change) and must not hold a shared object (the cache
       // would return it after its release, where a plain getter fails loudly).
