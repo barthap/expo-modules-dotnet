@@ -908,6 +908,11 @@ extern "C" expo_jsi_value_result expo_jsi_testhost_evaluate_script(
   if (sourceUrlLength < 0 || (sourceUrl == nullptr && sourceUrlLength > 0)) {
     return makeErrorResult(5, "Invalid evaluate_script source URL.");
   }
+  // createOwnedValueHandle reads the bridge runtime handle, which
+  // release_bridge_runtime_handle deletes.
+  if (testhost->runtime == nullptr) {
+    return makeErrorResult(9, "Runtime handle is released.");
+  }
 
   try {
     auto script =
