@@ -137,7 +137,7 @@ public sealed class JavaScriptPromiseTests
     );
     var creation = Task.Run(() => fixture.Runtime.Execute(runtime =>
     {
-      Assert.Throws<InvalidOperationException>(() => runtime.CreatePromise());
+      Assert.Throws<JavaScriptException>(() => runtime.CreatePromise());
       return true;
     }), TestContext.Current.CancellationToken);
 
@@ -243,7 +243,7 @@ public sealed class JavaScriptPromiseTests
       using var promise = runtime.CreatePromise();
       using var value = runtime.CreateNumber(1);
 
-      Assert.Throws<InvalidOperationException>(() => promise.Resolve(value));
+      Assert.Throws<JavaScriptException>(() => promise.Resolve(value));
       promise.Resolve(value);
 
       using var callCount = fixture.Evaluate(
@@ -427,7 +427,7 @@ public sealed class JavaScriptPromiseTests
         {
           promise.Resolve(value);
         }
-        catch (InvalidOperationException ex)
+        catch (JavaScriptException ex)
         {
           capturedErrorText = ex.Message;
         }
@@ -565,7 +565,7 @@ public sealed class JavaScriptPromiseTests
         {
           promise.Resolve(value);
         }
-        catch (InvalidOperationException ex)
+        catch (JavaScriptException ex)
         {
           capturedErrorText = ex.Message;
         }

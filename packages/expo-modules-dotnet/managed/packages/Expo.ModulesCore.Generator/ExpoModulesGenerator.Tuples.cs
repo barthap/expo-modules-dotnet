@@ -35,6 +35,19 @@ public sealed partial class ExpoModulesGenerator
       return null;
     }
 
+    // @ref docs/specs/modules-core-records-and-enums.md "Invalid Tuples Are Build Diagnostics"
+    // A delegate element follows the record-field rule. It is read from the symbol like the shape,
+    // after it and before any element codec resolves, so the tuple adds no codec model.
+    if (GetTupleDelegateRejection(elementTypes, names) is { } delegateRejection)
+    {
+      diagnostics.Add(new ExpoDiagnosticModel(
+          ExpoModulesDiagnostics.InvalidTuple.Id,
+          codecs.UseSite,
+          new EquatableArray<string>(new[] { tupleType.ToDisplayString(), delegateRejection })
+      ));
+      return null;
+    }
+
     // Elements resolve in a fork, so a rejected tuple adds no codec model. No usage attribute is
     // passed: a usage-level [JSEnum] stops at a tuple as it stops at a record or a list.
     var fork = codecs.Fork();
@@ -93,16 +106,19 @@ public sealed partial class ExpoModulesGenerator
   // (CS0645) for a key over 125 characters. The provider dedupes by the full key, so a digest
   // collision emits two types with one name (CS0102) and can never merge two shapes.
   // string.GetHashCode is not stable between runs, so it cannot name a type.
-  private static string GetTupleCodecTypeName(string key)
+  private static string GetTupleCodecTypeName(string key) => GetDigestCodecTypeName("TupleCodec_", key);
+
+  // The first 16 bytes of the SHA-256 of the key, as uppercase hex, after a prefix. See the comment
+  // above GetTupleCodecTypeName for why a digest names a generated codec.
+  private static string GetDigestCodecTypeName(string prefix, string key)
   {
     using var sha256 = System.Security.Cryptography.SHA256.Create();
     var hash = sha256.ComputeHash(Encoding.UTF8.GetBytes(key));
-    var builder = new StringBuilder("TupleCodec_", 43);
+    var builder = new StringBuilder(prefix, prefix.Length + 32);
     for (var index = 0; index < 16; index++)
     {
       builder.Append(hash[index].ToString("X2", CultureInfo.InvariantCulture));
     }
-
     return builder.ToString();
   }
 

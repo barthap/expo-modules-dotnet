@@ -648,6 +648,48 @@ public sealed unsafe class JavaScriptRuntime
   }
 
   /// <summary>
+  /// Returns a task that completes when a JavaScript value settles. The fulfilment value goes to
+  /// <c>onFulfilled</c> as it is.
+  /// </summary>
+  /// <remarks>
+  /// <para>
+  /// Requires runtime access and throws <see cref="InvalidOperationException"/> without it. Every
+  /// other failure faults the returned task. It does not take ownership of <paramref name="value"/>
+  /// and holds no owned JavaScript value after it returns.
+  /// </para>
+  /// <para>
+  /// A value that is not an object, a function or an ArrayBuffer completes the task with
+  /// <paramref name="onFulfilled"/> at once. For any other value <c>then</c> is read exactly once.
+  /// When it is not a function, the task completes with <paramref name="onFulfilled"/> at once. When
+  /// it is, it is called with two host functions, and the task completes when one of them is called
+  /// first: a fulfilment runs <paramref name="onFulfilled"/> on the JavaScript thread with a scoped
+  /// ref to the value, and a rejection faults the task with a <see cref="JavaScriptException"/> that
+  /// holds the reason's message, and its string <c>code</c> and <c>stack</c>. Later calls read
+  /// nothing. A canceled token cancels the task on the canceling thread without entering JSI.
+  /// Runtime teardown, or JavaScript collecting an unsettled thenable, faults the task with
+  /// <see cref="InvalidOperationException"/>. Continuations run asynchronously.
+  /// </para>
+  /// <para>
+  /// A custom thenable that resolves with another thenable is not flattened. A spec-compliant
+  /// promise flattens by itself.
+  /// </para>
+  /// </remarks>
+  public Task<T> AwaitAsync<T>(
+      JavaScriptValue value,
+      Func<JavaScriptRuntime, JavaScriptValueRef, T> onFulfilled,
+      CancellationToken cancellationToken = default)
+  {
+    ArgumentNullException.ThrowIfNull(value);
+    ArgumentNullException.ThrowIfNull(onFulfilled);
+    if (!HasExclusiveRuntimeAccess)
+    {
+      throw new InvalidOperationException("Awaiting a JavaScript value requires runtime access.");
+    }
+
+    return JavaScriptThenable.Await(this, value, onFulfilled, cancellationToken);
+  }
+
+  /// <summary>
   /// Executes managed work synchronously on the JavaScript runtime.
   /// </summary>
   /// <remarks>

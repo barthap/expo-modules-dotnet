@@ -129,6 +129,7 @@ public sealed partial class ExpoModulesGenerator
         new EquatableArray<ExpoGeneratedRecordCodecModel>(codecs.Records),
         new EquatableArray<ExpoGeneratedUnionCodecModel>(codecs.Unions),
         new EquatableArray<ExpoGeneratedTupleCodecModel>(codecs.Tuples),
+        new EquatableArray<ExpoGeneratedDelegateCodecModel>(codecs.Delegates),
         new EquatableArray<ExpoGeneratedEnumCodecModel>(codecs.Enums),
         new EquatableArray<ExpoDiagnosticModel>(diagnostics)
     );
@@ -475,6 +476,14 @@ public sealed partial class ExpoModulesGenerator
 
       // Validate the generated return path before collecting parameters.
       var isAsync = TryGetTaskResultType(member.ReturnType, out var asyncResultType);
+      var resultPositionType = isAsync ? asyncResultType : member.ReturnsVoid ? null : member.ReturnType;
+      if (resultPositionType is not null && FindDelegate(resultPositionType) is { } resultDelegate)
+      {
+        diagnostics.Add(CreateDelegatePosition(
+            member.Name, resultDelegate, isAsync ? "an async result type" : "a return type",
+            GetTypeLocationOrMember(resultPositionType, member)));
+        continue;
+      }
       var asyncReturnsVoid = isAsync && asyncResultType is null;
       var asyncResultTypeName = asyncResultType is null ? string.Empty : GetCodecTypeArgumentName(asyncResultType);
       var asyncResultPassingKind = GetReturnPassingKind(asyncResultType);
@@ -634,6 +643,13 @@ public sealed partial class ExpoModulesGenerator
       foreach (var parameter in member.Parameters)
       {
         var passingKind = GetParameterPassingKind(parameter.Type);
+        if (passingKind == ExpoParameterPassingKind.Codec && !IsDelegateType(parameter.Type) &&
+            FindDelegate(parameter.Type) is { } nestedDelegate)
+        {
+          diagnostics.Add(CreateDelegatePosition(
+              member.Name, nestedDelegate, $"a type argument of parameter '{parameter.Name}'", parameter.Locations.FirstOrDefault()));
+          continue;
+        }
         ExpoCodecDescriptor? parameterCodec;
         if (passingKind == ExpoParameterPassingKind.Codec &&
             TryAnalyzeSharedObjectBoundaryType(
@@ -663,6 +679,12 @@ public sealed partial class ExpoModulesGenerator
         }
         if (passingKind == ExpoParameterPassingKind.Codec && parameterCodec is null)
         {
+          if (IsDelegateType(parameter.Type))
+          {
+            diagnostics.Add(CreateUnsupportedCallbackDelegate(parameter, member.Name, codecs));
+            continue;
+          }
+
           var descriptor = IsJavaScriptCallbackType(parameter.Type)
               ? ExpoModulesDiagnostics.UnsupportedCallbackCodec
               : ExpoModulesDiagnostics.UnsupportedParameterType;
@@ -804,6 +826,13 @@ public sealed partial class ExpoModulesGenerator
             member.Locations.FirstOrDefault(),
             new EquatableArray<string>(new[] { member.Name })
         ));
+        continue;
+      }
+
+      if (FindDelegate(member.Type) is { } propertyDelegate)
+      {
+        diagnostics.Add(CreateDelegatePosition(
+            member.Name, propertyDelegate, "a property type", GetTypeLocationOrMember(member.Type, member)));
         continue;
       }
 

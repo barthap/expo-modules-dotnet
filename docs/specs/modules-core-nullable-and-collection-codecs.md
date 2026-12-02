@@ -585,3 +585,49 @@ collections, callbacks, and typed event payloads.
 - **WHEN** generated binding or event glue converts the value
 - **THEN** it SHALL use the same nullable codec composition as module methods
 - **AND** C# `null` SHALL encode as JavaScript `null`
+
+### Requirement: Nullish Delegate Parameters Decode To Null Without Retention
+
+The nullable form of every supported delegate type SHALL be accepted in each
+position that accepts the non-null form, including with an authored `= null`
+default. It SHALL resolve to a generated nullable delegate codec that is
+`StaticHelper`, `DecodeOnly` and `ContextRetained`. JavaScript `null` and
+`undefined` SHALL decode to C# `null` without a call to `AsFunction` and without
+a registration with the context. A function SHALL decode through the non-null
+delegate codec unchanged. A nullable delegate in any other position SHALL report
+the diagnostic of the non-null form (`modules-core-callbacks.md`).
+
+A trailing nullable delegate parameter is optional under `### Requirement:
+Trailing Nullable Parameters Are Optional` (`modules-core-functions.md`), with
+no new rule. A delegate type and its nullable form get two codecs, because the
+nullable codec returns `null` before it reads the function.
+
+#### Scenario: Nullish delegate reaches authored code as null
+
+- **GIVEN** `bool Optional(Action<string>? callback = null)` that calls the
+  delegate when it is not null and returns whether it was not null
+- **WHEN** JavaScript passes `null`, passes `undefined`, or omits the argument
+- **THEN** the call SHALL return `false`
+- **AND** the retained callback count SHALL NOT change
+
+#### Scenario: Function for a nullable delegate
+
+- **GIVEN** the same method
+- **WHEN** JavaScript passes a function
+- **THEN** the function SHALL receive `'called'` and the call SHALL return
+  `true`
+- **AND** the retained callback count SHALL rise by one
+
+#### Scenario: Non-function for a nullable delegate
+
+- **GIVEN** a required `Func<int, int>?` parameter
+- **WHEN** JavaScript passes `5`
+- **THEN** the call SHALL throw a JavaScript error from the function check
+- **AND** the retained callback count SHALL NOT change
+
+#### Scenario: Nullable Task delegate
+
+- **GIVEN** a `Func<int, Task<int>>?` parameter
+- **WHEN** JavaScript passes `null` and then `async (x) => x * 2`
+- **THEN** authored code SHALL receive `null` and then a delegate whose task
+  completes with the doubled value

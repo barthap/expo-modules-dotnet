@@ -18,6 +18,7 @@ internal sealed record ExpoSharedObjectModel(
     EquatableArray<ExpoGeneratedRecordCodecModel> RecordCodecs,
     EquatableArray<ExpoGeneratedUnionCodecModel> UnionCodecs,
     EquatableArray<ExpoGeneratedTupleCodecModel> TupleCodecs,
+    EquatableArray<ExpoGeneratedDelegateCodecModel> DelegateCodecs,
     EquatableArray<ExpoGeneratedEnumCodecModel> EnumCodecs,
     EquatableArray<ExpoDiagnosticModel> Diagnostics);
 

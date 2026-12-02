@@ -1,3 +1,4 @@
+using Expo.JSI;
 using Expo.ModulesCore.Tests.Fixtures;
 using Xunit;
 
@@ -68,5 +69,28 @@ public sealed class CreateJavaScriptErrorTests
 
     Assert.Contains("code setter failed", exception.Message);
     Assert.Equal(tracked, fixture.Counters.OwnedValuesTracked);
+  }
+
+  [Fact]
+  public void AJavaScriptExceptionKeepsItsCodeAndNotItsStack()
+  {
+    using var fixture = HermesRuntimeFixture.Create();
+
+    fixture.Runtime.Execute(runtime =>
+    {
+      using var coded = GeneratedFunction.CreateJavaScriptError(
+          runtime, new JavaScriptException("nope", "E_NOPE", "at f (x.js:1:1)"));
+      using var plain = GeneratedFunction.CreateJavaScriptError(runtime, new JavaScriptException("nope"));
+      using var codedObject = coded.AsObject();
+      using var plainObject = plain.AsObject();
+      using var code = codedObject.GetProperty("code");
+      using var message = codedObject.GetProperty("message");
+      using var plainCode = plainObject.GetProperty("code");
+
+      Assert.Equal("E_NOPE", code.AsString());
+      Assert.Equal("nope", message.AsString());
+      Assert.True(plainCode.Kind == JavaScriptValueKind.Undefined);
+      return true;
+    });
   }
 }

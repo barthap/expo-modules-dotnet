@@ -604,12 +604,20 @@ internal readonly unsafe struct ExpoJsiApi
 
   private static void ThrowNativeError(ExpoJsiError error, string fallback)
   {
+    var code = error.Code;
     var message = error.GetMessageAndRelease();
+    // @ref docs/specs/runtime-and-abi.md "ABI Entries Report JavaScript Exceptions Distinctly"
+    // Only this code means that JavaScript threw. Its message is the thrown message as is, also when
+    // it is empty, so the fallback never replaces it.
+    if (code == ExpoJsiErrorCodes.JavaScriptException)
+    {
+      throw new JavaScriptException(message);
+    }
     if (string.IsNullOrEmpty(message))
     {
       message = fallback;
     }
-    throw new InvalidOperationException($"Native JSI error {error.Code}: {message}");
+    throw new InvalidOperationException($"Native JSI error {code}: {message}");
   }
 
   public ExpoJsiValueResult GetGlobal(ExpoJsiRuntimeHandle runtimeHandle)
@@ -1028,5 +1036,5 @@ internal readonly unsafe struct ExpoJsiApi
   public void ReleaseMutableBuffer(ExpoJsiMutableBufferHandle handle) => MutableBufferRelease(handle);
 
   public static uint ExpectedSize => (uint)sizeof(ExpoJsiApi);
-  public const uint ExpectedVersion = 26;
+  public const uint ExpectedVersion = 27;
 }

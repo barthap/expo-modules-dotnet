@@ -44,6 +44,12 @@ public sealed class JavaScriptCallback<TResult> : IDisposable
 
   public TResult Invoke() => inner.Invoke(default);
 
+  /// <summary>
+  /// Calls the function and returns a task for its result. See
+  /// <see cref="JavaScriptCallback{TArgs, TResult}.InvokeAndAwaitAsync"/>.
+  /// </summary>
+  public Task<TResult> InvokeAndAwaitAsync() => inner.InvokeAndAwaitAsync(default);
+
   public Task<TResult> InvokeAsync(CancellationToken cancellationToken = default) =>
       inner.InvokeAsync(default, cancellationToken);
 
@@ -57,8 +63,12 @@ public sealed class JavaScriptCallback<TArgs, TResult> : IDisposable, IRuntimeCo
   private readonly JavaScriptFunction function;
   private readonly Func<TArgs, JavaScriptRuntime, DotnetRuntimeContext, JavaScriptValue[]> encodeArgs;
   private readonly Func<JavaScriptValue, JavaScriptRuntime, DotnetRuntimeContext, TResult> decodeResult;
+  private const string RuntimeContextDisposedMessage = "The JavaScript runtime context has been disposed.";
+
   private bool disposed;
-  private bool runtimeContextDisposed;
+  private volatile bool runtimeContextDisposed;
+  private CancellationTokenSource? teardown;
+  private int tornDown;
 
   private JavaScriptCallback(
       DotnetRuntimeContext context,
@@ -132,6 +142,36 @@ public sealed class JavaScriptCallback<TArgs, TResult> : IDisposable, IRuntimeCo
     );
   }
 
+  /// <summary>
+  /// Calls the function and returns a task for its result. When the function returns a thenable, the
+  /// task completes when it settles; a rejection faults it with <see cref="JavaScriptException"/>.
+  /// </summary>
+  /// <remarks>
+  /// With runtime access the call runs inline; without it, the call is scheduled through the owning
+  /// runtime and the method never blocks. It never throws: every failure faults the task. Context
+  /// teardown faults a pending task with <see cref="InvalidOperationException"/>; an explicit
+  /// <see cref="Dispose"/> does not. Continuations of a task that completes later run asynchronously,
+  /// without runtime access.
+  /// </remarks>
+  public Task<TResult> InvokeAndAwaitAsync(TArgs args)
+  {
+    try
+    {
+      ThrowIfDisposed();
+      var runtime = context.Runtime;
+      if (runtime.HasExclusiveRuntimeAccess)
+      {
+        return CallAndAwait(args, runtime);
+      }
+
+      return runtime.ExecuteAsync(scheduled => CallAndAwait(args, scheduled)).Unwrap();
+    }
+    catch (Exception exception)
+    {
+      return Task.FromException<TResult>(exception);
+    }
+  }
+
   public void Dispose()
   {
     if (disposed)
@@ -145,6 +185,11 @@ public sealed class JavaScriptCallback<TArgs, TResult> : IDisposable, IRuntimeCo
 
   void IRuntimeContextRetainedCallback.DisposeFromRuntimeContext()
   {
+    // @ref docs/specs/modules-core-callbacks.md "Task Delegates Await Returned Thenables"
+    // Cancel first: a callback that was disposed explicitly can still have a pending await, and the
+    // disposed check below returns early for it.
+    Interlocked.Exchange(ref tornDown, 1);
+    Volatile.Read(ref teardown)?.Cancel();
     if (disposed)
     {
       return;
@@ -173,11 +218,105 @@ public sealed class JavaScriptCallback<TArgs, TResult> : IDisposable, IRuntimeCo
     }
   }
 
+  private Task<TResult> CallAndAwait(TArgs args, JavaScriptRuntime runtime)
+  {
+    ThrowIfDisposed();
+    var encodedArgs = encodeArgs(args, runtime, context);
+    JavaScriptValue result;
+    try
+    {
+      result = function.Call(encodedArgs);
+    }
+    finally
+    {
+      foreach (var encodedArg in encodedArgs)
+      {
+        encodedArg.Dispose();
+      }
+    }
+
+    // AwaitAsync does not take ownership of the result.
+    using (result)
+    {
+      return FaultOnTeardown(runtime.AwaitAsync(result, DecodeFulfilment, TeardownToken()));
+    }
+  }
+
+  // The decoder takes an owned value, as in InvokeCore, so the public FromFunction signature stays.
+  private TResult DecodeFulfilment(JavaScriptRuntime runtime, JavaScriptValueRef value)
+  {
+    // tornDown is set first by every teardown, also for a callback that was disposed explicitly,
+    // which leaves runtimeContextDisposed unset.
+    if (Volatile.Read(ref tornDown) != 0)
+    {
+      throw new InvalidOperationException(RuntimeContextDisposedMessage);
+    }
+
+    using var owned = value.Retain();
+    return decodeResult(owned, runtime, context);
+  }
+
+  // One token source per callback that awaits, created on first use. Teardown can run before the
+  // source exists, so a new source checks the flag after it is published. Both sides use full
+  // fences, so at least one of them sees the other.
+  private CancellationToken TeardownToken()
+  {
+    var source = Volatile.Read(ref teardown);
+    if (source is null)
+    {
+      var created = new CancellationTokenSource();
+      source = Interlocked.CompareExchange(ref teardown, created, null) ?? created;
+      if (!ReferenceEquals(source, created))
+      {
+        created.Dispose();
+      }
+    }
+
+    if (Volatile.Read(ref tornDown) != 0)
+    {
+      source.Cancel();
+    }
+    return source.Token;
+  }
+
+  // A cancellation by the teardown token is the context teardown; the caller sees it as such.
+  private static Task<TResult> FaultOnTeardown(Task<TResult> awaited)
+  {
+    if (awaited.IsCompleted && !awaited.IsCanceled)
+    {
+      return awaited;
+    }
+
+    var completion = new TaskCompletionSource<TResult>(TaskCreationOptions.RunContinuationsAsynchronously);
+    awaited.ContinueWith(
+        static (task, state) =>
+        {
+          var target = (TaskCompletionSource<TResult>)state!;
+          if (task.IsCanceled)
+          {
+            target.TrySetException(new InvalidOperationException(RuntimeContextDisposedMessage));
+          }
+          else if (task.IsFaulted)
+          {
+            target.TrySetException(task.Exception!.InnerExceptions);
+          }
+          else
+          {
+            target.TrySetResult(task.Result);
+          }
+        },
+        completion,
+        CancellationToken.None,
+        TaskContinuationOptions.ExecuteSynchronously,
+        TaskScheduler.Default);
+    return completion.Task;
+  }
+
   private void ThrowIfDisposed()
   {
     if (runtimeContextDisposed)
     {
-      throw new InvalidOperationException("The JavaScript runtime context has been disposed.");
+      throw new InvalidOperationException(RuntimeContextDisposedMessage);
     }
 
     ObjectDisposedException.ThrowIf(disposed, this);

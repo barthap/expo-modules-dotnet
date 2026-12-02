@@ -79,10 +79,9 @@ public sealed class FreeFormRuntimeFactsTests
       using var value = fixture.Evaluate("({ get a() { throw new Error('boom'); } })", "free-form-getter.js");
       using var target = value.AsObject();
 
-      var error = Assert.Throws<InvalidOperationException>(() => target.GetProperty("a"));
+      var error = Assert.Throws<JavaScriptException>(() => target.GetProperty("a"));
 
-      Assert.StartsWith("Native JSI error 52: ", error.Message, StringComparison.Ordinal);
-      Assert.Contains("boom", error.Message, StringComparison.Ordinal);
+      Assert.Equal("boom", error.Message);
       return true;
     });
   }
@@ -104,10 +103,9 @@ public sealed class FreeFormRuntimeFactsTests
       using var keysValue = objectConstructor.GetProperty("keys");
       using var keys = keysValue.AsFunction();
 
-      var error = Assert.Throws<InvalidOperationException>(() => keys.Call(target));
+      var error = Assert.Throws<JavaScriptException>(() => keys.Call(target));
 
-      Assert.StartsWith("Native JSI error ", error.Message, StringComparison.Ordinal);
-      Assert.Contains("boom", error.Message, StringComparison.Ordinal);
+      Assert.Equal("boom", error.Message);
       return true;
     });
   }

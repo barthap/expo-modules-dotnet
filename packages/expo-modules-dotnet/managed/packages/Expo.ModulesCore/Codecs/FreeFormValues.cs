@@ -232,7 +232,9 @@ internal sealed class FreeFormValues : IDisposable
       using var copy = slice!.CallWithThis(target);
       return copy.AsArray();
     }
-    catch (InvalidOperationException error)
+    // A JavaScript throw reaches managed code as JavaScriptException; a native failure keeps
+    // InvalidOperationException. Both end the traversal with the read error and the path.
+    catch (Exception error) when (error is JavaScriptException or InvalidOperationException)
     {
       throw Fail(ReadFailed, error);
     }
@@ -245,7 +247,7 @@ internal sealed class FreeFormValues : IDisposable
     {
       tag = toStringFunction!.CallWithThis(target);
     }
-    catch (InvalidOperationException error)
+    catch (Exception error) when (error is JavaScriptException or InvalidOperationException)
     {
       throw Fail(ReadFailed, error);
     }
@@ -262,7 +264,7 @@ internal sealed class FreeFormValues : IDisposable
     {
       return function.Call(argument);
     }
-    catch (InvalidOperationException error)
+    catch (Exception error) when (error is JavaScriptException or InvalidOperationException)
     {
       throw Fail(ReadFailed, error);
     }
@@ -274,7 +276,7 @@ internal sealed class FreeFormValues : IDisposable
     {
       return owner.GetProperty(name);
     }
-    catch (InvalidOperationException error)
+    catch (Exception error) when (error is JavaScriptException or InvalidOperationException)
     {
       throw Fail(ReadFailed, error);
     }

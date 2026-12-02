@@ -403,6 +403,7 @@ public sealed partial class ExpoModulesGenerator
     try
     {
       if (IsJavaScriptCallbackType(typeSymbol)) return "it contains JavaScriptCallback, which is decode-only";
+      if (IsDelegateType(typeSymbol)) return "it contains a delegate, which is decode-only";
       var typeName = typeSymbol.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
       if (typeName == JavaScriptValueMetadataName)
       {

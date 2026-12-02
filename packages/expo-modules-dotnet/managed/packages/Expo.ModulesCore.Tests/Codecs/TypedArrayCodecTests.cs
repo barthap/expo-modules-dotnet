@@ -396,7 +396,7 @@ public sealed class TypedArrayCodecTests
     {
       using var context = CodecTestContext.Create(runtime);
       using var source = fixture.Evaluate("Object.create(Float32Array.prototype)", "typed-bare-prototype.js");
-      Assert.Throws<InvalidOperationException>(() => Float32ArrayCodec.Decode(source.Ref, runtime, context));
+      Assert.Throws<JavaScriptException>(() => Float32ArrayCodec.Decode(source.Ref, runtime, context));
       return 0;
     });
     fixture.WaitUntilIdle();

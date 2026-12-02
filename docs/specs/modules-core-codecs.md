@@ -73,9 +73,24 @@ Encoding a null class record SHALL fail with a catchable JavaScript error.
 codec, so its `Release` has no null guard. `SharedObjectCodec<T>` SHALL be an
 ordinary `IJavaScriptCodec<T>` with the default empty `Release`: the registry
 owns shared objects. `JavaScriptCallbackCodec`,
-`NullableJavaScriptCallbackCodec`, and `SharedObjectBaseCodec<TBase>` are static
-classes with no `Release`: the runtime context retains callbacks and the
-registry owns shared objects.
+`NullableJavaScriptCallbackCodec`, generated delegate codecs and their nullable
+forms, and `SharedObjectBaseCodec<TBase>` are static classes with no `Release`:
+the runtime context retains callbacks and the registry owns shared objects.
+`IgnoredResultCodec` SHALL be an ordinary `IJavaScriptCodec<ValueTuple>` with
+the
+default empty `Release`. A second callback class without a result was rejected
+because it duplicates invoke, dispose and retention; the generator selects
+`IgnoredResultCodec` only inside a delegate codec, because a bare `ValueTuple`
+is
+a tuple value (`EXPOJSI039`).
+
+#### Scenario: Delegate codecs release nothing at invocation end
+- **GIVEN** a `[JS]` method with an `Action<ArrayBuffer>` parameter and a
+  `Func<int, Task>?` parameter
+- **WHEN** the generator runs
+- **THEN** the generated binding SHALL contain no `Release` call for either
+  parameter
+- **AND** the delegates' functions SHALL be released only at context teardown
 
 #### Scenario: A missing override leaks
 - **GIVEN** a composite codec over `ArrayBufferCodec`, holding JS-created
@@ -160,6 +175,7 @@ local declarations and helper type arguments.
 | Record with any `HoldsLeaves` field | `JavaScriptCodec` | `HoldsLeaves` |
 | Tuple with any `HoldsLeaves` element | `JavaScriptCodec` | `HoldsLeaves` |
 | `JavaScriptCallback<...>` and `JavaScriptCallback<...>?` | `StaticHelper` | `ContextRetained` |
+| Supported `Action` and `Func` delegate parameter and its nullable form | `StaticHelper` | `ContextRetained` |
 | `[ExpoSharedObject]` class `T` and `T?`, in every position | `JavaScriptCodec` | `Borrowed` |
 | List, dictionary, nullable, record, or tuple over shared objects and no leaf | `JavaScriptCodec` | `Borrowed` |
 | Authored abstract base `TBase` (direct parameter only; decode-only `SharedObjectBaseCodec<TBase>`) | `StaticHelper` | `Borrowed` |
@@ -413,7 +429,8 @@ When JavaScript throws during the traversal, from a getter, a Proxy trap, a
 `Symbol.toStringTag` getter or a `length` getter, decoding SHALL throw
 `InvalidOperationException` with the read-error message and the path of the
 value it was reading, and with the exception from `Expo.JSI` as the
-`InnerException`. No exception from a JavaScript call or property read SHALL
+`InnerException`, which is a `JavaScriptException` for a JavaScript throw. No
+exception from a JavaScript call or property read SHALL
 leave the traversal without this wrap. In JavaScript the `Error` message is the
 `Message` followed by the cause chain of `### Requirement: Module Failures
 Become JavaScript Errors` (`modules-core-functions.md`), so it shows the path
@@ -978,10 +995,14 @@ not reported, as later list cases after such a record are not.
   two, a non-sealed case, a case with `string Value = ""`, a case with
   `string? Value`, a case with a shared-object payload, a case with a
   `JavaScriptCallback<int>` payload, a case `Address(Uri Value)` declared next
-  to a case named `Uri`, and a top-level record that derives from the union
+  to a case named `Uri`, a case with a `Func<int>` payload, and a top-level
+  record that derives from the union
 - **WHEN** the generator runs
 - **THEN** it SHALL report `EXPOJSI030` for each, naming the case or type, the
   union, and the reason
+- **AND** the `Func<int>` case SHALL report the reason `its payload type
+  'System.Func<int>' contains a delegate, which is supported only as a method or
+  constructor parameter`
 - **AND** the no-parameter message SHALL point to an `enum` payload, the
   two-parameter message SHALL point to a record payload, and the nullable
   message SHALL point to a nullable union at the use site

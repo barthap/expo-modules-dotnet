@@ -145,6 +145,19 @@ public sealed partial class ExpoModulesGenerator
       }
     }
 
+    var emittedDelegateTypes = new HashSet<string>(StringComparer.Ordinal);
+    foreach (var delegateCodec in moduleModels
+                 .SelectMany(module => module.DelegateCodecs.Values)
+                 .Concat(moduleModels.SelectMany(module =>
+                     GetEmittableClasses(module).SelectMany(sharedObject => sharedObject.DelegateCodecs.Values))))
+    {
+      // Deduped by the full key, never by the codec type name or the CLR type.
+      if (emittedDelegateTypes.Add(delegateCodec.DelegateTypeName))
+      {
+        EmitDelegateCodec(builder, delegateCodec);
+      }
+    }
+
     var emittedEnumTypes = new HashSet<string>(StringComparer.Ordinal);
     foreach (var enumCodec in moduleModels
                  .SelectMany(module => module.EnumCodecs.Values)
@@ -824,6 +837,8 @@ public sealed partial class ExpoModulesGenerator
       "EXPOJSI037" => ExpoModulesDiagnostics.ConstantWithSetter,
       "EXPOJSI038" => ExpoModulesDiagnostics.UnsupportedConstantType,
       "EXPOJSI039" => ExpoModulesDiagnostics.InvalidTuple,
+      "EXPOJSI040" => ExpoModulesDiagnostics.UnsupportedCallbackDelegate,
+      "EXPOJSI041" => ExpoModulesDiagnostics.CallbackDelegateInUnsupportedPosition,
       _ => throw new InvalidOperationException($"Unknown diagnostic descriptor: {model.DescriptorId}"),
     };
     return Diagnostic.Create(descriptor, model.Location, model.Arguments.Values.Cast<object>().ToArray());
@@ -1430,6 +1445,52 @@ public sealed partial class ExpoModulesGenerator
           codec.Fields.Values,
           codec.IsValueType,
           $"new {codec.RecordTypeName}({string.Join(", ", codec.Fields.Values.Select(GetRecordFieldLocalName))})");
+
+  // @ref docs/specs/modules-core-callbacks.md "Delegate Parameters Wrap JavaScript Functions"
+  // A typed lambda over the callback that JavaScriptCallbackCodec decodes: no reflection, no
+  // object?[], and closed generic types only, so NativeAOT compiles it ahead of time.
+  private static void EmitDelegateCodec(StringBuilder builder, ExpoGeneratedDelegateCodecModel codec)
+  {
+    var parameterTypes = codec.ParameterTypeNames.Values;
+    var arity = parameterTypes.Count;
+    var argsType = arity switch
+    {
+      0 => "global::System.ValueTuple",
+      1 => $"global::System.ValueTuple<{parameterTypes[0]}>",
+      _ => $"({string.Join(", ", parameterTypes)})",
+    };
+    var argsCodec = arity == 0
+        ? "global::Expo.ModulesCore.Codecs.ValueTupleCodec"
+        : $"global::Expo.ModulesCore.Codecs.ValueTupleCodec<{string.Join(", ", parameterTypes.Select((type, index) => $"{type}, {codec.ParameterCodecs.Values[index].Expression}"))}>";
+    var resultType = codec.ResultCodec is null ? "global::System.ValueTuple" : codec.ResultTypeName;
+    var resultCodec = codec.ResultCodec is null
+        ? "global::Expo.ModulesCore.Codecs.IgnoredResultCodec"
+        : codec.ResultCodec.Expression;
+    var lambdaParameters = string.Join(", ", Enumerable.Range(1, arity).Select(index => $"arg{index.ToString(CultureInfo.InvariantCulture)}"));
+    var args = $"global::System.ValueTuple.Create({lambdaParameters})";
+    var body = codec.Family switch
+    {
+      ExpoDelegateFamily.Void => $"{{ callback.Invoke({args}); }}",
+      ExpoDelegateFamily.Value => $"callback.Invoke({args})",
+      _ => $"callback.InvokeAndAwaitAsync({args})",
+    };
+
+    builder.AppendLine($"  private static class {codec.CodecTypeName}");
+    builder.AppendLine("  {");
+    builder.AppendLine($"    public static {codec.DelegateTypeName} Decode(global::Expo.JSI.JavaScriptValueRef value, global::Expo.JSI.JavaScriptRuntime runtime, global::Expo.ModulesCore.DotnetRuntimeContext context)");
+    builder.AppendLine("    {");
+    if (codec.IsNullable)
+    {
+      builder.AppendLine("      if (value.IsNullish)");
+      builder.AppendLine("      {");
+      builder.AppendLine("        return null;");
+      builder.AppendLine("      }");
+    }
+    builder.AppendLine($"      var callback = global::Expo.ModulesCore.Codecs.JavaScriptCallbackCodec<{argsType}, {argsCodec}, {resultType}, {resultCodec}>.Decode(value, runtime, context);");
+    builder.AppendLine($"      return ({lambdaParameters}) => {body};");
+    builder.AppendLine("    }");
+    builder.AppendLine("  }");
+  }
 
   // A labeled tuple is an object and uses the record emitter: properties in element order, the
   // required-property rule, and a value-type Release with no null guard. An unlabeled tuple is an

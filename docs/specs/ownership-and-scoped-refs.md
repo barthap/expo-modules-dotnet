@@ -249,9 +249,22 @@ Authored code SHALL follow four rules:
    returned `Task` completes for an async method. Authored code SHALL call
    `Retain()` to keep it.
 2. A returned leaf belongs to generated glue.
-3. A leaf passed to a callback or an event stays with the author, who SHALL
-   keep it alive until the call or the returned `Task` completes.
-4. A leaf returned by a callback belongs to the author, who SHALL dispose it.
+3. A leaf passed to a callback, a callback delegate or an event stays with the
+   author, who SHALL keep it alive until the call or the returned `Task`
+   completes.
+4. A leaf returned by a callback or a callback delegate belongs to the author,
+   who SHALL dispose it.
+
+#### Scenario: Delegate argument and result leaves follow the callback rules
+- **GIVEN** a `Func<ArrayBuffer, ArrayBuffer>` parameter and a
+  `Func<ArrayBuffer, Task<ArrayBuffer>>` parameter
+- **WHEN** authored code calls each with a buffer and disposes the returned
+  buffer
+- **THEN** the passed buffer SHALL stay usable after the call and after the task
+  completes
+- **AND** the leases of the passed buffer and of the returned buffer SHALL
+  release exactly once each, and the retained fulfilment clone of the `Task`
+  delegate SHALL be disposed after its decode
 
 #### Scenario: Retained object argument outlives the call
 - **GIVEN** a method stores `argument.Retain()` for a `JavaScriptObject`

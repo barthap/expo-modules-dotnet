@@ -49,7 +49,7 @@ public sealed partial class ExpoModulesGenerator
       ValidateSharedObjectEventNames(typeSymbol.Name, events, diagnostics);
       constructor = GetSharedObjectConstructor(typeSymbol, diagnostics, codecs);
     }
-    return new ExpoSharedObjectModel(typeSymbol.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat), typeSymbol.ContainingNamespace.IsGlobalNamespace ? string.Empty : typeSymbol.ContainingNamespace.ToDisplayString(), typeSymbol.Name, typeSymbol.DeclaredAccessibility == Accessibility.Public ? "public" : "internal", GetTypeDeclarationKind(context.TargetNode), javaScriptClassName, location, isDeclarationValid, constructor, new EquatableArray<ExpoEventModel>(events), new EquatableArray<ExpoFunctionModel>(functions), new EquatableArray<ExpoPropertyModel>(properties), new EquatableArray<ExpoGeneratedRecordCodecModel>(codecs.Records), new EquatableArray<ExpoGeneratedUnionCodecModel>(codecs.Unions), new EquatableArray<ExpoGeneratedTupleCodecModel>(codecs.Tuples), new EquatableArray<ExpoGeneratedEnumCodecModel>(codecs.Enums), new EquatableArray<ExpoDiagnosticModel>(diagnostics));
+    return new ExpoSharedObjectModel(typeSymbol.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat), typeSymbol.ContainingNamespace.IsGlobalNamespace ? string.Empty : typeSymbol.ContainingNamespace.ToDisplayString(), typeSymbol.Name, typeSymbol.DeclaredAccessibility == Accessibility.Public ? "public" : "internal", GetTypeDeclarationKind(context.TargetNode), javaScriptClassName, location, isDeclarationValid, constructor, new EquatableArray<ExpoEventModel>(events), new EquatableArray<ExpoFunctionModel>(functions), new EquatableArray<ExpoPropertyModel>(properties), new EquatableArray<ExpoGeneratedRecordCodecModel>(codecs.Records), new EquatableArray<ExpoGeneratedUnionCodecModel>(codecs.Unions), new EquatableArray<ExpoGeneratedTupleCodecModel>(codecs.Tuples), new EquatableArray<ExpoGeneratedDelegateCodecModel>(codecs.Delegates), new EquatableArray<ExpoGeneratedEnumCodecModel>(codecs.Enums), new EquatableArray<ExpoDiagnosticModel>(diagnostics));
   }
   private static ExpoSharedObjectConstructorModel? GetSharedObjectConstructor(
       INamedTypeSymbol typeSymbol,
@@ -115,6 +115,14 @@ public sealed partial class ExpoModulesGenerator
       var parameterLocation = parameter.Locations.FirstOrDefault() ?? target.Locations.FirstOrDefault();
       var positionDescription = $"its [JS] constructor parameter '{parameter.Name}'";
       ExpoCodecDescriptor? parameterCodec;
+      if (GetParameterPassingKind(parameter.Type) == ExpoParameterPassingKind.Codec && !IsDelegateType(parameter.Type) &&
+          FindDelegate(parameter.Type) is { } nestedDelegate)
+      {
+        diagnostics.Add(CreateDelegatePosition(
+            typeSymbol.Name, nestedDelegate, $"a type argument of parameter '{parameter.Name}'", parameterLocation));
+        return null;
+      }
+
       if (GetParameterPassingKind(parameter.Type) != ExpoParameterPassingKind.Codec)
       {
         parameterCodec = null;
@@ -141,6 +149,12 @@ public sealed partial class ExpoModulesGenerator
 
       if (parameterCodec is null)
       {
+        if (IsDelegateType(parameter.Type))
+        {
+          diagnostics.Add(CreateUnsupportedCallbackDelegate(parameter, typeSymbol.Name, codecs));
+          return null;
+        }
+
         diagnostics.Add(CreateUnsupportedSharedObjectUsage(
             typeSymbol.Name,
             $"{positionDescription} uses unsupported type '{GetDiagnosticTypeName(parameter.Type)}'",

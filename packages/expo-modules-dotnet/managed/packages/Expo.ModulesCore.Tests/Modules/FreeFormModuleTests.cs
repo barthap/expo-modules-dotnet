@@ -42,10 +42,9 @@ public sealed class FreeFormModuleTests
 
     var text = Read("t(() => m.bag({ user: { get a() { throw new Error('boom'); } } }))");
 
-    const string Expected =
-        "ERR:Cannot read a JavaScript value as a free-form value, because JavaScript threw an error. (path: user.a)\n→ Caused by: Native JSI error ";
-    Assert.StartsWith(Expected, text, StringComparison.Ordinal);
-    Assert.Contains("boom", text, StringComparison.Ordinal);
+    Assert.Equal(
+        "ERR:Cannot read a JavaScript value as a free-form value, because JavaScript threw an error. (path: user.a)\n→ Caused by: boom",
+        text);
     Assert.Equal(0, FreeFormScenariosModule.Calls);
   }
 

@@ -402,3 +402,152 @@ abandonment only.
 - **WHEN** its opaque or managed handle is disposed later
 - **THEN** neither Promise counter SHALL increase again
 - **AND** the remaining-entry count SHALL stay at zero
+
+### Requirement: JavaScript Thenables Complete Managed Tasks
+
+`JavaScriptRuntime.AwaitAsync<T>(value, onFulfilled, cancellationToken)` SHALL
+require runtime access and SHALL throw `InvalidOperationException` without it.
+It SHALL NOT take ownership of `value`, and every other failure SHALL fault the
+returned task. A canceled token SHALL give a canceled task without a read of
+`value`. A primitive `value` SHALL complete the task with `onFulfilled(value)`.
+For any other `value`, `AwaitAsync` SHALL read `then` exactly once. A read that
+throws SHALL fault the task with that exception. A `then` that is not a function
+SHALL complete the task with `onFulfilled(value)`. A `then` that is a function
+SHALL be called with `value` as `this` and two managed host functions that share
+one state object. The state SHALL hold one settlement flag that the fulfil
+function, the reject function, the cancellation callback, a throwing `then`
+call, a failure before `then` is called, and the second host-function release
+each take atomically before they do anything else; only the one that takes it
+SHALL read the settlement value and complete the task, and every later attempt
+SHALL read nothing. On fulfilment it SHALL run `onFulfilled` on the JavaScript
+thread with a scoped ref to the value and complete the task with the result, or
+fault the task with the exception that `onFulfilled` throws. On rejection it
+SHALL fault the task with a `JavaScriptException`: `Message` is the string form
+of the reason's `message` property when the reason is not a primitive value and
+that property is not `undefined`, else the string form of the reason; `Code` is
+the `code` property when it is a string; `JavaScriptStack` is the `stack`
+property when it is a string. A property read that throws SHALL count as an
+absent property. When the string form throws, `Message` SHALL be `The JavaScript
+promise was rejected with a value that cannot be converted to a string.` The
+host functions SHALL NOT throw to JavaScript. Cancellation SHALL complete the
+task as canceled on the canceling thread without entering JSI. Each host
+function SHALL be created with a callback-state disposer over the shared state;
+the state SHALL count two releases, SHALL act only on the second, and SHALL
+then, when the settlement is not taken, fault the task with
+`InvalidOperationException` without entering JSI. The task source SHALL run
+continuations asynchronously. `AwaitAsync` SHALL hold no owned JavaScript value
+after it returns. It SHALL use existing ABI entries only.
+
+`then` is read once because a getter can return a different value or throw on a
+second read, so a public `IsThenable` check before the await was rejected. The
+value is
+a thenable, and not only an `instanceof Promise`, because JavaScript `await` and
+the iOS implementation use that rule and a promise from a polyfill would
+otherwise be missed. The shared state takes the settlement before it reads, so a
+second `resolve` decodes no leaf. The state is the shared, idempotent ownership
+policy that `### Requirement: Owned Callback-State Overload`
+(`host-functions-and-errors.md`) asks for when one state backs several host
+functions.
+
+#### Scenario: Promise fulfils
+
+- **GIVEN** managed code calls `AwaitAsync` with a promise and a function that
+  reads a number
+- **WHEN** JavaScript resolves the promise with `42`
+- **THEN** the task SHALL complete with `42`
+- **AND** the function SHALL have run with runtime access
+
+#### Scenario: Promise rejects with an Error
+
+- **GIVEN** the same call
+- **WHEN** JavaScript rejects with an `Error` that has `message`, `code` and
+  `stack`
+- **THEN** the task SHALL fault with a `JavaScriptException` with the same
+  `Message`, `Code` and `JavaScriptStack`
+
+#### Scenario: Promise rejects with a non-Error
+
+- **GIVEN** the same call
+- **WHEN** JavaScript rejects with `'plain'` or `7`
+- **THEN** `Message` SHALL be `plain` or `7`, and `Code` and `JavaScriptStack`
+  SHALL be null
+
+#### Scenario: Rejection reason cannot be read normally
+
+- **GIVEN** the same call
+- **WHEN** JavaScript rejects with `Object.create(null)`, and then in a second
+  call with an object whose `message` getter throws and whose `code` is `'E_X'`
+- **THEN** the first task SHALL fault with a `JavaScriptException` whose
+  `Message` is the fallback text
+- **AND** the second SHALL fault with a `JavaScriptException` whose `Code` is
+  `E_X` and whose `Message` is the string form of the object
+- **AND** JavaScript SHALL observe no exception from the reject function
+
+#### Scenario: Fulfil function throws
+
+- **GIVEN** `onFulfilled` throws `FormatException`
+- **WHEN** the promise fulfils
+- **THEN** the task SHALL fault with that `FormatException`
+- **AND** JavaScript SHALL observe no unhandled rejection from the `then` call
+
+#### Scenario: Thenable settles more than once
+
+- **GIVEN** a thenable that calls `resolve(1)`, then `resolve(2)`, then
+  `reject(new Error('late'))`
+- **WHEN** managed code awaits it with an `onFulfilled` that counts its calls
+- **THEN** the task SHALL complete with `1`
+- **AND** `onFulfilled` SHALL have run exactly once
+
+#### Scenario: Then is read once
+
+- **GIVEN** an object whose `then` getter counts its reads and returns a
+  function that resolves with `5`
+- **WHEN** managed code awaits it
+- **THEN** the task SHALL complete with `5`
+- **AND** the getter SHALL have run exactly once
+
+#### Scenario: Then getter throws
+
+- **GIVEN** an object whose `then` getter throws `new Error('bad then')`
+- **WHEN** managed code awaits it
+- **THEN** the task SHALL fault with a `JavaScriptException` whose `Message` is
+  `bad then`
+
+#### Scenario: Value is not a thenable
+
+- **GIVEN** a number, a plain object, and an object whose `then` is not a
+  function
+- **WHEN** managed code awaits each
+- **THEN** the task SHALL already be complete with `onFulfilled` applied to that
+  value
+
+#### Scenario: Cancellation before settlement
+
+- **GIVEN** a pending task from `AwaitAsync` with a cancellation token
+- **WHEN** the token is canceled and JavaScript then resolves the promise
+- **THEN** the task SHALL be canceled
+- **AND** `onFulfilled` SHALL NOT run
+
+#### Scenario: Runtime is torn down before settlement
+
+- **GIVEN** a pending task from `AwaitAsync`
+- **WHEN** the runtime is destroyed
+- **THEN** the task SHALL fault with `InvalidOperationException`
+- **AND** both callback contexts SHALL be released exactly once
+- **AND** the shared state SHALL fault the task once, on the second release
+
+#### Scenario: Wrappers and counters return to the baseline
+
+- **GIVEN** a settled `AwaitAsync` call
+- **WHEN** the caller has disposed its own value wrapper
+- **THEN** the tracked owned-value count SHALL equal its value before the call
+
+#### Scenario: Bytes are borrowed
+
+- **GIVEN** a thenable passed to `AwaitAsync` inside a byte callback of a
+  JavaScript-backed `JavaScriptArrayBuffer`
+- **WHEN** the call runs
+- **THEN** the task SHALL fault with `InvalidOperationException` and the message
+  `JavaScript cannot run while ArrayBuffer bytes are borrowed.`
+- **AND** a primitive value awaited inside the same callback SHALL complete with
+  `onFulfilled(value)`

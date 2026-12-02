@@ -793,7 +793,7 @@ public sealed partial class ExpoModulesGeneratorTests
 
     var diagnostic = Assert.Single(result.Diagnostics, item => item.Id == "EXPOJSI008");
     Assert.Contains("callback", diagnostic.GetMessage());
-    Assert.Contains("callback argument", diagnostic.GetMessage());
+    Assert.Contains("Callback argument", diagnostic.GetMessage());
     Assert.Contains("decimal", diagnostic.GetMessage());
   }
 
@@ -818,7 +818,7 @@ public sealed partial class ExpoModulesGeneratorTests
 
     var diagnostic = Assert.Single(result.Diagnostics, item => item.Id == "EXPOJSI008");
     Assert.Contains("callback", diagnostic.GetMessage());
-    Assert.Contains("callback argument", diagnostic.GetMessage());
+    Assert.Contains("Callback argument", diagnostic.GetMessage());
     Assert.Contains("result type", diagnostic.GetMessage());
     Assert.Contains("decimal", diagnostic.GetMessage());
   }

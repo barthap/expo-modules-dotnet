@@ -274,6 +274,14 @@ public sealed partial class ExpoModulesGenerator
       return true;
     }
 
+    // The nullable form of a supported delegate gets its own generated codec, which returns null for
+    // JavaScript null and undefined without a registration.
+    if (IsDelegateType(valueType))
+    {
+      codec = TryGetDelegateCodec(typeSymbol, diagnostics, codecs);
+      return true;
+    }
+
     if (valueType is INamedTypeSymbol namedType)
     {
       var constructedType = namedType.ConstructedFrom.ToDisplayString(
@@ -517,6 +525,21 @@ public sealed partial class ExpoModulesGenerator
         return null;
       }
 
+      if (FindDelegate(parameter.Type) is { } fieldDelegate)
+      {
+        diagnostics.Add(new ExpoDiagnosticModel(
+            ExpoModulesDiagnostics.UnsupportedRecordField.Id,
+            parameterLocation,
+            new EquatableArray<string>(new[]
+            {
+                typeSymbol.Name,
+                parameter.Name,
+                $"uses delegate type '{GetDiagnosticTypeName(fieldDelegate)}', {DelegateParameterOnly}",
+            })
+        ));
+        return null;
+      }
+
       var property = typeSymbol.GetMembers().OfType<IPropertySymbol>()
           .FirstOrDefault(item => item.Name == parameter.Name);
       var fieldCodec = GetCodecAt(parameterLocation, parameter.Type, diagnostics, codecs);
@@ -751,6 +774,13 @@ public sealed partial class ExpoModulesGenerator
     if (TryGetJavaScriptCallbackCodec(typeSymbol, diagnostics, codecs, "JavaScriptCallbackCodec") is { } callbackCodec)
     {
       return callbackCodec;
+    }
+
+    // A delegate is a decode-only, context-retained static helper like a callback, so
+    // AsCompositeChildCodec keeps it out of every generic position.
+    if (IsDelegateType(typeSymbol))
+    {
+      return TryGetDelegateCodec(typeSymbol, diagnostics, codecs);
     }
 
     // A shared-object type without a valid concrete class has no codec here; the analysis that owns

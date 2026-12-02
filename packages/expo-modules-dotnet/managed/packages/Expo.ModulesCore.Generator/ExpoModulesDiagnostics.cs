@@ -70,7 +70,7 @@ internal static class ExpoModulesDiagnostics
   public static readonly DiagnosticDescriptor UnsupportedCallbackCodec = new(
       id: "EXPOJSI008",
       title: "Unsupported JavaScript callback codec",
-      messageFormat: "Callback parameter '{0}' on '{1}' uses unsupported callback type '{2}'. Callback argument and result type codecs are required, and callback arguments must use ValueTuple shapes.",
+      messageFormat: "Callback parameter '{0}' on '{1}' uses unsupported callback type '{2}'. Callback argument and result types need codecs, and JavaScriptCallback arguments must use ValueTuple shapes. For a plain callback, use an Action or Func parameter.",
       category: "Expo.ModulesCore",
       defaultSeverity: DiagnosticSeverity.Error,
       isEnabledByDefault: true
@@ -341,6 +341,24 @@ internal static class ExpoModulesDiagnostics
       id: "EXPOJSI035",
       title: "Aliased string enum member",
       messageFormat: "Enum '{0}' members '{1}' and '{2}' have the same value {3}, so a string enum cannot tell them apart{4}",
+      category: "Expo.ModulesCore",
+      defaultSeverity: DiagnosticSeverity.Error,
+      isEnabledByDefault: true
+  );
+
+  public static readonly DiagnosticDescriptor UnsupportedCallbackDelegate = new(
+      id: "EXPOJSI040",
+      title: "Unsupported JavaScript callback delegate",
+      messageFormat: "Callback parameter '{0}' on '{1}' uses unsupported delegate type '{2}': {3}",
+      category: "Expo.ModulesCore",
+      defaultSeverity: DiagnosticSeverity.Error,
+      isEnabledByDefault: true
+  );
+
+  public static readonly DiagnosticDescriptor CallbackDelegateInUnsupportedPosition = new(
+      id: "EXPOJSI041",
+      title: "JavaScript callback delegate in an unsupported position",
+      messageFormat: "'{0}' uses delegate type '{1}' as {2}. A JavaScript callback delegate is supported only as the type of a method or constructor parameter, optionally nullable.",
       category: "Expo.ModulesCore",
       defaultSeverity: DiagnosticSeverity.Error,
       isEnabledByDefault: true

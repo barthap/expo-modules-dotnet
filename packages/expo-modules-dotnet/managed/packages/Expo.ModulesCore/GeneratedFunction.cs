@@ -113,8 +113,9 @@ public static class GeneratedFunction
   /// <summary>
   /// Converts an exception into the JavaScript <c>Error</c> that a module member throws or rejects
   /// with. The message is <see cref="Exception.Message" /> followed by each inner exception's
-  /// message after <c>"\n→ Caused by: "</c>. A <see cref="CodedException" /> with a non-empty
-  /// <see cref="CodedException.Code" /> adds a string <c>code</c> property.
+  /// message after <c>"\n→ Caused by: "</c>. A <see cref="CodedException" />, or a
+  /// <see cref="JavaScriptException" />, with a non-empty code adds a string <c>code</c> property.
+  /// <see cref="JavaScriptException.JavaScriptStack" /> is not added.
   /// </summary>
   /// <remarks>
   /// Matches <see cref="JavaScriptErrorFactory" />. Returns a new owned value. Every module-created
@@ -129,7 +130,12 @@ public static class GeneratedFunction
 
     // Read Message and Code before any handle exists, so a throwing override creates nothing.
     var message = CreateJavaScriptErrorMessage(exception);
-    var code = exception is CodedException coded ? coded.Code : null;
+    var code = exception switch
+    {
+      CodedException coded => coded.Code,
+      JavaScriptException javaScript => javaScript.Code,
+      _ => null,
+    };
 
     using var error = runtime.CreateErrorObject(message);
     var value = error.AsValue();

@@ -49,6 +49,8 @@ below:
   registry, runtime context, and module test ownership.
 - `modules-core-functions.md`: Generated sync and async functions, module
   errors, and signature diagnostics.
+- `modules-core-callbacks.md`: JavaScript functions as `Action` and `Func`
+  parameters, the calling thread, awaited results, and delegate diagnostics.
 - `modules-core-properties.md`: Generated `[JS]` property accessors and
   `[Constant]` properties.
 - `modules-core-records-and-enums.md`: Record, tuple, and string enum codecs.

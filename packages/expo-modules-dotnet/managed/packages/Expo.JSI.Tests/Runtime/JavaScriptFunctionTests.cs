@@ -110,11 +110,11 @@ public sealed class JavaScriptFunctionTests
       using var argument = runtime.CreateObject();
       var beforeCallReleases = fixture.Counters.ReleasedValues;
 
-      var error = Assert.IsType<InvalidOperationException>(
+      var error = Assert.IsType<JavaScriptException>(
           Record.Exception(() => function.Call(argument))
       );
 
-      Assert.Contains("call failed", error.Message);
+      Assert.Equal("call failed", error.Message);
       Assert.True(fixture.Counters.ReleasedValues > beforeCallReleases);
       return true;
     });
