@@ -74,7 +74,7 @@ public sealed class JavaScriptCallbackAwaitTests
   }
 
   [Fact]
-  public async Task AQueuedCallReleasedByTeardownFaults()
+  public async Task AQueuedCallDroppedByTheExecutorFaults()
   {
     using var fixture = HermesRuntimeFixture.Create();
     var (context, callback, _) = Create(fixture, "() => { globalThis.calls++; return 1; }");

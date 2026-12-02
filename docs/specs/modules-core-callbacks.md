@@ -49,8 +49,7 @@ A delegate has no early release. It stays retained until context teardown, and
 the author cannot dispose it. A method that JavaScript calls in a loop with a
 delegate adds one retained entry per call; use `JavaScriptCallback` and
 `Dispose` for such a method. A finalizer or weak sweep is forbidden, so
-releasing
-a delegate when it is collected was rejected.
+releasing a delegate when it is collected was rejected.
 
 #### Scenario: Delegate returns the JavaScript result
 
@@ -157,9 +156,9 @@ implementations do, and as typed events do. Always scheduling the call was
 rejected because it does not remove the deadlock it would make uniform: a sync
 method that blocks on the task deadlocks in both designs. A detached `Action`
 that reports errors to an error sink was rejected because it needs a new sink
-and
-hides failures from the caller; a fire-and-forget call is a `Func<..., Task>`
-whose task is discarded, and a discarded faulted task reports nothing. A sync
+and hides failures from the caller; a fire-and-forget call is a
+`Func<..., Task>` whose task is discarded, and a discarded faulted task reports
+nothing. A sync
 `[JS]` method that blocks on a `Task` delegate (`.Result`, `.Wait()`) deadlocks
 when the JavaScript function returns a promise, and a sync delegate called from
 a thread that the JavaScript thread waits for deadlocks.
@@ -225,9 +224,10 @@ teardown cancellation token that `DisposeFromRuntimeContext` cancels as its
 first step, also for a callback that was disposed explicitly, before it marks
 the callback disposed. A settlement after that SHALL NOT be read: a fulfilment
 SHALL NOT be decoded, and a rejection SHALL NOT build a `JavaScriptException`.
-The fulfil function SHALL check the callback's runtime-context-disposed state
-before it decodes, and SHALL fault the task with `InvalidOperationException`
-when it is set. Explicit `Dispose` of a `JavaScriptCallback` SHALL NOT fault a
+The fulfil function SHALL check the callback's teardown state before it
+decodes, and SHALL fault the task with `InvalidOperationException` when it is
+set. Every context teardown sets that state first, also for a callback that was
+disposed explicitly. Explicit `Dispose` of a `JavaScriptCallback` SHALL NOT fault a
 pending await; a later context teardown SHALL. `JavaScriptCallback.Invoke` and
 `InvokeAsync` SHALL NOT await a returned thenable.
 

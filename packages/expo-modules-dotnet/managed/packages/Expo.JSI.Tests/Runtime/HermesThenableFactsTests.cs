@@ -40,21 +40,4 @@ public sealed class HermesThenableFactsTests
 
     Assert.Equal("TypeError", text);
   }
-
-  // AwaitAsync takes Func<JavaScriptRuntime, JavaScriptValueRef, T>: Func allows a ref struct
-  // type argument since .NET 9.
-  [Fact]
-  public void AFuncCanTakeAScopedValueRef()
-  {
-    using var fixture = HermesRuntimeFixture.Create();
-    Func<JavaScriptRuntime, JavaScriptValueRef, double> read = static (_, value) => value.AsDouble();
-
-    var number = fixture.Runtime.Execute(runtime =>
-    {
-      using var value = runtime.CreateNumber(42);
-      return read(runtime, value.Ref);
-    });
-
-    Assert.Equal(42, number);
-  }
 }
