@@ -132,8 +132,14 @@ version 4 UUID with the RFC 4122 variant.
 - **GIVEN** the native module
 - **WHEN** JavaScript passes an `Int32Array`, a `DataView`, an `ArrayBuffer`,
   or `5` to `getRandomValues`
-- **THEN** the call SHALL throw a catchable `Error` whose message contains
-  `Value is not a Uint8Array.`
+- **THEN** the call SHALL throw a catchable `Error` whose message is
+  `Expected a Uint8Array, but got an Int32Array` for the `Int32Array` and
+  `Expected a Uint8Array, but got a DataView` for the `DataView`, each with
+  `code === 'ERR_TYPED_ARRAY_KIND_MISMATCH'`
+- **AND** the message for the `ArrayBuffer` SHALL be
+  ``Expected a Uint8Array, but got an ArrayBuffer. Pass a view of the buffer, for example `new Uint8Array(buffer)` ``
+  and the message for `5` SHALL be `Expected a Uint8Array, but got a number`,
+  each with `code === 'ERR_NOT_TYPED_ARRAY'`
 
 #### Scenario: UUID shape
 - **GIVEN** the native module

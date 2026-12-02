@@ -69,6 +69,16 @@ internal static class BenchmarkCases
     AddPair(cases, "array: 100 mixed values", "Mixed", "100", 100, 99);
     AddPair(cases, "binary: ArrayBuffer, 1,024 bytes", "ArrayBuffer", "1024", 1024, 0);
     AddPair(cases, "binary: Uint8Array, 1,024 bytes", "Uint8Array", "1024", 1024, 0);
+    AddViewArgument(cases, "binary: Float32Array, 1,024 bytes", "Float32Array", "Float32Array");
+    AddViewArgument(cases, "binary: TypedArray receives a Uint8Array, 1,024 bytes", "TypedArray", "Uint8Array");
+    AddViewArgument(cases, "binary: TypedArray receives a BigUint64Array, 1,024 bytes", "TypedArray", "BigUint64Array");
+    cases.Add(new BenchmarkCase(
+        "union: TypedArray case before a record case, record argument",
+        BenchmarkDirection.Argument,
+        $"m.resetReceived(); var a = {Native}.makeRecord4();",
+        "m.takeSamplesOrRecord(a)",
+        $"{Native}.takeRecord4(a)",
+        "m.receivedCount() === 4 && m.receivedChecksum() === 5"));
 
     return cases;
   }
@@ -79,6 +89,18 @@ internal static class BenchmarkCases
   // The argument case hands the managed side a value that the native control built, so both sides
   // decode identical input. The return case compares the managed result with the control's value.
   // `shape` names the take and make methods, and `makeArguments` is the argument of the make call.
+  // A view argument over the 1,024-byte buffer that the native control allocates. The control is
+  // takeUint8Array, which reads buffer, byteOffset, and byteLength of any view with no kind check,
+  // so every view row does the same native work and the rows differ only in the managed kind check.
+  private static void AddViewArgument(List<BenchmarkCase> cases, string name, string take, string constructor) =>
+      cases.Add(new BenchmarkCase(
+          name,
+          BenchmarkDirection.Argument,
+          $"m.resetReceived(); var a = new {constructor}({Native}.makeArrayBuffer(1024));",
+          $"m.take{take}(a)",
+          $"{Native}.takeUint8Array(a)",
+          "m.receivedCount() === 1024 && m.receivedChecksum() === 0"));
+
   private static void AddPair(
       List<BenchmarkCase> cases,
       string name,

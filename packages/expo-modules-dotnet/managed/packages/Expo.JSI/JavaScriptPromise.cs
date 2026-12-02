@@ -107,6 +107,7 @@ public sealed class JavaScriptPromise : IJavaScriptValueRepresentable, IDisposab
 
   private void Settle(JavaScriptValue value, bool reject)
   {
+    JavaScriptBorrowGuard.ThrowIfBorrowed(context);
     using var lease = AcquireHandle();
     ArgumentNullException.ThrowIfNull(value);
     unsafe

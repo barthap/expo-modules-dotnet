@@ -329,7 +329,32 @@ public sealed partial class ExpoModulesGenerator
     return true;
   }
 
-  private const string Uint8ArrayMetadataName = "global::Expo.ModulesCore.Uint8Array";
+  private const string TypedArrayMetadataName = "global::Expo.ModulesCore.TypedArray";
+  private const string DataViewMetadataName = "global::Expo.ModulesCore.DataView";
+
+  // @ref docs/specs/modules-core-codecs.md "Typed Arrays Compose In Every Codec Position"
+  // The view types and their codecs. ResolveCodec and the union payload kinds both read this table,
+  // so the rule that a view payload has the kind Object is in one place.
+  private static readonly Dictionary<string, string> ViewCodecs = new(StringComparer.Ordinal)
+  {
+    ["global::Expo.ModulesCore.Int8Array"] = "Int8ArrayCodec",
+    ["global::Expo.ModulesCore.Uint8Array"] = "Uint8ArrayCodec",
+    ["global::Expo.ModulesCore.Uint8ClampedArray"] = "Uint8ClampedArrayCodec",
+    ["global::Expo.ModulesCore.Int16Array"] = "Int16ArrayCodec",
+    ["global::Expo.ModulesCore.Uint16Array"] = "Uint16ArrayCodec",
+    ["global::Expo.ModulesCore.Int32Array"] = "Int32ArrayCodec",
+    ["global::Expo.ModulesCore.Uint32Array"] = "Uint32ArrayCodec",
+    ["global::Expo.ModulesCore.Float32Array"] = "Float32ArrayCodec",
+    ["global::Expo.ModulesCore.Float64Array"] = "Float64ArrayCodec",
+    ["global::Expo.ModulesCore.BigInt64Array"] = "BigInt64ArrayCodec",
+    ["global::Expo.ModulesCore.BigUint64Array"] = "BigUint64ArrayCodec",
+    [TypedArrayMetadataName] = "TypedArrayCodec",
+    [DataViewMetadataName] = "DataViewCodec",
+  };
+
+  // One of the eleven kinds, not TypedArray or DataView.
+  private static bool IsTypedArrayKindName(string name) =>
+      name != TypedArrayMetadataName && name != DataViewMetadataName && ViewCodecs.ContainsKey(name);
 
   // The ten numeric special types that NumberCodec<T> decodes.
   private static bool IsNumberSpecialType(SpecialType specialType) =>
@@ -684,9 +709,10 @@ public sealed partial class ExpoModulesGenerator
       return OrdinaryCodec("ArrayBufferCodec") with { ResourceOwnership = ExpoResourceOwnership.HoldsLeaves };
     }
 
-    if (typeSymbol.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat) == Uint8ArrayMetadataName)
+    if (ViewCodecs.TryGetValue(
+            typeSymbol.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat), out var viewCodec))
     {
-      return OrdinaryCodec("Uint8ArrayCodec") with { ResourceOwnership = ExpoResourceOwnership.HoldsLeaves };
+      return OrdinaryCodec(viewCodec) with { ResourceOwnership = ExpoResourceOwnership.HoldsLeaves };
     }
 
     if (typeSymbol is IArrayTypeSymbol { Rank: 1, ElementType.SpecialType: SpecialType.System_Byte })

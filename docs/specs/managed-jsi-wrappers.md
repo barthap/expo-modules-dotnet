@@ -218,17 +218,43 @@ module glue passes or receives owned value wrappers.
 `JavaScriptMutableBuffer` wrappers. `ByteLength` SHALL be the immutable length
 captured when the handle is acquired. Byte callbacks SHALL expose borrowed
 `Span<byte>` or `ReadOnlySpan<byte>` values only for the synchronous callback;
-async access SHALL retain a scheduling lease and release it on success,
-failure, cancellation, dropped work, or teardown. Each wrapper SHALL own one
-lease, atomically relinquish it during `Dispose`, and tolerate duplicate
-`Dispose` calls. It SHALL NOT support concurrent member access and disposal;
-callers that need independent concurrent ownership SHALL call `Retain`.
-Neither wrapper SHALL have a finalizer or SafeHandle backing. An undisposed
-JavaScript-backed wrapper SHALL leak its raw native handle; runtime teardown
-can only release the tracked JSI storage during an early sweep or abandon it
-after late invalidation. An
-undisposed runtime-neutral MutableBuffer handle also leaks because it is not
-owned by runtime teardown.
+while a byte callback of a JavaScript-backed `JavaScriptArrayBuffer` runs, every
+operation on the same runtime that can run JavaScript SHALL throw
+`InvalidOperationException` before it reaches native code: function calls and
+construction, property and element reads and writes, own-property names, array
+length, string coercion, promise settlement, and creating a promise, an error,
+an object with a prototype, or a class, and the promise and error checks, which
+run a global constructor or `Symbol.hasInstance`. Creating a primitive, a
+string, a plain object, an array, a host function, or a host object, kind reads,
+byte access, and handle release SHALL stay allowed, and nested byte callbacks
+SHALL work. `JavaScriptMutableBuffer` callbacks need no guard because the
+wrapper holds its own reference to the storage. Async access SHALL retain a
+scheduling lease and release it on success, failure, cancellation, dropped work,
+or teardown. Each wrapper SHALL own one lease, atomically relinquish it during
+`Dispose`, and tolerate duplicate `Dispose` calls. It SHALL NOT support
+concurrent member access and disposal; callers that need independent concurrent
+ownership SHALL call `Retain`. Neither wrapper SHALL have a finalizer or
+SafeHandle backing. An undisposed JavaScript-backed wrapper SHALL leak its raw
+native handle; runtime teardown can only release the tracked JSI storage during
+an early sweep or abandon it after late invalidation. An undisposed
+runtime-neutral MutableBuffer handle also leaks because it is not owned by
+runtime teardown.
+
+The guard is a check at each `Expo.JSI` call site of a bridge entry that can run
+JavaScript, matched by runtime on the borrowing thread. A new wrapper operation
+that can run JavaScript needs the same check and its own test row.
+
+#### Scenario: A byte callback blocks JavaScript on its runtime
+- **GIVEN** a retained JavaScript-backed `JavaScriptArrayBuffer` and a
+  JavaScript function
+- **WHEN** managed code calls the function, reads a property, and calls
+  `WithBytes` on a second buffer inside `WithBytes`
+- **THEN** the call and the property read SHALL throw
+  `InvalidOperationException` with
+  `JavaScript cannot run while ArrayBuffer bytes are borrowed.`, and the nested
+  `WithBytes` SHALL lend its bytes
+- **AND** after the outer callback returns or throws, the same call SHALL run
+- **AND** inside a `JavaScriptMutableBuffer` callback the same call SHALL run
 
 #### Scenario: Mutable storage outlives its originating runtime
 - **GIVEN** a `JavaScriptMutableBuffer` created through an API table whose
@@ -245,7 +271,7 @@ owned by runtime teardown.
 - **WHEN** managed code accesses bytes or encodes it
 - **THEN** managed code SHALL require an active matching runtime access scope
 - **AND** native SHALL validate runtime affinity, detachment, and unchanged
-  byte length on that operation
+  byte length on that operation, when the bytes are fetched
 - **AND** a disposed or invalidated wrapper SHALL fail before exposing bytes
 
 #### Scenario: JavaScript storage has a changed current length

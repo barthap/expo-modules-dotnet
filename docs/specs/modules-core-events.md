@@ -280,11 +280,12 @@ keep the original wrapper alive until the returned task completes. Generated
 glue SHALL dispose only its invocation copy and SHALL NOT consume the original.
 
 Records, lists, and dictionaries that hold a `JavaScriptValue`, an
-`ArrayBuffer`, an `ArrayBuffer?`, or a `Uint8Array`, and a direct `Uint8Array`
-or `Uint8Array?`, SHALL be valid typed event payloads. Generated glue SHALL
-encode them on the owning runtime and SHALL dispose only the encoded value. A
-null `ArrayBuffer?` or `Uint8Array?` inside such a payload, and a direct null
-`Uint8Array?`, SHALL encode as JavaScript `null`. The author keeps every leaf
+`ArrayBuffer`, an `ArrayBuffer?`, or a typed array or `DataView`, and a direct
+typed array or `DataView`, or its nullable form, SHALL be valid typed event
+payloads. Generated glue SHALL encode them on the owning runtime and SHALL
+dispose only the encoded value. A null `ArrayBuffer?`, typed array, or
+`DataView` inside such a payload, and a direct null typed array or `DataView`,
+SHALL encode as JavaScript `null`. The author keeps every leaf
 and SHALL keep it alive until the returned task completes. A payload
 containing `JavaScriptCallback` SHALL stay rejected. A payload that is or
 contains a concrete shared-object class SHALL be valid. Generated glue SHALL
@@ -336,6 +337,14 @@ is not a current generated module codec.
 - **THEN** listeners SHALL receive both values
 - **AND** the author's leaves SHALL stay usable after the task completes
 - **AND** each encoded copy SHALL release exactly once
+
+#### Scenario: Direct typed array event payload
+- **GIVEN** a `Func<Float32Array?, Task>` event
+- **WHEN** authored code invokes it with a view and then with `null`
+- **THEN** the listener SHALL receive a `Float32Array` with the same elements,
+  and then `null`
+- **AND** the author's view SHALL stay usable, and generated glue SHALL dispose
+  only the encoded value
 
 ### Requirement: Invalid Typed Events Are Build Diagnostics
 

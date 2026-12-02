@@ -499,8 +499,8 @@ first read. `ExpoConstantsModule` exposes its values this way:
   changing value.
 - `[Constant]` needs `[JS]` (`EXPOJSI036`), no public or internal setter
   (`EXPOJSI037`), and a type that holds no leaf and no shared object
-  (`EXPOJSI038`). A leaf is a `JavaScriptValue`, an `ArrayBuffer`, or a
-  `Uint8Array`, or a list, record, or union that holds one.
+  (`EXPOJSI038`). A leaf is a `JavaScriptValue`, an `ArrayBuffer`, a
+  typed array, or a `DataView`, or a list, record, or union that holds one.
 
 ### Naming conventions
 
@@ -532,7 +532,7 @@ compile-time codecs (`Expo.ModulesCore.Codecs`):
 - `IReadOnlyList<T>` where `T` has a generated codec, mapped to/from a
   JavaScript array. `List<T>` is not supported. Lists and dictionaries nest in
   each other, in records, in callback types, and in typed event payloads. They
-  can hold `JavaScriptValue`, `ArrayBuffer`, and `Uint8Array`.
+  can hold `JavaScriptValue`, `ArrayBuffer`, typed arrays, and `DataView`.
 - Shared objects, declared as described in `## Shared objects`.
 - C# `enum` values. A string enum crosses as each member's C# name, or as the
   `Value` of `[EnumMember]` from `System.Runtime.Serialization` when it is set.
@@ -552,7 +552,7 @@ compile-time codecs (`Expo.ModulesCore.Codecs`):
   constructor parameter, including with `= null`. JavaScript `null` and
   `undefined` arrive as C# `null`, and a function is retained like a non-null
   callback. Its result and argument types can hold `JavaScriptValue`,
-  `ArrayBuffer`, `Uint8Array`, and shared objects at any depth.
+  `ArrayBuffer`, typed arrays, `DataView`, and shared objects at any depth.
 
 ### Enums
 
@@ -593,8 +593,8 @@ have one number, such as `Default = Fast`.
 
 ### Leaf ownership
 
-**Leaf ownership.** A `JavaScriptValue`, `ArrayBuffer`, or `Uint8Array` is a
-leaf. These rules apply at any depth, also inside records, lists, and
+**Leaf ownership.** A `JavaScriptValue`, `ArrayBuffer`, typed array, or
+`DataView` is a leaf. These rules apply at any depth, also inside records, lists, and
 dictionaries:
 
 1. A leaf parameter is valid until the call ends (async: until the returned
@@ -610,7 +610,8 @@ method, call it before the first `await`. See
 
 ### Nullable values
 
-Nullable reference types work for `ArrayBuffer?`, `Uint8Array?`, and for the
+Nullable reference types work for `ArrayBuffer?`, each typed array such as
+`Float32Array?`, `TypedArray?`, `DataView?`, and for the
 codecs that carry no JSI ownership: `string?`, `Uri?`, `byte[]?`, positional
 reference records, `[Union]` types, and the `IReadOnlyList<T>?`,
 `Dictionary<string, T>?`, and `IReadOnlyDictionary<string, T>?` containers.
@@ -957,7 +958,7 @@ value:
 | `bool` | boolean |
 | numeric types, number enum | number |
 | `ArrayBuffer`, `byte[]`, `Memory<byte>`, `ReadOnlyMemory<byte>` | `ArrayBuffer` |
-| record, `IReadOnlyList<T>`, dictionary, `Uint8Array` | object (an array is an object) |
+| record, `IReadOnlyList<T>`, dictionary, typed array, `TypedArray`, `DataView` | object (an array is an object) |
 | `JavaScriptValue` | any |
 | another `[Union]` | the kinds of its cases |
 
@@ -983,7 +984,7 @@ The build reports `EXPOJSI029` for an invalid union declaration, a union that
 contains itself, or a union from a referenced assembly. Declare a union in the
 project that uses it. `EXPOJSI030` reports an invalid case, `EXPOJSI031` two
 cases with the same payload type, and `EXPOJSI032` a case that an earlier case
-always takes first. Tag cases, discriminators, shared-object payloads, and
+always takes first, such as a `Float32Array` case after a `TypedArray` case. Tag cases, discriminators, shared-object payloads, and
 callback payloads are not supported.
 
 ## Binary data
@@ -992,17 +993,103 @@ The binary types are `ArrayBuffer`, plus `byte[]`, `Memory<byte>` and
 `ReadOnlyMemory<byte>` as convenience types. These copy in both directions.
 `Span<byte>` and `ReadOnlySpan<byte>` borrow one synchronous input parameter,
 and a returned span is copied. `ArrayBuffer` and `ArrayBuffer?` work in every
-position. `Uint8Array` is a view over a JavaScript buffer with its offset and
-length, and nothing is copied: your writes are visible to JavaScript after
-the call. `Uint8Array` and `Uint8Array?` work in every position too, and any
-`Uint8Array` instance, including a subclass such as a `Buffer` polyfill, is
-accepted. `byte[]` and `ArrayBuffer` parameters do not accept a
-`Uint8Array`; declare `Uint8Array` when JavaScript sends one. See
+position. `byte[]` decodes only from and encodes only to `ArrayBuffer`. See
 `### Requirement: Module-facing ArrayBuffer And Binary Codecs` in
 `docs/specs/modules-core-codecs.md`.
 
-`byte[]` decodes only from and encodes only to `ArrayBuffer`, and `Uint8Array` is
-the only typed array.
+### Typed arrays and DataView
+
+A typed array is a view over a JavaScript buffer with its offset and length,
+and nothing is copied: your writes are visible to JavaScript after the call.
+Each JavaScript kind has a C# type in `Expo.ModulesCore`:
+
+| C# type | Element type |
+| --- | --- |
+| `Int8Array` | `sbyte` |
+| `Uint8Array`, `Uint8ClampedArray` | `byte` |
+| `Int16Array` | `short` |
+| `Uint16Array` | `ushort` |
+| `Int32Array` | `int` |
+| `Uint32Array` | `uint` |
+| `Float32Array` | `float` |
+| `Float64Array` | `double` |
+| `BigInt64Array` | `long` |
+| `BigUint64Array` | `ulong` |
+
+Declare the kind that JavaScript sends. Any instance of the kind is accepted,
+including a subclass such as a `Buffer` polyfill. Declare `TypedArray` to
+accept any kind: the value is the C# type of its kind, so switch on the type
+or on `Kind`. `DataView` is a byte view with no element type, and a
+`TypedArray` parameter does not accept it. Each of these types, and its
+nullable form, works in every position where `ArrayBuffer` works, and as a
+union payload. `byte[]` and `ArrayBuffer` parameters do not accept a view.
+
+The kind check reads the JavaScript globals `Int8Array` to `BigUint64Array` and
+`DataView` once per runtime context, at the first typed array or `DataView`
+argument. Install a polyfill for a missing kind before that.
+
+A callback borrows the elements as a span:
+
+```csharp
+// apps/hermes-console-app/managed/HermesConsoleApp/ShowcaseModule.cs
+  [JS("normalizeSamples")]
+  public void NormalizeSamples(Float32Array samples) =>
+      samples.WithElements(elements =>
+      {
+        var peak = 0f;
+        foreach (var sample in elements)
+        {
+          peak = MathF.Max(peak, MathF.Abs(sample));
+        }
+        if (peak > 0f)
+        {
+          for (var index = 0; index < elements.Length; index++)
+          {
+            elements[index] /= peak;
+          }
+        }
+      });
+```
+
+A typed array has `WithElements` and `WithReadOnlyElements`, every view has
+`WithBytes` and `WithReadOnlyBytes`, and each has an async form. `ToArray`
+copies, and `Retain` gives a second owner. `Allocate` and `CopyFrom` create a
+view in C#, for example to return one. There is no indexer: every access to
+JavaScript-backed bytes is one bridge call on the JavaScript thread.
+
+Rules for a borrowed span:
+
+- The span is valid only inside the callback. To keep the data, call
+  `Retain()` or `ToArray()` during the call.
+- Do not run JavaScript inside the callback. While it borrows a buffer that
+  JavaScript created, a JavaScript callback, a property read, or any other
+  call that can run JavaScript throws `InvalidOperationException` with
+  `JavaScript cannot run while ArrayBuffer bytes are borrowed.`, because
+  JavaScript could detach or resize the buffer under the span. The same rule
+  holds for the body of a method with a `Span<byte>` or `ReadOnlySpan<byte>`
+  parameter.
+- `WithElements` checks that the storage address is a multiple of the
+  element size and throws `InvalidOperationException` when it is not. Storage
+  that JavaScript or `Allocate` created passes. For a buffer that other native
+  code made, use `WithBytes` or `ToArray` when the check fails.
+- Elements use the byte order of the CPU, as JavaScript does for the same
+  array. For multi-byte values in a `DataView` or in raw bytes, pick the order
+  with `System.Buffers.Binary.BinaryPrimitives`; JavaScript `DataView`
+  getters default to big-endian.
+- A C# write to a `Uint8ClampedArray` stores the byte as given. Clamping is a
+  rule of JavaScript writes only.
+
+A wrong value fails before your method runs, with an `Error` such as
+`Expected a Float32Array, but got a Uint8Array`. Its `code` is
+`ERR_TYPED_ARRAY_KIND_MISMATCH` for a view of another kind and
+`ERR_NOT_TYPED_ARRAY` for any other value. A bare `ArrayBuffer` gets
+``Expected a Float32Array, but got an ArrayBuffer. Pass a view of the buffer, for example `new Float32Array(buffer)` ``.
+A returned view is a new JavaScript object over the same buffer.
+
+`Expo.ModulesCore.DataView` has the same name as `System.Data.DataView`. A
+file that imports both namespaces writes `Expo.ModulesCore.DataView`. See
+`### Requirement: Typed Arrays And DataView Are Buffer Views` and the three
+requirements after it in `docs/specs/modules-core-codecs.md`.
 
 ## Events
 
@@ -1060,12 +1147,12 @@ lifetime rules:
 - A `Func<ArrayBuffer?, Task>` event delivers C# `null` as one JavaScript `null`
   argument and retains no lease. A non-null buffer follows the `ArrayBuffer`
   rule.
-- A direct `Uint8Array` or `Uint8Array?` gets no lease; keep it alive until the
-  task completes.
+- A direct typed array or `DataView`, or its nullable form, gets no lease; keep
+  it alive until the task completes.
 
 Records, lists, and dictionaries that hold `JavaScriptValue`, `ArrayBuffer`,
-`ArrayBuffer?`, or `Uint8Array` are valid payloads, and so is a direct
-`Uint8Array` or `Uint8Array?`. These leaves stay yours (rule 3 in Leaf ownership under `## Types`):
+`ArrayBuffer?`, or a typed array or `DataView` are valid payloads, and so is a
+direct typed array or `DataView`, or its nullable form. These leaves stay yours (rule 3 in Leaf ownership under `## Types`):
 keep them alive until the event task completes. Callback payloads
 and a nullable `JavaScriptValue` are build diagnostics. `JavaScriptObject` is
 not currently a generated module codec, but remains a possible future advanced
@@ -1397,7 +1484,7 @@ subset works. `Not yet` means it is not built.
 | Unions | Supported | Not supported yet | Differs: `[Union]` on an `abstract record` with nested `sealed record` cases; an integer case takes only whole numbers when a later number case exists; no tag cases |
 | Byte arrays | Supported | Supported | Differs: `byte[]` decodes from and encodes to `ArrayBuffer` only |
 | Array buffers | Supported | Not supported yet (in Kotlin, use a byte array) | Supported: `ArrayBuffer` |
-| Typed arrays | Supported | Supported | Partial: `Uint8Array` only |
+| Typed arrays | Supported | Supported | Differs: the eleven kinds, `TypedArray`, and `DataView`, which is a separate type; elements through span callbacks instead of an indexer |
 | Tuples | Supported | Not supported yet | Not yet: `ValueTuple` is only a callback argument list |
 | Closure arguments | Supported | Not supported yet | Partial: `JavaScriptCallback` as a parameter only |
 | JavaScript values as arguments | Supported | Supported | Partial: `JavaScriptValue` only |

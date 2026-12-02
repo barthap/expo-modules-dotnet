@@ -449,4 +449,250 @@ public sealed class JavaScriptArrayBufferTests
   {
     using var value = buffer.AsValue(runtime);
   }
+
+  // One row per Expo.JSI operation that can run JavaScript. Inside a byte callback of a
+  // JavaScript-backed buffer each one throws before it reaches native code, because JavaScript
+  // could detach or resize the buffer under the span. After the callback the same operation runs.
+  [Theory]
+  [InlineData("call")]
+  [InlineData("callWithThis")]
+  [InlineData("construct")]
+  [InlineData("getProperty")]
+  [InlineData("setProperty")]
+  [InlineData("ownPropertyNames")]
+  [InlineData("arrayLength")]
+  [InlineData("getElement")]
+  [InlineData("setElement")]
+  [InlineData("coerceToString")]
+  [InlineData("resolvePromise")]
+  [InlineData("createPromise")]
+  [InlineData("createError")]
+  [InlineData("createObjectWithPrototype")]
+  [InlineData("createClass")]
+  [InlineData("createSubclass")]
+  [InlineData("isPromise")]
+  [InlineData("isError")]
+  public void JavaScriptCannotRunWhileJavaScriptBackedBytesAreBorrowed(string operation)
+  {
+    using var fixture = HermesRuntimeFixture.Create();
+
+    fixture.Runtime.Execute(runtime =>
+    {
+      using var setup = fixture.Evaluate(
+          "globalThis.f = function () { return 1; }; globalThis.o = { a: 1 }; "
+          + "globalThis.arr = [1, 2]; globalThis.buf = new ArrayBuffer(4); true",
+          "borrow-guard-setup.js");
+      using var global = runtime.Global();
+      using var functionValue = global.GetProperty("f");
+      using var function = functionValue.AsFunction();
+      using var objectValue = global.GetProperty("o");
+      using var obj = objectValue.AsObject();
+      using var arrayValue = global.GetProperty("arr");
+      using var array = arrayValue.AsArray();
+      using var bufferValue = global.GetProperty("buf");
+      using var buffer = bufferValue.AsArrayBuffer();
+      using var one = runtime.CreateNumber(1);
+      using var promise = runtime.CreatePromise();
+
+      Action run = operation switch
+      {
+        "call" => () => function.Call().Dispose(),
+        "callWithThis" => () => function.CallWithThis(obj).Dispose(),
+        "construct" => () => function.CallAsConstructor().Dispose(),
+        "getProperty" => () => obj.GetProperty("a").Dispose(),
+        "setProperty" => () => obj.SetProperty("a", one),
+        "ownPropertyNames" => () => obj.GetOwnPropertyNames(),
+        "arrayLength" => () => _ = array.Length,
+        "getElement" => () => array.GetValue(0).Dispose(),
+        "setElement" => () => array.SetValue(0, one),
+        "coerceToString" => () => one.Ref.CoerceToString(),
+        "resolvePromise" => () => promise.Resolve(one),
+        "createPromise" => () => runtime.CreatePromise().Dispose(),
+        "createError" => () => runtime.CreateErrorObject("x").Dispose(),
+        "createObjectWithPrototype" => () => runtime.CreateObjectWithPrototype(obj).Dispose(),
+        "createClass" => () => runtime.CreateClass("Guarded").Dispose(),
+        "createSubclass" => () => runtime.CreateClass("Guarded", function).Dispose(),
+        "isPromise" => () => _ = one.IsPromise,
+        "isError" => () => _ = one.IsError,
+        _ => throw new ArgumentOutOfRangeException(nameof(operation)),
+      };
+
+      var error = Assert.Throws<InvalidOperationException>(() => buffer.WithBytes(_ => run()));
+      Assert.Equal("JavaScript cannot run while ArrayBuffer bytes are borrowed.", error.Message);
+      var readOnlyError = Assert.Throws<InvalidOperationException>(() => buffer.WithReadOnlyBytes(_ => run()));
+      Assert.Equal("JavaScript cannot run while ArrayBuffer bytes are borrowed.", readOnlyError.Message);
+
+      run();
+      return true;
+    });
+  }
+
+  [Fact]
+  public void NestedBorrowsLendBytesAndKeepTheGuardUntilTheOuterCallbackEnds()
+  {
+    using var fixture = HermesRuntimeFixture.Create();
+
+    fixture.Runtime.Execute(runtime =>
+    {
+      using var setup = fixture.Evaluate(
+          "globalThis.calls = 0; globalThis.f = function () { return ++calls; }; "
+          + "globalThis.first = new ArrayBuffer(2); globalThis.second = new ArrayBuffer(4); true",
+          "borrow-guard-nested.js");
+      using var global = runtime.Global();
+      using var functionValue = global.GetProperty("f");
+      using var function = functionValue.AsFunction();
+      using var firstValue = global.GetProperty("first");
+      using var first = firstValue.AsArrayBuffer();
+      using var secondValue = global.GetProperty("second");
+      using var second = secondValue.AsArrayBuffer();
+
+      var lengths = first.WithBytes(outer =>
+      {
+        var inner = second.WithBytes(bytes =>
+        {
+          Assert.Throws<InvalidOperationException>(() => function.Call().Dispose());
+          return bytes.Length;
+        });
+        Assert.Throws<InvalidOperationException>(() => function.Call().Dispose());
+        return outer.Length + inner;
+      });
+      Assert.Equal(6, lengths);
+
+      function.Call().Dispose();
+      Assert.Throws<InvalidOperationException>(
+          () => first.WithBytes(_ => throw new InvalidOperationException("callback failed")));
+      function.Call().Dispose();
+
+      using var calls = fixture.Evaluate("calls", "borrow-guard-nested-calls.js");
+      Assert.Equal(2, calls.AsDouble());
+      return true;
+    });
+  }
+
+  [Fact]
+  public void JavaScriptRunsWhileMutableBufferBytesAreBorrowed()
+  {
+    using var fixture = HermesRuntimeFixture.Create();
+    using var native = JavaScriptMutableBuffer.Allocate(4);
+
+    fixture.Runtime.Execute(runtime =>
+    {
+      using var setup = fixture.Evaluate(
+          "globalThis.calls = 0; globalThis.f = function () { return ++calls; }; true",
+          "borrow-guard-mutable.js");
+      using var global = runtime.Global();
+      using var functionValue = global.GetProperty("f");
+      using var function = functionValue.AsFunction();
+
+      native.WithBytes(_ => function.Call().Dispose());
+
+      using var calls = fixture.Evaluate("calls", "borrow-guard-mutable-calls.js");
+      Assert.Equal(1, calls.AsDouble());
+      return true;
+    });
+  }
+
+  [Fact]
+  public async Task AsyncByteCallbackKeepsTheGuard()
+  {
+    using var fixture = HermesRuntimeFixture.Create();
+    var (buffer, function) = fixture.Runtime.Execute(runtime =>
+    {
+      using var setup = fixture.Evaluate(
+          "globalThis.f = function () { return 1; }; globalThis.buf = new ArrayBuffer(2); true",
+          "borrow-guard-async.js");
+      using var global = runtime.Global();
+      using var bufferValue = global.GetProperty("buf");
+      using var functionValue = global.GetProperty("f");
+      return (bufferValue.AsArrayBuffer(), functionValue.AsFunction());
+    });
+
+    try
+    {
+      var outcome = await buffer.WithBytesAsync(_ =>
+      {
+        try
+        {
+          function.Call().Dispose();
+          return "ran";
+        }
+        catch (InvalidOperationException exception)
+        {
+          return exception.Message;
+        }
+      }, TestContext.Current.CancellationToken);
+      Assert.Equal("JavaScript cannot run while ArrayBuffer bytes are borrowed.", outcome);
+
+      // The borrow ended with the async callback, so the same operation runs again.
+      fixture.Runtime.Execute(_ =>
+      {
+        function.Call().Dispose();
+        return true;
+      });
+    }
+    finally
+    {
+      fixture.Runtime.Execute(_ =>
+      {
+        buffer.Dispose();
+        function.Dispose();
+        return true;
+      });
+    }
+  }
+
+  // The guard is matched by runtime: a borrow on runtime A does not stop JavaScript on runtime B.
+  [Fact]
+  public void AByteBorrowOnOneRuntimeDoesNotBlockAnotherRuntime()
+  {
+    using var first = HermesRuntimeFixture.Create();
+    using var second = HermesRuntimeFixture.Create();
+
+    var buffer = first.Runtime.Execute(runtime =>
+    {
+      using var setup = first.Evaluate("globalThis.buf = new ArrayBuffer(2); true", "borrow-guard-two-a.js");
+      using var global = runtime.Global();
+      using var bufferValue = global.GetProperty("buf");
+      return bufferValue.AsArrayBuffer();
+    });
+    var function = second.Runtime.Execute(runtime =>
+    {
+      using var setup = second.Evaluate(
+          "globalThis.calls = 0; globalThis.f = function () { return ++calls; }; true",
+          "borrow-guard-two-b.js");
+      using var global = runtime.Global();
+      using var functionValue = global.GetProperty("f");
+      return functionValue.AsFunction();
+    });
+
+    try
+    {
+      first.Runtime.Execute(_ =>
+      {
+        buffer.WithBytes(_ =>
+        {
+          // The borrow state is per thread, and this thread holds a borrow of the first runtime. A
+          // call on an object of the second runtime has no runtime access here, so it fails, but not
+          // with the borrow message.
+          var error = Record.Exception(() => function.Call().Dispose());
+          Assert.NotNull(error);
+          Assert.DoesNotContain("bytes are borrowed", error.Message, StringComparison.Ordinal);
+        });
+        return true;
+      });
+    }
+    finally
+    {
+      first.Runtime.Execute(_ =>
+      {
+        buffer.Dispose();
+        return true;
+      });
+      second.Runtime.Execute(_ =>
+      {
+        function.Dispose();
+        return true;
+      });
+    }
+  }
 }

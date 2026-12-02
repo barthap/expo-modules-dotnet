@@ -44,12 +44,29 @@ internal readonly unsafe struct JavaScriptValueInner
 
   public string AsString() => Context.Api->ReadString(Context.RuntimeHandle, Handle);
 
-  public string CoerceToString() =>
-    Context.Api->CoerceJavaScriptValueToString(Context.RuntimeHandle, Handle);
+  public string CoerceToString()
+  {
+    JavaScriptBorrowGuard.ThrowIfBorrowed(Context);
+    return Context.Api->CoerceJavaScriptValueToString(Context.RuntimeHandle, Handle);
+  }
 
-  public bool IsPromise => Context.Api->IsPromiseValue(Context.RuntimeHandle, Handle);
+  public bool IsPromise
+  {
+    get
+    {
+      JavaScriptBorrowGuard.ThrowIfBorrowed(Context);
+      return Context.Api->IsPromiseValue(Context.RuntimeHandle, Handle);
+    }
+  }
 
-  public bool IsError => Context.Api->IsErrorValue(Context.RuntimeHandle, Handle);
+  public bool IsError
+  {
+    get
+    {
+      JavaScriptBorrowGuard.ThrowIfBorrowed(Context);
+      return Context.Api->IsErrorValue(Context.RuntimeHandle, Handle);
+    }
+  }
 
   public bool IsArrayBuffer => Kind == JavaScriptValueKind.ArrayBuffer;
 

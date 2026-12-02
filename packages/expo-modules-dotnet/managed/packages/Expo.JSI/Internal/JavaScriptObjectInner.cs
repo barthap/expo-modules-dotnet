@@ -17,6 +17,7 @@ internal readonly unsafe struct JavaScriptObjectInner
   public void SetProperty(string name, ExpoJsiValueHandle value)
   {
     ArgumentNullException.ThrowIfNull(name);
+    JavaScriptBorrowGuard.ThrowIfBorrowed(Context);
     var nameBytes = Encoding.UTF8.GetBytes(name);
     var error = Context.Api->SetObjectProperty(
         Context.RuntimeHandle,
@@ -30,6 +31,7 @@ internal readonly unsafe struct JavaScriptObjectInner
   public ExpoJsiValueHandle GetProperty(string name)
   {
     ArgumentNullException.ThrowIfNull(name);
+    JavaScriptBorrowGuard.ThrowIfBorrowed(Context);
     var nameBytes = Encoding.UTF8.GetBytes(name);
     var result = Context.Api->GetObjectProperty(
         Context.RuntimeHandle,
@@ -45,6 +47,7 @@ internal readonly unsafe struct JavaScriptObjectInner
 
   public IReadOnlyList<string> GetOwnPropertyNames()
   {
+    JavaScriptBorrowGuard.ThrowIfBorrowed(Context);
     var result = Context.Api->GetObjectOwnPropertyNames(Context.RuntimeHandle, Handle);
     try
     {

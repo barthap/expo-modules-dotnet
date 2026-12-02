@@ -253,6 +253,7 @@ public sealed unsafe class JavaScriptRuntime
   public JavaScriptObject CreateObjectWithPrototype(JavaScriptObject prototype)
   {
     ArgumentNullException.ThrowIfNull(prototype);
+    JavaScriptBorrowGuard.ThrowIfBorrowed(context);
 
     using var prototypeValue = prototype.AsValue();
     var result = context.Api->CreateObjectWithPrototypeValue(
@@ -272,6 +273,7 @@ public sealed unsafe class JavaScriptRuntime
   public JavaScriptFunction CreateClass(string name)
   {
     ArgumentException.ThrowIfNullOrWhiteSpace(name);
+    JavaScriptBorrowGuard.ThrowIfBorrowed(context);
 
     var result = context.Api->CreateClassValue(context.RuntimeHandle, name);
     if (!result.IsOk)
@@ -288,6 +290,7 @@ public sealed unsafe class JavaScriptRuntime
   {
     ArgumentException.ThrowIfNullOrWhiteSpace(name);
     ArgumentNullException.ThrowIfNull(superclass);
+    JavaScriptBorrowGuard.ThrowIfBorrowed(context);
 
     using var superclassValue = superclass.AsValue();
     var result = context.Api->CreateClassWithSuperclassValue(
@@ -349,6 +352,7 @@ public sealed unsafe class JavaScriptRuntime
   /// </remarks>
   public JavaScriptPromise CreatePromise()
   {
+    JavaScriptBorrowGuard.ThrowIfBorrowed(context);
     var result = context.Api->CreatePromiseValue(context.RuntimeHandle);
     if (!result.IsOk)
     {
@@ -398,6 +402,7 @@ public sealed unsafe class JavaScriptRuntime
   public JavaScriptErrorObject CreateErrorObject(string message)
   {
     ArgumentNullException.ThrowIfNull(message);
+    JavaScriptBorrowGuard.ThrowIfBorrowed(context);
 
     var result = context.Api->CreateErrorValue(context.RuntimeHandle, message);
     if (!result.IsOk)

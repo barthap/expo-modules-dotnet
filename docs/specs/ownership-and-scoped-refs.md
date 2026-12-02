@@ -138,24 +138,56 @@ not raw managed object pointers.
 ### Requirement: Binary Borrowing And Ownership
 
 ArrayBuffer byte callbacks SHALL borrow native storage only for the duration of
-the synchronous callback. A `Uint8Array` decoded from JavaScript SHALL hold one
-retained lease on the JavaScript buffer, with no byte copy, and its byte
-callbacks SHALL borrow only its slice for the duration of the synchronous
-callback. Managed `byte[]`, `Memory<byte>`, and `ReadOnlyMemory<byte>` values
-SHALL be copied at codec boundaries. Memory decoding SHALL produce independent
-managed storage, and memory encoding SHALL copy exactly the current logical
-slice into JavaScript storage. Span return values SHALL be copied immediately
-because a span has no owner that JavaScript can retain. No managed array or
-memory storage SHALL be pinned, retained, or aliased as JavaScript storage for
-a long-lived or asynchronous operation.
+the synchronous callback. A typed array or `DataView` decoded from JavaScript
+SHALL hold one retained lease on the JavaScript buffer, with no byte copy, and
+its byte and element callbacks SHALL borrow only its slice for the duration of
+the synchronous callback. While a callback borrows JavaScript-backed storage, no
+JavaScript SHALL run on that runtime: every `Expo.JSI` operation that can run
+JavaScript SHALL throw `InvalidOperationException` (see `### Requirement:
+Low-Level ArrayBuffer Wrappers`). Managed `byte[]`, `Memory<byte>`, and
+`ReadOnlyMemory<byte>` values SHALL be copied at codec boundaries. Memory
+decoding SHALL produce independent managed storage, and memory encoding SHALL
+copy exactly the current logical slice into JavaScript storage. Span return
+values SHALL be copied immediately because a span has no owner that JavaScript
+can retain. No managed array or memory storage SHALL be pinned, retained, or
+aliased as JavaScript storage for a long-lived or asynchronous operation.
+
+The native bridge checks that a JavaScript-backed buffer is attached and has
+its length when the bytes are fetched, not while a callback holds the span, and
+an engine can report the detach check as unsupported. JavaScript that ran
+inside the callback could detach or resize the buffer and leave the span over
+freed memory, so `Expo.JSI` refuses JavaScript for the length of the borrow. A
+generated span method encodes its codec return after the borrow for the same
+reason, because an encode reads and writes properties.
 
 #### Scenario: A span is projected into a module call
 - **GIVEN** a generated synchronous method has one `Span<byte>` or
   `ReadOnlySpan<byte>` parameter
 - **WHEN** the method is invoked
 - **THEN** the generator SHALL borrow bytes through one scoped callback
+- **AND** it SHALL encode a codec return value after that callback returns, so
+  the encode runs outside the borrow
+- **AND** a JavaScript callback that the method calls while the borrow is open
+  over JavaScript-backed storage SHALL throw `InvalidOperationException`
 - **AND** it SHALL reject asynchronous span parameters and more than one span
   parameter with diagnostics
+
+#### Scenario: Element span is borrowed
+- **GIVEN** a method takes a `Float32Array` and calls `WithElements`
+- **WHEN** the callback returns
+- **THEN** the module SHALL NOT use the span again
+- **AND** a module that needs the elements later SHALL call `Retain()` or
+  `ToArray()` inside the call
+
+#### Scenario: JavaScript cannot run during a borrow
+- **GIVEN** a method takes a `Float32Array` and a JavaScript callback, and
+  calls the callback inside `WithElements`
+- **WHEN** JavaScript calls the method with a JavaScript-created array
+- **THEN** the callback call SHALL throw `InvalidOperationException` with
+  `JavaScript cannot run while ArrayBuffer bytes are borrowed.` before any
+  JavaScript runs
+- **AND** the same callback called after `WithElements` returns SHALL run
+- **AND** the lease SHALL be released once at invocation end
 
 #### Scenario: A native-backed wrapper is retained
 - **GIVEN** a module retains or returns a native-backed `ArrayBuffer`
@@ -190,23 +222,23 @@ whose caller must dispose or transfer it independently.
 
 ### Requirement: Boundary Leaf Ownership Is Explicit
 
-A leaf is a `JavaScriptValue`, an `ArrayBuffer`, or a `Uint8Array` wrapper. A
-`Uint8Array` owns one `ArrayBuffer` lease, and disposing it releases that
-lease. Every `IJavaScriptCodec<T>` SHALL follow this contract: `Decode` SHALL
-give the caller every leaf in the result. `Encode` SHALL return a new owned
-JavaScript value and SHALL NOT dispose `value` or any leaf in it. `Release`
-SHALL dispose every leaf in `value`, and SHALL do nothing for null or default.
-A decoded `ArrayBuffer?` or `Uint8Array?` that is `null` holds no leaf. A
-`[Union]` value holds only the leaves of the payload of the case it holds,
-under these same rules: an `ArrayBuffer`, `Uint8Array`, or `JavaScriptValue`
-payload is a leaf, a list, dictionary, record, or union payload holds the
-leaves it contains, and other payloads hold none. A failed case attempt during
-decode holds nothing after it fails. A nullable callback parameter that
-decodes to `null` holds nothing. A non-null one is context-retained by
-`DotnetRuntimeContext`, never a leaf holder. A concrete `[ExpoSharedObject]`
-value, in a direct position or inside a list, dictionary, record, or nullable,
-is a borrowed shared object owned by the registry, never a leaf holder; a
-`null` one holds nothing.
+A leaf is a `JavaScriptValue`, an `ArrayBuffer`, a `TypedArray` of any kind, or
+a `DataView` wrapper. A `TypedArray` or `DataView` owns one `ArrayBuffer` lease,
+and disposing it releases that lease. Every `IJavaScriptCodec<T>` SHALL follow
+this contract: `Decode` SHALL give the caller every leaf in the result. `Encode`
+SHALL return a new owned JavaScript value and SHALL NOT dispose `value` or any
+leaf in it. `Release` SHALL dispose every leaf in `value`, and SHALL do nothing
+for null or default. A decoded nullable `ArrayBuffer`, typed array, or
+`DataView` that is `null` holds no leaf. A `[Union]` value holds only the leaves
+of the payload of the case it holds, under these same rules: an `ArrayBuffer`,
+typed array, `DataView`, or `JavaScriptValue` payload is a leaf, a list,
+dictionary, record, or union payload holds the leaves it contains, and other
+payloads hold none. A failed case attempt during decode holds nothing after it
+fails. A nullable callback parameter that decodes to `null` holds nothing. A
+non-null one is context-retained by `DotnetRuntimeContext`, never a leaf holder.
+A concrete `[ExpoSharedObject]` value, in a direct position or inside a list,
+dictionary, record, or nullable, is a borrowed shared object owned by the
+registry, never a leaf holder; a `null` one holds nothing.
 
 Authored code SHALL follow four rules:
 

@@ -497,7 +497,7 @@ public sealed class FileSystemBindingTests
     );
 
     Assert.Equal(
-        new[] { "02030405", Mismatch + "object\n→ Caused by: Value is not a Uint8Array.", "false" },
+        new[] { "02030405", Mismatch + "object\n→ Caused by: Expected a Uint8Array, but got an Int16Array", "false" },
         result);
   }
 
@@ -509,7 +509,8 @@ public sealed class FileSystemBindingTests
     File.WriteAllText(Path.Combine(temp.Path, "a.txt"), "keep");
     using var host = ExpoModuleTestHost.Create(ExpoModulesProvider_ExpoFileSystemDotnet.Register);
     var dir = DirUri(temp.Path);
-    const string NotAView = "object\n→ Caused by: Value is not a Uint8Array.";
+    const string NotAView = "object\n→ Caused by: Expected a Uint8Array, but got another object";
+    const string DataViewNotUint8Array = "object\n→ Caused by: Expected a Uint8Array, but got a DataView";
     const string BadEncoding =
         "(none)|'hex' is not a valid ExpoFileSystemDotnet.EncodingType value. It must be one of: 'utf8', 'base64'";
 
@@ -554,13 +555,13 @@ public sealed class FileSystemBindingTests
           Mismatch + NotAView,
           Mismatch + "null",
           Mismatch + "undefined",
-          Mismatch + NotAView,
+          Mismatch + DataViewNotUint8Array,
           BadEncoding,
         },
         sync[..6]);
     Assert.Matches(@"^\(none\)\|.*Value is not a boolean\.$", sync[6]);
     Assert.Matches(@"^\(none\)\|.*Value is not a string\.$", sync[7]);
-    Assert.Equal(new[] { Mismatch + "number", Mismatch + NotAView, BadEncoding }, rejected);
+    Assert.Equal(new[] { Mismatch + "number", Mismatch + DataViewNotUint8Array, BadEncoding }, rejected);
     Assert.Equal("keep", File.ReadAllText(Path.Combine(temp.Path, "a.txt")));
   }
 

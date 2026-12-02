@@ -203,7 +203,7 @@ public sealed class GeneratorOutputContractTests
     Assert.Equal(
         new[]
         {
-          "ExpoModulesProvider_Expo_TestModules.g.cs:F3CC10110720CA94942E0C1ECBCC15998FD5BF343A513022AFD2F49F242F5C21",
+          "ExpoModulesProvider_Expo_TestModules.g.cs:470D5081A6773B9018363FF9EAD4896627DE8810E12323BA0716852EC3DDBBC7",
           "global__Expo_TestModules_PolicyLeafFreeModule_8D511E8D.Events.g.cs:EB0CCDFABDF861EE54188FA227D628F2A6534E012C2B43EAEF6AFB0C0CA9DE8A",
         },
         result.GetOutputContract()
@@ -258,7 +258,7 @@ public sealed class GeneratorOutputContractTests
     Assert.Equal(
         new[]
         {
-          "ExpoModulesProvider_Expo_TestModules.g.cs:D11C62510C7DA44C11A823E3BC2021A5332A64ABCF8B3BEC4A173487DBCA1627",
+          "ExpoModulesProvider_Expo_TestModules.g.cs:9CC4DC6297B288D1261F2DAAB221752D7CEA56666E7D99A2BDC87C416511DE8F",
         },
         result.GetOutputContract()
     );

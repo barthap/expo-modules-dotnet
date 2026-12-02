@@ -22,8 +22,9 @@ public sealed class Uint8ArrayCodecTests
 
     fixture.Runtime.Execute(runtime =>
     {
+      using var context = CodecTestContext.Create(runtime);
       using var source = fixture.Evaluate("globalThis.v = new Uint8Array(4); v", "u8-share.js");
-      using var view = Uint8ArrayCodec.Decode(source.Ref, runtime, CodecTestContext.Unused);
+      using var view = Uint8ArrayCodec.Decode(source.Ref, runtime, context);
 
       Assert.Equal(0, view.ByteOffset);
       Assert.Equal(4, view.Length);
@@ -45,9 +46,10 @@ public sealed class Uint8ArrayCodecTests
 
     fixture.Runtime.Execute(runtime =>
     {
+      using var context = CodecTestContext.Create(runtime);
       fixture.Evaluate(Buffer16, "u8-sub-buffer.js").Dispose();
       using var source = fixture.Evaluate("globalThis.s = new Uint8Array(buf, 4, 8); s", "u8-sub.js");
-      using var view = Uint8ArrayCodec.Decode(source.Ref, runtime, CodecTestContext.Unused);
+      using var view = Uint8ArrayCodec.Decode(source.Ref, runtime, context);
 
       Assert.Equal(4, view.ByteOffset);
       Assert.Equal(8, view.Length);
@@ -72,9 +74,10 @@ public sealed class Uint8ArrayCodecTests
 
     fixture.Runtime.Execute(runtime =>
     {
+      using var context = CodecTestContext.Create(runtime);
       using (var emptySource = fixture.Evaluate("new Uint8Array(0)", "u8-empty.js"))
       {
-        using var empty = Uint8ArrayCodec.Decode(emptySource.Ref, runtime, CodecTestContext.Unused);
+        using var empty = Uint8ArrayCodec.Decode(emptySource.Ref, runtime, context);
         Assert.Equal(0, empty.ByteOffset);
         Assert.Equal(0, empty.Length);
         Assert.Empty(empty.ToArray());
@@ -82,7 +85,7 @@ public sealed class Uint8ArrayCodecTests
 
       fixture.Evaluate(Buffer16, "u8-empty-buffer.js").Dispose();
       using var endSource = fixture.Evaluate("new Uint8Array(buf, 16, 0)", "u8-empty-end.js");
-      using var end = Uint8ArrayCodec.Decode(endSource.Ref, runtime, CodecTestContext.Unused);
+      using var end = Uint8ArrayCodec.Decode(endSource.Ref, runtime, context);
       // Hermes's byteOffset getter returns 0 when the view length is 0, so offset 16 is not
       // observable from JavaScript; the codec passes the engine's value through unchanged.
       Assert.Equal(0, end.ByteOffset);
@@ -114,9 +117,10 @@ public sealed class Uint8ArrayCodecTests
 
     fixture.Runtime.Execute(runtime =>
     {
+      using var context = CodecTestContext.Create(runtime);
       fixture.Evaluate(Buffer16, "u8-encode-buffer.js").Dispose();
       using var source = fixture.Evaluate("globalThis.s = new Uint8Array(buf, 4, 8); s", "u8-encode.js");
-      using var view = Uint8ArrayCodec.Decode(source.Ref, runtime, CodecTestContext.Unused);
+      using var view = Uint8ArrayCodec.Decode(source.Ref, runtime, context);
       using var encoded = Uint8ArrayCodec.Encode(view, runtime, CodecTestContext.Unused);
       using var global = runtime.Global();
       global.SetProperty("r", encoded);
@@ -221,8 +225,9 @@ public sealed class Uint8ArrayCodecTests
 
     var view = fixture.Runtime.Execute(runtime =>
     {
+      using var context = CodecTestContext.Create(runtime);
       using var source = fixture.Evaluate("new Uint8Array(4)", "u8-dispose.js");
-      return Uint8ArrayCodec.Decode(source.Ref, runtime, CodecTestContext.Unused);
+      return Uint8ArrayCodec.Decode(source.Ref, runtime, context);
     });
 
     fixture.ResetCounters();
@@ -246,8 +251,9 @@ public sealed class Uint8ArrayCodecTests
 
     var decoded = fixture.Runtime.Execute(runtime =>
     {
+      using var context = CodecTestContext.Create(runtime);
       using var source = fixture.Evaluate("new Uint8Array(4)", "u8-release.js");
-      var decoded = Uint8ArrayCodec.Decode(source.Ref, runtime, CodecTestContext.Unused);
+      var decoded = Uint8ArrayCodec.Decode(source.Ref, runtime, context);
       Assert.Equal(4, decoded.Length);
       return decoded;
     });
@@ -268,10 +274,11 @@ public sealed class Uint8ArrayCodecTests
 
     var view = fixture.Runtime.Execute(runtime =>
     {
+      using var context = CodecTestContext.Create(runtime);
       Uint8ArrayCodec.Release(null!);
 
       using var source = fixture.Evaluate("new Uint8Array(2)", "u8-encode-usable.js");
-      var view = Uint8ArrayCodec.Decode(source.Ref, runtime, CodecTestContext.Unused);
+      var view = Uint8ArrayCodec.Decode(source.Ref, runtime, context);
       Uint8ArrayCodec.Encode(view, runtime, CodecTestContext.Unused).Dispose();
       Uint8ArrayCodec.Encode(view, runtime, CodecTestContext.Unused).Dispose();
       Assert.Equal(2, view.Length);
@@ -286,27 +293,36 @@ public sealed class Uint8ArrayCodecTests
   }
 
   [Theory]
-  [InlineData("new ArrayBuffer(4)")]
-  [InlineData("new Int32Array(2)")]
-  [InlineData("new DataView(new ArrayBuffer(4))")]
-  [InlineData("({})")]
-  [InlineData("5")]
-  [InlineData("null")]
-  [InlineData("undefined")]
-  [InlineData("({ constructor: Uint8Array })")]
-  public void DecodeRejectsEverythingButAUint8Array(string input)
+  [InlineData("new ArrayBuffer(4)", "an ArrayBuffer. Pass a view of the buffer, for example `new Uint8Array(buffer)`", false)]
+  [InlineData("new Int32Array(2)", "an Int32Array", true)]
+  [InlineData("new Float32Array(2)", "a Float32Array", true)]
+  [InlineData("new DataView(new ArrayBuffer(4))", "a DataView", true)]
+  [InlineData("({})", "another object", false)]
+  [InlineData("[]", "another object", false)]
+  [InlineData("({ constructor: Uint8Array })", "another object", false)]
+  [InlineData("Object.create(Object.getPrototypeOf(Uint8Array.prototype))", "another object", false)]
+  [InlineData("5", "a number", false)]
+  [InlineData("'x'", "a string", false)]
+  [InlineData("true", "a boolean", false)]
+  [InlineData("(function () {})", "a function", false)]
+  [InlineData("null", "null", false)]
+  [InlineData("undefined", "undefined", false)]
+  [InlineData("Symbol('x')", "a symbol", false)]
+  [InlineData("5n", "a bigint", false)]
+  public void DecodeRejectsEverythingButAUint8Array(string input, string received, bool kindMismatch)
   {
     using var fixture = HermesRuntimeFixture.Create();
 
     fixture.Runtime.Execute(runtime =>
     {
+      using var context = CodecTestContext.Create(runtime);
       using var source = fixture.Evaluate(input, "u8-reject.js");
       fixture.ResetCounters();
 
-      AssertNotUint8Array(Assert.Throws<InvalidOperationException>(
-          () => Uint8ArrayCodec.Decode(source.Ref, runtime, CodecTestContext.Unused)));
-      AssertNotUint8Array(Assert.Throws<InvalidOperationException>(
-          () => Uint8ArrayCodec.Decode(source, runtime, CodecTestContext.Unused)));
+      AssertRejected(Assert.ThrowsAny<CodedException>(
+          () => Uint8ArrayCodec.Decode(source.Ref, runtime, context)), received, kindMismatch);
+      AssertRejected(Assert.ThrowsAny<CodedException>(
+          () => Uint8ArrayCodec.Decode(source, runtime, context)), received, kindMismatch);
       return 0;
     });
 
@@ -322,8 +338,9 @@ public sealed class Uint8ArrayCodecTests
 
     fixture.Runtime.Execute(runtime =>
     {
+      using var context = CodecTestContext.Create(runtime);
       using var source = fixture.Evaluate("globalThis.v = " + Sub + "; v", "u8-subclass.js");
-      using var view = Uint8ArrayCodec.Decode(source.Ref, runtime, CodecTestContext.Unused);
+      using var view = Uint8ArrayCodec.Decode(source.Ref, runtime, context);
 
       Assert.Equal(0, view.ByteOffset);
       Assert.Equal(4, view.Length);
@@ -345,14 +362,15 @@ public sealed class Uint8ArrayCodecTests
 
     fixture.Runtime.Execute(runtime =>
     {
+      using var context = CodecTestContext.Create(runtime);
       using var accepted = fixture.Evaluate(Spoof(4), "u8-spoof-ok.js");
-      using var view = Uint8ArrayCodec.Decode(accepted.Ref, runtime, CodecTestContext.Unused);
+      using var view = Uint8ArrayCodec.Decode(accepted.Ref, runtime, context);
       Assert.Equal(2, view.ByteOffset);
       Assert.Equal(4, view.Length);
       Assert.Equal(new byte[] { 2, 3, 4, 5 }, view.ToArray());
 
       using var rejected = fixture.Evaluate(Spoof(9), "u8-spoof-bad.js");
-      Assert.Throws<ArgumentOutOfRangeException>(() => Uint8ArrayCodec.Decode(rejected.Ref, runtime, CodecTestContext.Unused));
+      Assert.Throws<ArgumentOutOfRangeException>(() => Uint8ArrayCodec.Decode(rejected.Ref, runtime, context));
       return 0;
     });
     fixture.WaitUntilIdle();
@@ -361,28 +379,29 @@ public sealed class Uint8ArrayCodecTests
   }
 
   [Theory]
-  [InlineData("byteOffset", "1.5", false, 0u)]
-  [InlineData("byteLength", "-1", false, 0u)]
-  [InlineData("buffer", "5", false, 0u)]
-  [InlineData("byteOffset", "8", true, 1u)]
-  public void DecodeRejectsShadowedViewFields(string name, string value, bool outOfRange, uint released)
+  [InlineData("byteOffset", "1.5", "a Uint8Array whose byteOffset is not a whole number from 0 to 2147483647", 0u)]
+  [InlineData("byteLength", "-1", "a Uint8Array whose byteLength is not a whole number from 0 to 2147483647", 0u)]
+  [InlineData("buffer", "5", "a Uint8Array whose buffer is not an ArrayBuffer", 0u)]
+  [InlineData("byteOffset", "8", null, 1u)]
+  public void DecodeRejectsShadowedViewFields(string name, string value, string? received, uint released)
   {
     using var fixture = HermesRuntimeFixture.Create();
     fixture.ResetCounters();
 
     fixture.Runtime.Execute(runtime =>
     {
+      using var context = CodecTestContext.Create(runtime);
       using var source = fixture.Evaluate(
           $"Object.defineProperty(new Uint8Array(4), '{name}', {{ value: {value} }})",
           "u8-shadow.js");
-      if (outOfRange)
+      if (received is null)
       {
-        Assert.Throws<ArgumentOutOfRangeException>(() => Uint8ArrayCodec.Decode(source.Ref, runtime, CodecTestContext.Unused));
+        Assert.Throws<ArgumentOutOfRangeException>(() => Uint8ArrayCodec.Decode(source.Ref, runtime, context));
       }
       else
       {
-        AssertNotUint8Array(Assert.Throws<InvalidOperationException>(
-            () => Uint8ArrayCodec.Decode(source.Ref, runtime, CodecTestContext.Unused)));
+        AssertRejected(Assert.Throws<NotTypedArrayException>(
+            () => Uint8ArrayCodec.Decode(source.Ref, runtime, context)), received, kindMismatch: false);
       }
       return 0;
     });
@@ -403,6 +422,18 @@ public sealed class Uint8ArrayCodecTests
     return value.AsString();
   }
 
-  private static void AssertNotUint8Array(InvalidOperationException exception) =>
-      Assert.Equal("Value is not a Uint8Array.", exception.Message);
+  private static void AssertRejected(CodedException exception, string received, bool kindMismatch)
+  {
+    Assert.Equal($"Expected a Uint8Array, but got {received}", exception.Message);
+    if (kindMismatch)
+    {
+      Assert.IsType<TypedArrayKindMismatchException>(exception);
+      Assert.Equal("ERR_TYPED_ARRAY_KIND_MISMATCH", exception.Code);
+    }
+    else
+    {
+      Assert.IsType<NotTypedArrayException>(exception);
+      Assert.Equal("ERR_NOT_TYPED_ARRAY", exception.Code);
+    }
+  }
 }

@@ -175,6 +175,7 @@ void start_showcase_checks(jsi::Runtime &rt)
       eventDone: false,
       eventPayload: null,
       recordSummary: null,
+      samples: null,
       syncError: null,
       asyncError: 'pending',
       settled: 0,
@@ -198,6 +199,9 @@ void start_showcase_checks(jsi::Runtime &rt)
     global.__consoleShowcase.recordSummary = `${record.name}:${record.age}:${record.summary}`;
     global.__consoleShowcase.callbackResult =
       showcase.transformWithCallback('Hermes', value => `callback(${value})`);
+    const samples = new Float32Array([0.5, -2, 1]);
+    showcase.normalizeSamples(samples);
+    global.__consoleShowcase.samples = Array.from(samples).join(',');
 
     showcase.getMessageAsync().then(
       value => { outcome.asyncMessage = value; settle(); },
@@ -283,6 +287,11 @@ void verify_showcase_checks(jsi::Runtime &rt)
     throw std::runtime_error("Callback showcase failed: " + callback_result);
   }
 
+  auto samples = outcome.getProperty(rt, "samples").asString(rt).utf8(rt);
+  if (samples != "0.25,-1,0.5") {
+    throw std::runtime_error("Typed array showcase failed: " + samples);
+  }
+
   auto event_payload = outcome.getProperty(rt, "eventPayload").asString(rt).utf8(rt);
   if (event_payload != "C# event: ready") {
     throw std::runtime_error("Event showcase failed: " + event_payload);
@@ -346,8 +355,14 @@ std::string run_checks(expo::dotnet::HermesConsoleRuntimeConnector &connector,
     try {
       auto value_release_count = release_counter.value_release_count;
       std::cout << "Released owned value handles: " << value_release_count << std::endl;
-      if (value_release_count != 150) {
-        throw std::runtime_error("Expected exactly 150 counted owned value handle releases.");
+      // The rest of the showcase releases 150. The run makes one typed array decode, in
+      // normalizeSamples. The first decode fills the prototype cache of the context, which releases
+      // 56 temporary handles (globalThis 1, 4 for each of the 12 prototype entries, 7 for
+      // %TypedArray%). Context teardown releases the 25 cached handles. The decode itself releases
+      // the handles of one cached probe (4) and the reads of the buffer fields (4), and installing
+      // the function releases 2.
+      if (value_release_count != 241) {
+        throw std::runtime_error("Expected exactly 241 counted owned value handle releases.");
       }
 
       auto string_release_count = release_counter.string_release_count;

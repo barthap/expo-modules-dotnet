@@ -28,6 +28,15 @@ public abstract record BenchMixed
   public sealed record Flag(bool Value) : BenchMixed;
 }
 
+// The typed array case comes first, so a record argument fails the TypedArray attempt before it
+// decodes as the record case. The case shows what that failed attempt costs.
+[Union]
+public abstract record BenchSamplesOrRecord
+{
+  public sealed record Samples(TypedArray Value) : BenchSamplesOrRecord;
+  public sealed record Record(BenchRecord4 Value) : BenchSamplesOrRecord;
+}
+
 // Each make method builds the value that the matching native control builds. Each take method reads
 // its argument through the generated decoder and keeps a count and a checksum of the ends, so the
 // result stays observable without a traversal that the native control does not do.
@@ -227,6 +236,36 @@ public sealed partial class BenchmarkModule
 
   [JS]
   public Uint8Array MakeUint8Array(int length) => Uint8Array.Allocate(length);
+
+  [JS]
+  public void TakeFloat32Array(Float32Array value)
+  {
+    receivedCount = value.ByteLength;
+    receivedChecksum = value.ByteOffset;
+  }
+
+  [JS]
+  public void TakeTypedArray(TypedArray value)
+  {
+    receivedCount = value.ByteLength;
+    receivedChecksum = value.ByteOffset;
+  }
+
+  [JS]
+  public void TakeSamplesOrRecord(BenchSamplesOrRecord value)
+  {
+    switch (value)
+    {
+      case BenchSamplesOrRecord.Samples(var samples):
+        receivedCount = samples.ByteLength;
+        receivedChecksum = samples.ByteOffset;
+        break;
+      case BenchSamplesOrRecord.Record(var record):
+        receivedCount = 4;
+        receivedChecksum = record.A + record.D;
+        break;
+    }
+  }
 
   private static BenchRecord12 NewRecord12() => new(1, 2, 3, 4, 5, 6, "s1", "s2", "s3", "s4", "s5", "s6");
 }

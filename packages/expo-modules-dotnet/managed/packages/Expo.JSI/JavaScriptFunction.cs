@@ -72,6 +72,7 @@ public sealed class JavaScriptFunction : IJavaScriptValueRepresentable, IDisposa
   public JavaScriptValue Call(ReadOnlySpan<IJavaScriptValueRepresentable> arguments)
   {
     ThrowIfDisposed();
+    JavaScriptBorrowGuard.ThrowIfBorrowed(context);
     using var callArguments = JavaScriptCallArguments.FromRepresentables(arguments);
     unsafe
     {
@@ -109,6 +110,7 @@ public sealed class JavaScriptFunction : IJavaScriptValueRepresentable, IDisposa
   {
     ThrowIfDisposed();
     ArgumentNullException.ThrowIfNull(thisValue);
+    JavaScriptBorrowGuard.ThrowIfBorrowed(context);
     using var receiver = thisValue.AsValue();
     using var callArguments = JavaScriptCallArguments.FromRepresentables(arguments);
     unsafe
@@ -143,6 +145,7 @@ public sealed class JavaScriptFunction : IJavaScriptValueRepresentable, IDisposa
   public JavaScriptValue CallAsConstructor(ReadOnlySpan<IJavaScriptValueRepresentable> arguments)
   {
     ThrowIfDisposed();
+    JavaScriptBorrowGuard.ThrowIfBorrowed(context);
     using var callArguments = JavaScriptCallArguments.FromRepresentables(arguments);
     unsafe
     {
