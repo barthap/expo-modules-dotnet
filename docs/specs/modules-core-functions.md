@@ -627,6 +627,27 @@ covers duplicate method names.
   leaf-release call for the property
 - **AND** the generated text of a getter without `[Constant]` SHALL NOT change
 
+### Requirement: Diagnostic Type Names Keep Nullable Annotations
+
+A generator diagnostic that names an unsupported type SHALL print the type as
+the author wrote it, with the `?` of each nullable reference type, at the top
+level and inside type arguments. A type and its nullable form can differ in
+support: `JavaScriptValue` is a supported parameter type and `JavaScriptValue?`
+is not. A message that drops the `?` names a type that the generator accepts,
+so the author cannot see what to change.
+
+#### Scenario: Nullable form is the unsupported one
+- **GIVEN** a module declares `[JS] public int Take(JavaScriptValue? value)`
+- **WHEN** the generator runs
+- **THEN** `EXPOJSI001` SHALL name the type `global::Expo.JSI.JavaScriptValue?`
+
+#### Scenario: Nullable type argument
+- **GIVEN** a module declares a parameter of an unsupported generic type with a
+  nullable reference type argument, such as `List<string?>`
+- **WHEN** the generator runs
+- **THEN** the diagnostic SHALL name
+  `global::System.Collections.Generic.List<string?>`
+
 ### Requirement: Generated Bindings Avoid Hot-Path Reflection
 
 Generated v2 runtime bindings SHALL avoid runtime hot-path reflection and
