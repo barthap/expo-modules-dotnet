@@ -55,7 +55,7 @@ public sealed partial class ExpoModulesGenerator : IIncrementalGenerator
 
     var unexportedSharedObjectMembers = context.SyntaxProvider.ForAttributeWithMetadataName(
         JSAttributeMetadataName,
-        static (node, _) => node is MethodDeclarationSyntax or PropertyDeclarationSyntax or ConstructorDeclarationSyntax,
+        static (node, _) => node is MethodDeclarationSyntax or PropertyDeclarationSyntax or IndexerDeclarationSyntax or ConstructorDeclarationSyntax,
         static (syntaxContext, cancellationToken) =>
             CreateUnexportedSharedObjectMemberDiagnostic(syntaxContext, cancellationToken)
     ).Where(static diagnostic => diagnostic is not null);

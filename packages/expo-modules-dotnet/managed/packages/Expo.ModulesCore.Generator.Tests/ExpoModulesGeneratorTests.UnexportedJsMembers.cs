@@ -46,6 +46,7 @@ public sealed partial class ExpoModulesGeneratorTests
   [InlineData("[JS] public string Label => \"l\";", "Label")]
   [InlineData("[JS] public string Label { get; set; } = \"l\";", "Label")]
   [InlineData("[JS] protected PathBase() {}", "PathBase")]
+  [InlineData("[JS] public bool this[int i] => true;", "this[]")]
   public void JsMemberOnAbstractSharedObjectBaseIsRejected(string baseMember, string memberName)
   {
     var result = RunWithSharedObjectBase("abstract", baseMember);
@@ -60,6 +61,8 @@ public sealed partial class ExpoModulesGeneratorTests
     var line = diagnostic.Location.SourceTree!.GetText().Lines[diagnostic.Location.GetLineSpan().StartLinePosition.Line].ToString();
     Assert.Contains(baseMember, line, StringComparison.Ordinal);
     AssertNoCompilerErrors(result);
+    // The members of the sealed class stay exported.
+    Assert.Contains("\"own\"", GeneratedText(result), StringComparison.Ordinal);
   }
 
   [Fact]
@@ -78,8 +81,7 @@ public sealed partial class ExpoModulesGeneratorTests
     );
   }
 
-  // The members of the sealed class stay exported, and an abstract base without [JS] members
-  // reports nothing.
+  // An abstract base without [JS] members reports nothing, and the sealed class stays exported.
   [Fact]
   public void AbstractSharedObjectBaseWithoutJsMembersReportsNothing()
   {

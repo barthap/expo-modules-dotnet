@@ -637,12 +637,12 @@ encode to. Accepting it would need a decode-only rule for every composite.
 
 The generator exports `[JS]` members only from an `[ExpoModule]` class and from
 a sealed `[ExpoSharedObject]` class, and it reads only the members that the
-class itself declares. A `[JS]` method, property, or constructor declared on
-any other class that derives from `SharedObject` SHALL report `EXPOJSI023` at
-that member. For an abstract class the reason SHALL say that the member is
-declared on the abstract shared-object base and name the class. For a
-non-abstract class the reason SHALL say that the class is not marked
-`[ExpoSharedObject]`. The generator SHALL report the member once, however many
+class itself declares. A `[JS]` method, property, indexer, or constructor
+declared on a class without `[ExpoSharedObject]` that derives from
+`SharedObject` SHALL report `EXPOJSI023` at that member. For an abstract class
+the reason SHALL say that the member is declared on the abstract shared-object
+base and name the class. For a non-abstract class the reason SHALL say that the
+class is not marked `[ExpoSharedObject]`. The generator SHALL report the member once, however many
 sealed classes inherit it, and SHALL NOT export it.
 
 The diagnostic is an error because the member would otherwise be missing from

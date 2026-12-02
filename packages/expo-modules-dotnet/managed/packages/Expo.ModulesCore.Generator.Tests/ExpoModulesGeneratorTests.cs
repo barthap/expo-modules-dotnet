@@ -120,6 +120,7 @@ public sealed partial class ExpoModulesGeneratorTests
   [InlineData("[JS] public bool Ready { private get; set; }", "Ready", "getter")]
   [InlineData("[JS] public bool Ready { set { } }", "Ready", "setter-only")]
   [InlineData("[JS] public bool Ready { get; init; }", "Ready", "init")]
+  [InlineData("[JS] public bool this[int i] => true;", "this[]", "indexed")]
   public void GeneratorReportsUnsupportedJSPropertyShape(string property, string name, string shape)
   {
     var result = GeneratorTestHost.Run(
