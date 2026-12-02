@@ -192,7 +192,7 @@ public sealed partial class ExpoModulesGenerator
     {
       SpecialType.System_Boolean => "System.Boolean",
       SpecialType.System_Double => "System.Double",
-      SpecialType.System_String => "System.String",
+      SpecialType.System_String => typeSymbol.NullableAnnotation == NullableAnnotation.Annotated ? "System.String?" : "System.String",
       SpecialType.System_Decimal => "System.Decimal",
       _ => typeSymbol.ToDisplayString(CodecTypeArgumentFormat),
     };
