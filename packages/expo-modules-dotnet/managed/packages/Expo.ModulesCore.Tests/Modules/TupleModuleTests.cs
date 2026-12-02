@@ -277,5 +277,4 @@ public sealed class TupleModuleTests
     return ErrorOutcome.Parse(CodedErrorModuleTests.ReadString(host, value));
   }
 
-
 }
