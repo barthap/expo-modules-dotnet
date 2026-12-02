@@ -633,6 +633,46 @@ encode to. Accepting it would need a decode-only rule for every composite.
 - **WHEN** the generator runs
 - **THEN** it SHALL report the existing `EXPOJSI023` reasons
 
+### Requirement: Unexported Shared-Object Members Are Build Diagnostics
+
+The generator exports `[JS]` members only from an `[ExpoModule]` class and from
+a sealed `[ExpoSharedObject]` class, and it reads only the members that the
+class itself declares. A `[JS]` method, property, indexer, or constructor
+declared on a class without `[ExpoSharedObject]` that derives from
+`SharedObject` SHALL report `EXPOJSI023` at that member. For an abstract class
+the reason SHALL say that the member is declared on the abstract shared-object
+base and name the class. For a non-abstract class the reason SHALL say that the
+class is not marked `[ExpoSharedObject]`. The generator SHALL report the member once, however many
+sealed classes inherit it, and SHALL NOT export it.
+
+The diagnostic is an error because the member would otherwise be missing from
+JavaScript with no message, and the author would find out only at run time.
+Exporting an inherited `[JS]` member through each sealed subclass was not
+chosen: a sealed class is the unit that owns a JavaScript prototype, and its
+exported members are the ones its own declaration lists.
+
+#### Scenario: `[JS]` member on an abstract base
+- **GIVEN** an abstract `PathBase : SharedObject` without `[ExpoSharedObject]`
+  that declares `[JS] public string Name()`, and a sealed
+  `[ExpoSharedObject]` class `FileEntry : PathBase`
+- **WHEN** the generator runs
+- **THEN** it SHALL report `EXPOJSI023` once, at `Name`, with a reason that
+  names `PathBase`
+- **AND** the `[JS]` members that `FileEntry` declares SHALL stay exported
+
+#### Scenario: `[JS]` member on a concrete class without the attribute
+- **GIVEN** a non-abstract class that derives from `SharedObject`, has no
+  `[ExpoSharedObject]` attribute, and declares a `[JS]` member
+- **WHEN** the generator runs
+- **THEN** it SHALL report `EXPOJSI023` at that member with the reason that the
+  class is not marked `[ExpoSharedObject]`
+
+#### Scenario: Classes outside the rule
+- **GIVEN** an abstract shared-object base that declares no `[JS]` member, and a
+  class that does not derive from `SharedObject` and declares a `[JS]` member
+- **WHEN** the generator runs
+- **THEN** this requirement SHALL report nothing for either class
+
 ### Requirement: Public SharedObject Release Is Exactly Once
 
 `SharedObject` SHALL expose a protected virtual `OnRelease()` hook. All
