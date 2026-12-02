@@ -182,7 +182,9 @@ Details for each column:
 
 Each `union:` row is an argument row that follows a `parameter:` row. The
 `parameter:` row takes the same value with a plain parameter type, so the
-difference between the two rows is the cost of the union. Both rows of a pair
+difference between the two rows is the cost of the union. The last row is the
+exception: its value alternates whole and fractional numbers, and the plain row
+takes whole numbers, so the two rows differ in value as well. Both rows of a pair
 share one native control, which reads the same leaves and does not pick a case.
 The shared control means the case selection is part of the bridge cost.
 
