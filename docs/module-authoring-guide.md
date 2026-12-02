@@ -600,7 +600,11 @@ also when you add a property to it, so `Object.assign(new Error('x'), { code: 1
 with `Object.fromEntries`, a `Set` with `Array.from`. The error names the path
 to the value, such as `(path: user.tags[1])`, and a JavaScript error from a
 getter or a Proxy trap shows its message after `→ Caused by:`. Nesting deeper
-than 64 levels is rejected, which also ends a value that contains itself.
+than 64 levels is rejected, which also ends a value that contains itself. The
+depth is the only limit: an object that appears in several places is read again
+at each place, so a value that doubles at every level (`let v = 1; for (let i =
+0; i < 40; i++) v = [v, v];`) has a depth of 40 and needs about 2^40 reads.
+`JSON.stringify` behaves the same.
 
 Some values decode with no error, because their tag is `[object Object]`. A
 `Promise` decodes from its enumerable own properties. A Proxy over a `Date` or
@@ -616,7 +620,9 @@ and names the type for anything else, so these do not encode: a list of a value
 type (`List<int>`, `byte[]`), `Dictionary<string, string>`, `decimal`, `char`,
 an enum, a record, `DateTimeOffset`, `Guid`, `JavaScriptValue`,
 `JavaScriptObject`, and `ArrayBuffer`. A free-form value never holds a handle in
-either direction. Use `JavaScriptValue` where you need to pass one through.
+either direction. Use `JavaScriptValue` where you need to pass one through. A
+`__proto__` key in a dictionary that you return is not encoded as an own
+property: the key sets the prototype of the result instead.
 
 ### Enums
 

@@ -84,11 +84,38 @@ public sealed class FreeFormModuleTests
         "t(() => m.bag([1])), t(() => m.bag(() => 0)), t(() => m.bag(new Uint8Array(1))), " +
         "t(() => m.bag(new Date(0))), t(() => m.bag(5)), t(() => m.bag(null))].join('|')");
 
-    Assert.All(text.Split('|'), part => Assert.StartsWith("ERR:", part, StringComparison.Ordinal));
+    // Each message names the kind of value that was received.
+    Assert.Equal(
+        new[]
+        {
+            "ERR:Cannot convert a JavaScript object to a free-form list, because it is not an array.",
+            "ERR:Cannot convert a JavaScript string to a free-form list, because it is not an array.",
+            "ERR:Cannot convert a JavaScript null to a free-form list, because it is not an array.",
+            "ERR:Cannot convert a JavaScript array to a free-form dictionary, because it is not a plain object.",
+            "ERR:Cannot convert a JavaScript function to a free-form dictionary, because it is not a plain object.",
+            "ERR:Cannot convert a typed array, ArrayBuffer or DataView to a free-form value. Convert it to an array first, or declare the type as ArrayBuffer, Uint8Array or JavaScriptValue.",
+            "ERR:Cannot convert a JavaScript Date to a free-form value, because it is not a plain object. Convert it first (a Date with toISOString(), a Map with Object.fromEntries, a Set with Array.from), or declare the type as JavaScriptValue.",
+            "ERR:Cannot convert a JavaScript number to a free-form dictionary, because it is not a plain object.",
+            "ERR:Cannot convert a JavaScript null to a free-form dictionary, because it is not a plain object.",
+        },
+        text.Split('|'));
     Assert.Equal(0, FreeFormScenariosModule.Calls);
     Assert.Equal(
         "none|none|none|none",
         Read("[m.maybeBag(null), m.maybeBag(undefined), m.maybeItems(null), m.maybeItems(undefined)].join('|')"));
+  }
+
+  // Known limit. The decode reads an own "__proto__" key, but the encode assigns each key as an
+  // ordinary property, so the key sets the prototype of the result instead of becoming an own
+  // property. This test pins that behavior until the encoder defines own properties.
+  [Fact]
+  public void AProtoKeyIsDecodedButNotEncodedAsAnOwnProperty()
+  {
+    Assert.Equal(
+        "Dictionary`2:{__proto__={x=d:1},a=d:2}|false|1|2|a",
+        Read(
+            "(() => { const v = JSON.parse('{\"__proto__\":{\"x\":1},\"a\":2}'); const r = m.same(v); " +
+            "return [m.bag(v), Object.prototype.hasOwnProperty.call(r, '__proto__'), r.x, r.a, Object.keys(r).join(',')].join('|'); })()"));
   }
 
   [Fact]

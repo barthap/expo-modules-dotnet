@@ -610,7 +610,9 @@ and the path, including `JavaScriptValue`, `JavaScriptObject`, `ArrayBuffer`,
 another value type such as `Dictionary<string, string>`. A list or dictionary at
 nesting level 64 or deeper SHALL throw the nesting error, so a managed cycle
 ends. `Encode` SHALL dispose every wrapper it creates except the result.
-`GetType()` SHALL be used only for the error message.
+`GetType()` SHALL be used only for the error message. A `__proto__` key in a
+dictionary is not encoded as an own property of the result: the key sets the
+prototype of the result instead.
 
 The set of patterns is closed so that encoding is trim-safe and has one result
 for each type. Covariance adds only lists whose elements go through the same
