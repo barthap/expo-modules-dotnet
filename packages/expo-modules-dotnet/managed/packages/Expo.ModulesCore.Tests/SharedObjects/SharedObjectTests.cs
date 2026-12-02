@@ -357,6 +357,64 @@ public sealed class GeneratedSharedObjectTests
     });
   }
 
+  // A shared object emits without knowing if JavaScript subscribed. An emit with no listener, or
+  // after the last listener was removed, must complete like any other emit, and it must not be
+  // kept for a listener that is added later.
+  [Fact]
+  public async Task SharedObjectEventDispatchWithZeroListenersSucceeds()
+  {
+    using var fixture = HermesRuntimeFixture.Create();
+    DotnetRuntimeContext? context = null;
+    CounterEntry? instance = null;
+    fixture.Runtime.Execute(runtime =>
+    {
+      context = new DotnetRuntimeContext(runtime);
+      using var modules = context.ModuleRegistry.GetOrCreateDotnetModulesObject();
+      ExpoModulesProvider_Expo_ModulesCore_Tests.Register(context, modules);
+      using var setup = fixture.Evaluate(
+          "const m = globalThis._expoDotnet.modules.SharedThings; " +
+          "globalThis.__zeroLog = []; globalThis.__zeroCounter = new m.CounterEntry(1); " +
+          "m.echoCounter(globalThis.__zeroCounter); 'ready'",
+          "generated-shared-object-events-zero-listeners.js"
+      );
+      instance = SharedThingsModule.LastSeenCounter;
+      return true;
+    });
+    var timeout = TimeSpan.FromSeconds(30);
+
+    await instance!.EmitReadyAsync().WaitAsync(timeout, TestContext.Current.CancellationToken);
+
+    fixture.Runtime.Execute(_ =>
+    {
+      using var removed = fixture.Evaluate(
+          "__zeroCounter.addListener('ready', () => __zeroLog.push('removed')).remove(); " +
+          "__zeroCounter.listenerCount('ready')",
+          "generated-shared-object-events-zero-listeners-removed.js"
+      );
+      Assert.Equal(0, removed.AsDouble());
+      return true;
+    });
+    await instance.EmitReadyAsync().WaitAsync(timeout, TestContext.Current.CancellationToken);
+
+    fixture.Runtime.Execute(_ =>
+    {
+      using var added = fixture.Evaluate(
+          "__zeroCounter.addListener('ready', () => __zeroLog.push('live')); 'added'",
+          "generated-shared-object-events-zero-listeners-added.js"
+      );
+      return true;
+    });
+    await instance.EmitReadyAsync().WaitAsync(timeout, TestContext.Current.CancellationToken);
+
+    fixture.Runtime.Execute(_ =>
+    {
+      using var result = fixture.Evaluate("globalThis.__zeroLog.join(',')", "generated-shared-object-events-zero-listeners-result.js");
+      Assert.Equal("live", result.AsString());
+      context!.Dispose();
+      return true;
+    });
+  }
+
   // A shared-object listener on the old prefixed name is accepted and never called; CounterEntry's
   // OnChange dispatches change.
   [Fact]
