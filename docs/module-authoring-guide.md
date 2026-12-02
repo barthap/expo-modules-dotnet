@@ -379,8 +379,8 @@ public string Greet(string name, string? greeting) => $"{greeting ?? "Hello"}, {
 
 JavaScript can call `greet("Ada")`, and `greeting` is `null`. A nullable
 parameter before a required parameter stays required, because an argument in the
-middle of a call cannot be skipped. The function's JavaScript `length` is the
-minimum.
+middle of a call cannot be skipped. The JavaScript `length` of the function is
+the minimum. The same holds for a shared-object method and constructor.
 
 Unsupported parameter, return, constructor, method, and property shapes and
 duplicate exported names are reported as generator build diagnostics, not

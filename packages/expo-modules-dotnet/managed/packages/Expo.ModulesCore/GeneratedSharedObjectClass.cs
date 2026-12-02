@@ -62,7 +62,7 @@ public static class GeneratedSharedObjectClass
   /// </summary>
   /// <param name="runtimeContext">The context that owns the constructor callback registration.</param>
   /// <param name="name">The JavaScript class name.</param>
-  /// <param name="parameterCount">The declared JavaScript constructor parameter count.</param>
+  /// <param name="parameterCount">The JavaScript <c>length</c> of the constructor: its required parameter count.</param>
   /// <param name="callback">The generated constructor callback.</param>
   /// <param name="context">The generated callback state.</param>
   /// <returns>An owned JavaScript constructor wrapper.</returns>
@@ -115,7 +115,7 @@ public static class GeneratedSharedObjectClass
   /// <param name="module">The owning module object that exposes the class constructor.</param>
   /// <param name="sharedObjectType">The exact authored shared-object type.</param>
   /// <param name="name">The JavaScript class name.</param>
-  /// <param name="parameterCount">The declared JavaScript constructor parameter count.</param>
+  /// <param name="parameterCount">The JavaScript <c>length</c> of the constructor: its required parameter count.</param>
   /// <param name="constructorFactory">
   /// The generated factory that decodes constructor arguments and directly calls the authored
   /// constructor, or <see langword="null" /> for a native-created-only class. Only a class with a

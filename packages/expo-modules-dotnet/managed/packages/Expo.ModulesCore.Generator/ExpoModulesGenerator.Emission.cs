@@ -509,7 +509,7 @@ public sealed partial class ExpoModulesGenerator
       builder.AppendLine($"          {moduleVariable},");
       builder.AppendLine($"          typeof({sharedObject.FullyQualifiedTypeName}),");
       builder.AppendLine($"          \"{EscapeString(sharedObject.JavaScriptClassName)}\",");
-      builder.AppendLine($"          {(sharedObject.Constructor?.Parameters.Values.Count ?? 0)},");
+      builder.AppendLine($"          {(sharedObject.Constructor is null ? 0 : GetRequiredParameterCount(sharedObject.Constructor.Parameters.Values))},");
       builder.AppendLine(sharedObject.Constructor is null
           ? "          null,"
           : $"          {GetSharedObjectFactoryName(module, sharedObject)},");

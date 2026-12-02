@@ -223,8 +223,8 @@ message starts with `new <class>` instead of the function name.
 When JavaScript omits a trailing nullable parameter that has no default, the
 generated glue SHALL pass C# `null` without reading the missing argument.
 Explicit `undefined` and explicit `null` keep decoding through the parameter's
-codec. The JavaScript `length` of a module function or shared-object method
-SHALL be the required count.
+codec. The JavaScript `length` of a module function, a shared-object method,
+or a shared-object constructor SHALL be the required count.
 
 Both upstream platforms let a trailing nullable parameter be left out of a
 call, so a module written for them accepts the same calls. The required count is
@@ -265,6 +265,12 @@ middle of a call.
   nullable parameters
 - **WHEN** JavaScript omits those parameters
 - **THEN** the constructor and the method SHALL accept the call and pass `null`
+
+#### Scenario: Constructor length is the required count
+- **GIVEN** a shared-object constructor
+  `OptionalBox(string first, string? second, int? third)`
+- **WHEN** JavaScript reads `OptionalBox.length`
+- **THEN** it SHALL be `1`
 
 ### Requirement: Coded Exceptions
 
