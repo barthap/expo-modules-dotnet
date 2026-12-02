@@ -78,7 +78,12 @@ public sealed class BenchmarkCasesTests
     foreach (var union in unionRows)
     {
       var before = names.Take(names.IndexOf(union)).Reverse().SkipWhile(name => name.StartsWith("union:", StringComparison.Ordinal));
-      Assert.StartsWith("parameter:", before.First(), StringComparison.Ordinal);
+      var plain = before.First();
+      Assert.StartsWith("parameter:", plain, StringComparison.Ordinal);
+      // The pair shares one native control, so the difference between the rows is the union.
+      Assert.Equal(
+          BenchmarkCases.All.Single(benchmarkCase => benchmarkCase.Name == plain).ControlCall,
+          BenchmarkCases.All.Single(benchmarkCase => benchmarkCase.Name == union).ControlCall);
     }
   }
 
