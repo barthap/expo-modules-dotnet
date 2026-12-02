@@ -69,6 +69,25 @@ public sealed class BenchmarkCasesTests
   }
 
   [Fact]
+  public void EveryUnionRowFollowsAPlainParameterRow()
+  {
+    var names = BenchmarkCases.All.Select(benchmarkCase => benchmarkCase.Name).ToList();
+    var unionRows = names.Where(name => name.StartsWith("union:", StringComparison.Ordinal)).ToList();
+
+    Assert.Equal(6, unionRows.Count);
+    foreach (var union in unionRows)
+    {
+      var before = names.Take(names.IndexOf(union)).Reverse().SkipWhile(name => name.StartsWith("union:", StringComparison.Ordinal));
+      var plain = before.First();
+      Assert.StartsWith("parameter:", plain, StringComparison.Ordinal);
+      // The pair shares one native control, so the difference between the rows is the union.
+      Assert.Equal(
+          BenchmarkCases.All.Single(benchmarkCase => benchmarkCase.Name == plain).ControlCall,
+          BenchmarkCases.All.Single(benchmarkCase => benchmarkCase.Name == union).ControlCall);
+    }
+  }
+
+  [Fact]
   public async Task EveryManagedCallVerifies()
   {
     using var host = BenchmarkCases.CreateHost();

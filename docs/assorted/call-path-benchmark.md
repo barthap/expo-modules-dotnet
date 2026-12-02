@@ -178,6 +178,29 @@ Details for each column:
 - The driver is JavaScript evaluated from source, not precompiled bytecode. The
   empty driver loop row shows its cost.
 
+## The Union Rows
+
+Each `union:` row is an argument row that follows a `parameter:` row. The
+`parameter:` row takes the same value with a plain parameter type, so the
+difference between the two rows is the cost of the union. The last row is the
+exception: its value alternates whole and fractional numbers, and the plain row
+takes whole numbers, so the two rows differ in value as well. Both rows of a pair
+share one native control, which reads the same leaves and does not pick a case.
+The shared control means the case selection is part of the bridge cost.
+
+| Union row | Cases | Value | Plain row |
+| --- | --- | --- | --- |
+| first case, int before double | `int`, `double` | `7` | `parameter: int` |
+| later case, double after int | `int`, `double` | `7.5` | `parameter: double` |
+| record picked by fields, second of two | two records | `{ width, height }` | `parameter: record, 2 fields` |
+| string refused by Uri case, taken by string case | `Uri`, `string` | a 16-character string | `parameter: string, 16 characters` |
+| list case next to record case, 100 numbers | list, record | a list of 100 numbers | `parameter: list, 100 numbers` |
+| list of 100, same-kind cases | `int`, `double` | 100 numbers, alternating whole and fractional | `parameter: list, 100 numbers` |
+
+The module methods of the union rows report the number of the case that
+decoded, counted from 1, and a checksum of its payload. A row that picks another
+case does not verify.
+
 ## The Uncounted Handles
 
 Two borrowed handles that the bridge creates inside its own trampolines appear
