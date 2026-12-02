@@ -13,6 +13,8 @@ internal enum ExpoJsiValueKind : int
   Object = 5,
   Function = 6,
   ArrayBuffer = 7,
+  Symbol = 8,
+  BigInt = 9,
 }
 
 internal enum ExpoJsiTaskPriority : int

@@ -115,6 +115,17 @@ public sealed class JavaScriptObject : IJavaScriptValueRepresentable, IDisposabl
   public JavaScriptValue AsValue() =>
     JavaScriptValue.FromOwnedHandle(context, Inner.AsValue());
 
+  // @ref docs/specs/managed-jsi-wrappers.md "Object Wrappers Retain In One Step"
+  /// <summary>
+  /// Creates a second owned wrapper for the same JavaScript object.
+  /// </summary>
+  /// <remarks>
+  /// Each wrapper owns its own handle and must be disposed independently. Disposing one does not
+  /// affect the other. Call this with runtime access, for example before the first <c>await</c> of
+  /// an async method, to keep an object past the call that received it.
+  /// </remarks>
+  public JavaScriptObject Retain() => new(context, Inner.AsValue());
+
   /// <summary>Creates an opaque weak reference to this JavaScript object.</summary>
   /// <remarks>
   /// This operation requires an active access frame for this object's originating runtime. The

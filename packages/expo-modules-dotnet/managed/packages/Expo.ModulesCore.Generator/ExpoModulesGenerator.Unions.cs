@@ -354,6 +354,29 @@ public sealed partial class ExpoModulesGenerator
     return UnionCodecDescriptor(analysis.Model);
   }
 
+  // A list element or dictionary value that is object or JavaScriptObject, directly or through
+  // nested lists and dictionaries. A record or a tuple ends the walk: it is an ordinary payload.
+  private static bool IsOrHoldsFreeFormOrObjectHandle(ITypeSymbol type) =>
+      IsObjectType(type) ||
+      type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat) == JavaScriptObjectMetadataName ||
+      (GetListOrDictionaryElement(type) is { } element && IsOrHoldsFreeFormOrObjectHandle(element));
+
+  private static ITypeSymbol? GetListOrDictionaryElement(ITypeSymbol type)
+  {
+    if (type is not INamedTypeSymbol named)
+    {
+      return null;
+    }
+
+    return named.ConstructedFrom.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat) switch
+    {
+      "global::System.Collections.Generic.IReadOnlyList<T>" => named.TypeArguments[0],
+      "global::System.Collections.Generic.Dictionary<TKey, TValue>" or
+      "global::System.Collections.Generic.IReadOnlyDictionary<TKey, TValue>" => named.TypeArguments[1],
+      _ => null,
+    };
+  }
+
   // The JavaScript kinds a payload type decodes. None means the type is not a union payload.
   private static ExpoJavaScriptKinds GetUnionPayloadKinds(ITypeSymbol payloadType, ExpoCodecCollector codecs)
   {
@@ -693,6 +716,12 @@ public sealed partial class ExpoModulesGenerator
       })
     {
       return $"its payload type '{payloadType.ToDisplayString()}' has no union codec";
+    }
+
+    // @ref docs/specs/modules-core-codecs.md "Named Unions Decode Cases In Declaration Order"
+    if (GetListOrDictionaryElement(payloadType) is { } element && IsOrHoldsFreeFormOrObjectHandle(element))
+    {
+      return $"its payload type '{payloadType.ToDisplayString()}' holds free-form values or JavaScriptObject in a list or dictionary, so it takes almost every array or object and would hide later cases; use a JavaScriptValue case, or a record with a free-form field";
     }
 
     var kinds = GetUnionPayloadKinds(payloadType, scratch);

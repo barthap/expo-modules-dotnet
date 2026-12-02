@@ -279,14 +279,17 @@ invocation copy only while executing on the owning runtime. The caller SHALL
 keep the original wrapper alive until the returned task completes. Generated
 glue SHALL dispose only its invocation copy and SHALL NOT consume the original.
 
-Records, lists, and dictionaries that hold a `JavaScriptValue`, an
-`ArrayBuffer`, an `ArrayBuffer?`, or a typed array or `DataView`, and a direct
+Records, lists, and dictionaries that hold a `JavaScriptValue`, a
+`JavaScriptObject`, an `ArrayBuffer`, an `ArrayBuffer?`, or a typed array or
+`DataView`, a direct `JavaScriptObject` or `JavaScriptObject?`, and a direct
 typed array or `DataView`, or its nullable form, SHALL be valid typed event
 payloads. Generated glue SHALL encode them on the owning runtime and SHALL
 dispose only the encoded value. A null `ArrayBuffer?`, typed array, or
 `DataView` inside such a payload, and a direct null typed array or `DataView`,
-SHALL encode as JavaScript `null`. The author keeps every leaf
-and SHALL keep it alive until the returned task completes. A payload
+SHALL encode as JavaScript `null`. The author keeps every leaf and SHALL keep it
+alive until the returned task completes. A free-form payload (`object?` and
+collections of it) is an ordinary payload with no leaf and MAY be raised from
+any thread. A payload
 containing `JavaScriptCallback` SHALL stay rejected. A payload that is or
 contains a concrete shared-object class SHALL be valid. Generated glue SHALL
 encode it on the owning runtime with the emitter's context and SHALL NOT
@@ -299,8 +302,14 @@ mutate generated-record-codec state, and SHALL inspect only encoded inputs
 such as selected record-constructor parameters, list elements, dictionary
 values, and nullable-value inner types. A rejected payload
 SHALL not leave callback `Encode` source or secondary compiler errors behind.
-`JavaScriptObject` remains a possible future optional advanced convertible; it
-is not a current generated module codec.
+
+#### Scenario: Direct JavaScriptObject payload stays with the author
+- **GIVEN** a module event `Func<JavaScriptObject, Task>` and an author-owned
+  object wrapper
+- **WHEN** authored code awaits the event
+- **THEN** listeners SHALL receive the same JavaScript object
+- **AND** the author's wrapper SHALL stay usable, and the encoded copy SHALL
+  release exactly once
 
 #### Scenario: Direct JavaScriptValue ownership is runtime-affine
 - **GIVEN** authored code invokes a typed event with an owned `JavaScriptValue`

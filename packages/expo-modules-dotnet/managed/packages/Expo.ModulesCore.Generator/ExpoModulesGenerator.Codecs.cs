@@ -282,6 +282,16 @@ public sealed partial class ExpoModulesGenerator
       if (constructedType == "global::System.Collections.Generic.IReadOnlyList<T>")
       {
         var elementType = namedType.TypeArguments.Single();
+        if (IsObjectType(elementType))
+        {
+          if (IsFreeFormElement(elementType))
+          {
+            codec = OrdinaryCodec($"NullableReferenceCodec<{GetCodecTypeArgumentName(valueType)}, FreeFormListCodec>");
+          }
+
+          return true;
+        }
+
         if (AsCompositeChildCodec(GetCodec(elementType, diagnostics, codecs)) is { } elementCodec)
         {
           codec = CompositeCodec(
@@ -302,6 +312,16 @@ public sealed partial class ExpoModulesGenerator
         }
 
         var dictionaryValueType = namedType.TypeArguments[1];
+        if (IsObjectType(dictionaryValueType))
+        {
+          if (IsFreeFormElement(dictionaryValueType))
+          {
+            codec = OrdinaryCodec($"NullableReferenceCodec<{GetCodecTypeArgumentName(valueType)}, FreeFormDictionaryCodec>");
+          }
+
+          return true;
+        }
+
         if (AsCompositeChildCodec(GetCodec(dictionaryValueType, diagnostics, codecs)) is { } dictionaryValueCodec)
         {
           var codecName =
@@ -356,6 +376,20 @@ public sealed partial class ExpoModulesGenerator
   private static bool IsTypedArrayKindName(string name) =>
       name != TypedArrayMetadataName && name != DataViewMetadataName && ViewCodecs.ContainsKey(name);
 
+  // @ref docs/specs/modules-core-codecs.md "Free-Form Values Decode To Plain Managed Values"
+  // A list element or dictionary value of type object makes the container free-form: one traversal
+  // decodes the whole value, so the container never composes JavaScriptArrayCodec or
+  // JavaScriptDictionaryCodec over FreeFormValueCodec. A free-form container can hold null at any
+  // depth, so an unannotated object element in a nullable-enabled context has no codec; in a
+  // nullable-oblivious context it is free-form.
+  // `dynamic` is excluded by its type kind, so it keeps its unsupported-type diagnostic whatever
+  // special type Roslyn gives it.
+  private static bool IsObjectType(ITypeSymbol typeSymbol) =>
+      typeSymbol.SpecialType == SpecialType.System_Object && typeSymbol.TypeKind != TypeKind.Dynamic;
+
+  private static bool IsFreeFormElement(ITypeSymbol elementType) =>
+      IsObjectType(elementType) && elementType.NullableAnnotation != NullableAnnotation.NotAnnotated;
+
   // The ten numeric special types that NumberCodec<T> decodes.
   private static bool IsNumberSpecialType(SpecialType specialType) =>
       specialType is
@@ -383,6 +417,11 @@ public sealed partial class ExpoModulesGenerator
     }
 
     var elementType = namedType.TypeArguments.Single();
+    if (IsObjectType(elementType))
+    {
+      return IsFreeFormElement(elementType) ? OrdinaryCodec("FreeFormListCodec") : null;
+    }
+
     var elementCodec = AsCompositeChildCodec(GetCodec(elementType, diagnostics, codecs));
     if (elementCodec is null)
     {
@@ -421,6 +460,11 @@ public sealed partial class ExpoModulesGenerator
     }
 
     var valueType = namedType.TypeArguments[1];
+    if (IsObjectType(valueType))
+    {
+      return IsFreeFormElement(valueType) ? OrdinaryCodec("FreeFormDictionaryCodec") : null;
+    }
+
     var valueCodec = AsCompositeChildCodec(GetCodec(valueType, diagnostics, codecs));
     if (valueCodec is null)
     {
@@ -752,6 +796,14 @@ public sealed partial class ExpoModulesGenerator
       };
     }
 
+    if (typeSymbol.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat) == JavaScriptObjectMetadataName)
+    {
+      return OrdinaryCodec("JavaScriptObjectCodec") with
+      {
+        ResourceOwnership = ExpoResourceOwnership.HoldsLeaves,
+      };
+    }
+
     // A union is classified before the record branch: it is an abstract record, and its cases are
     // positional records that must never become record codecs.
     if (typeSymbol is INamedTypeSymbol unionType && IsUnionType(unionType))
@@ -795,6 +847,7 @@ public sealed partial class ExpoModulesGenerator
       SpecialType.System_String => OrdinaryCodec("StringCodec"),
       var specialType when IsNumberSpecialType(specialType) =>
           OrdinaryCodec(GetNumberCodecExpression(typeSymbol)),
+      SpecialType.System_Object when IsObjectType(typeSymbol) => OrdinaryCodec("FreeFormValueCodec"),
       _ => TryGetReadOnlyListCodec(typeSymbol, diagnostics, codecs) ??
           TryGetDictionaryCodec(typeSymbol, diagnostics, codecs),
     };

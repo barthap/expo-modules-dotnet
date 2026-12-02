@@ -88,6 +88,12 @@ public readonly ref struct JavaScriptValueRef
   /// </summary>
   public bool IsFunction => Kind == JavaScriptValueKind.Function;
 
+  /// <summary>Gets whether this value is a JavaScript symbol.</summary>
+  public bool IsSymbol => Kind == JavaScriptValueKind.Symbol;
+
+  /// <summary>Gets whether this value is a JavaScript BigInt.</summary>
+  public bool IsBigInt => Kind == JavaScriptValueKind.BigInt;
+
   /// <summary>Gets whether this value is a JavaScript ArrayBuffer.</summary>
   public bool IsArrayBuffer => Kind == JavaScriptValueKind.ArrayBuffer;
 
@@ -135,6 +141,18 @@ public readonly ref struct JavaScriptValueRef
   /// the current scoped ref frame.
   /// </remarks>
   public JavaScriptFunction AsFunction() => new(Inner.Context, Inner.AsFunction());
+
+  // @ref docs/specs/managed-jsi-wrappers.md "Object Wrappers Retain In One Step"
+  /// <summary>
+  /// Retains this value as an owned JavaScript object wrapper in one call.
+  /// </summary>
+  /// <remarks>
+  /// Every JavaScript object passes, including an array, a function, and an ArrayBuffer. Any other
+  /// value throws. The returned <see cref="JavaScriptObject" /> must be disposed by the caller and
+  /// may outlive the current scoped ref frame. <c>AsObject().Retain()</c> gives the same result with
+  /// more native calls and a scoped handle that lives until the frame ends.
+  /// </remarks>
+  public JavaScriptObject RetainAsObject() => new(Inner.Context, Inner.AsObject());
 
   /// <summary>
   /// Clones this ref into an owned JavaScript value wrapper.

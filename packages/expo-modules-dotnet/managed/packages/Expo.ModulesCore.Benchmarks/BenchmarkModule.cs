@@ -158,6 +158,20 @@ public sealed partial class BenchmarkModule
   }
 
   [JS]
+  public void TakeFreeFormDictionary(IReadOnlyDictionary<string, object?> value)
+  {
+    receivedCount = value.Count;
+    receivedChecksum = value["k3"] is double number ? number : -1;
+  }
+
+  [JS]
+  public void TakeFreeFormList(IReadOnlyList<object?> value)
+  {
+    receivedCount = value.Count;
+    receivedChecksum = (value[0] is double first ? first : -1) + (value[^1] is double last ? last : -1);
+  }
+
+  [JS]
   public void TakeStrings(IReadOnlyList<string> value)
   {
     receivedCount = value.Count;

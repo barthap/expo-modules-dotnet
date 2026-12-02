@@ -63,16 +63,17 @@ annotation-erased `T` paired with a nullable codec makes generated code report
 
 ### Requirement: Supported Nullable Reference Values Use Dedicated Codecs
 
-Generated bindings SHALL support nullable `string`, `Uri`, `byte[]`,
-positional reference-record values, and `[Union]` values through
-`NullableReferenceCodec<T, TCodec>`, constrained with `where T : class` and
-`where TCodec : IJavaScriptCodec<T>`. Both the scoped and the owned decode
+Generated bindings SHALL support nullable `string`, `Uri`, `byte[]`, `object`,
+`JavaScriptObject`, positional reference-record values, and `[Union]` values
+through `NullableReferenceCodec<T, TCodec>`, constrained with `where T : class`
+and `where TCodec : IJavaScriptCodec<T>`. Both the scoped and the owned decode
 overloads SHALL return C# `null` for JavaScript `null` or `undefined` without
 calling the inner codec. Encoding C# `null` SHALL produce JavaScript `null`.
 Non-null conversion SHALL delegate to the existing codec for the same
-non-nullable type, whose behavior SHALL remain unchanged. `ByteArrayCodec`
-SHALL implement `IJavaScriptCodec<byte[]>` so it can serve as an inner codec,
-keeping its existing copy-in-both-directions behavior.
+non-nullable type, whose behavior SHALL remain unchanged. `ByteArrayCodec` SHALL
+implement `IJavaScriptCodec<byte[]>` so it can serve as an inner codec, keeping
+its existing copy-in-both-directions behavior. A symbol or a BigInt is not
+nullish, so it SHALL reach the inner codec.
 
 #### Scenario: Nullish input decodes to null
 - **GIVEN** a supported nullable reference codec receives JavaScript `null` or
@@ -93,21 +94,32 @@ keeping its existing copy-in-both-directions behavior.
 - **THEN** conversion SHALL delegate to the existing non-nullable codec
 - **AND** that codec's non-null behavior SHALL remain unchanged
 
+#### Scenario: A symbol is not a null
+- **GIVEN** a method with a `string?` parameter, a parameter `int count = 3`,
+  and a record with an optional `string?` field
+- **WHEN** JavaScript passes `Symbol("s")` or `10n` in each position
+- **THEN** each call SHALL throw through the inner codec
+- **AND** it SHALL NOT pass `null` or the default to authored code
+
 ### Requirement: Non-Null Collections Compose Recursively
 
 `JavaScriptArrayCodec<T, TCodec>` SHALL implement
-`IJavaScriptCodec<IReadOnlyList<T>>`, and `JavaScriptDictionaryCodec<T,
-TCodec>` SHALL implement `IJavaScriptCodec<Dictionary<string, T>>` and
+`IJavaScriptCodec<IReadOnlyList<T>>`, and `JavaScriptDictionaryCodec<T, TCodec>`
+SHALL implement `IJavaScriptCodec<Dictionary<string, T>>` and
 `IJavaScriptCodec<IReadOnlyDictionary<string, T>>`. Their `DecodeToArray`,
 `DecodeToDictionary`, and `Encode` methods SHALL take the runtime and the
 context, and SHALL pass both to each child codec. Generated bindings SHALL
 support a non-null `IReadOnlyList<T>`, `Dictionary<string, T>`, or
-`IReadOnlyDictionary<string, T>` wherever a codec of `T` is supported: as a
-list element, a dictionary value, a nullable container's content, a callback
-result or argument, a generated record field, and a typed event payload. A
-list element or dictionary value MAY be `ArrayBuffer`, `JavaScriptValue`, or any type that
-holds a leaf. The same `JavaScriptArrayCodec<T, TCodec>` and
-`JavaScriptDictionaryCodec<T, TCodec>` SHALL serve it.
+`IReadOnlyDictionary<string, T>` wherever a codec of `T` is supported: as a list
+element, a dictionary value, a nullable container's content, a callback result
+or argument, a generated record field, and a typed event payload. A list element
+or dictionary value MAY be `ArrayBuffer`, `JavaScriptValue`, `JavaScriptObject`,
+or any type that holds a leaf. The same `JavaScriptArrayCodec<T, TCodec>` and
+`JavaScriptDictionaryCodec<T, TCodec>` SHALL serve it. A list whose element type
+is the free-form `object`, and a string-keyed dictionary whose value type is,
+SHALL NOT use `JavaScriptArrayCodec` or `JavaScriptDictionaryCodec`. They use
+the free-form codecs of `### Requirement: Free-Form Values Decode To Plain
+Managed Values` in `modules-core-codecs.md`.
 
 #### Scenario: Nested non-null collections round-trip
 - **GIVEN** a generated method accepts and returns
@@ -157,7 +169,9 @@ collection helper. Element and value codecs SHALL resolve recursively, and
 dictionary keys SHALL remain exactly `string`. `List<T>` SHALL remain
 unsupported with and without a nullable annotation, because its non-nullable
 form has no generated codec. These three adapters SHALL serve both leaf-free
-and leaf-bearing contents. A null container releases nothing.
+and leaf-bearing contents. A null container releases nothing. A nullable
+free-form list or dictionary SHALL use `NullableReferenceCodec` over
+`FreeFormListCodec` or `FreeFormDictionaryCodec`, not these three adapters.
 
 #### Scenario: Nullable collection container round-trips null
 - **GIVEN** a generated boundary declares one of the supported nullable
@@ -193,17 +207,20 @@ and leaf-bearing contents. A null container releases nothing.
 
 The generator SHALL reject a nullable annotation on `JavaScriptValue`,
 `SharedObject`, and `SharedRef<T>`. `JavaScriptValue` already represents
-JavaScript `null` and `undefined`. The others carry shared-object identity,
-and a null axis multiplies those states. The generator
-SHALL report an existing context-specific diagnostic at error severity. It SHALL
-NOT add a new diagnostic code, SHALL NOT raise a context-free diagnostic from
-codec resolution, SHALL NOT emit a binding for the rejected member, and SHALL
-NOT fall through to that type's non-nullable codec. The same non-nullable types
-SHALL keep their current supported or diagnostic behavior. `ArrayBuffer?`, the
-nullable form of each typed array kind and of `TypedArray`, and `DataView?` are
-supported through `NullableReferenceCodec` (see "Nullable ArrayBuffer Is A
-Nullable Reference" and "Typed Arrays Compose In Every Codec Position"). A
-nullable callback is supported as a method or constructor parameter (see
+JavaScript `null` and `undefined`. The others carry shared-object identity, and
+a null axis multiplies those states. The generator SHALL report an existing
+context-specific diagnostic at error severity. It SHALL NOT add a new diagnostic
+code, SHALL NOT raise a context-free diagnostic from codec resolution, SHALL NOT
+emit a binding for the rejected member, and SHALL NOT fall through to that
+type's non-nullable codec. The same non-nullable types SHALL keep their current
+supported or diagnostic behavior. `ArrayBuffer?`, the nullable form of each
+typed array kind and of `TypedArray`, and `DataView?` are supported through
+`NullableReferenceCodec` (see "Nullable ArrayBuffer Is A Nullable Reference" and
+"Typed Arrays Compose In Every Codec Position"). `JavaScriptObject?` is
+supported through `NullableReferenceCodec` (see
+`### Requirement: JavaScriptObject Is A Module Convertible` in
+`modules-core-codecs.md`), because a `JavaScriptObject` cannot represent `null`.
+A nullable callback is supported as a method or constructor parameter (see
 "Nullish Callback Parameters Decode To Null Without Retention") and keeps the
 non-null rejection on every other position.
 

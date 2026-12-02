@@ -448,9 +448,8 @@ still alive. Any other use of the copy after teardown fails with an error. A
 getter transfers its returned wrapper to generated glue, so return
 `stored.Retain()` when the module keeps ownership of `stored`. A getter that
 returns a record, list, or dictionary holding a stored wrapper returns a new
-value built from `Retain()` copies. `JavaScriptObject` may become an optional
-advanced module convertible in a separate future change, but it does not have a
-generated module codec today.
+value built from `Retain()` copies. `JavaScriptObject` properties follow the
+same rules as `JavaScriptValue` properties, with `Retain()` for a stored copy.
 
 ### Constants
 
@@ -499,9 +498,9 @@ first read. `ExpoConstantsModule` exposes its values this way:
   changing value.
 - `[Constant]` needs `[JS]` (`EXPOJSI036`), no public or internal setter
   (`EXPOJSI037`), and a type that holds no leaf and no shared object
-  (`EXPOJSI038`). A leaf is a `JavaScriptValue`, an `ArrayBuffer`, a
-  typed array, or a `DataView`, or a list, record, tuple, or union that holds
-  one.
+  (`EXPOJSI038`). A leaf is a `JavaScriptValue`, a `JavaScriptObject`, an
+  `ArrayBuffer`, a typed array, or a `DataView`, or a list, record, tuple, or
+  union that holds one. A free-form constant is accepted.
 
 ### Naming conventions
 
@@ -533,7 +532,8 @@ compile-time codecs (`Expo.ModulesCore.Codecs`):
 - `IReadOnlyList<T>` where `T` has a generated codec, mapped to/from a
   JavaScript array. `List<T>` is not supported. Lists and dictionaries nest in
   each other, in records, in callback types, and in typed event payloads. They
-  can hold `JavaScriptValue`, `ArrayBuffer`, typed arrays, and `DataView`.
+  can hold `JavaScriptValue`, `JavaScriptObject`, `ArrayBuffer`, typed arrays,
+  and `DataView`.
 - Shared objects, declared as described in `## Shared objects`.
 - C# `enum` values. A string enum crosses as each member's C# name, or as the
   `Value` of `[EnumMember]` from `System.Runtime.Serialization` when it is set.
@@ -547,8 +547,16 @@ compile-time codecs (`Expo.ModulesCore.Codecs`):
   `(int, string)` crosses as a JavaScript array of exactly that length; a tuple
   with every element named crosses as an object with lower-camel property names.
   See `### Tuples`.
-- `JavaScriptValue` directly, for cases the typed codecs don't cover. See
-  "Leaf ownership" below and `docs/specs/managed-jsi-wrappers.md`.
+- `JavaScriptValue` directly, for cases the typed codecs don't cover, and
+  `JavaScriptObject` for a value that must be a JavaScript object. A
+  `JavaScriptObject` accepts every object (a plain object, an array, a
+  function, an `ArrayBuffer`, a typed array) and rejects every other value
+  before your code runs. See "Leaf ownership" below and
+  `docs/specs/managed-jsi-wrappers.md`.
+- Free-form values: `object?`, `IReadOnlyList<object?>`,
+  `IReadOnlyDictionary<string, object?>`, and `Dictionary<string, object?>`, for
+  data whose shape you do not know. They decode to plain managed values and hold
+  no handle, so they follow no leaf rule. See `### Free-form values`.
 - `JavaScriptCallback<TResult>` / `JavaScriptCallback<TArgs, TResult>` for
   JS function arguments (see Closure arguments below). A callback is a parameter
   type only: it cannot be a return value, a collection element, or a record
@@ -557,7 +565,64 @@ compile-time codecs (`Expo.ModulesCore.Codecs`):
   constructor parameter, including with `= null`. JavaScript `null` and
   `undefined` arrive as C# `null`, and a function is retained like a non-null
   callback. Its result and argument types can hold `JavaScriptValue`,
-  `ArrayBuffer`, typed arrays, `DataView`, and shared objects at any depth.
+  `JavaScriptObject`, `ArrayBuffer`, typed arrays, `DataView`, and shared
+  objects at any depth.
+
+### Free-form values
+
+A free-form parameter, return value, property, record field, list element,
+dictionary value, callback argument or result, or event payload has the type
+`object?`, `IReadOnlyList<object?>`, `IReadOnlyDictionary<string, object?>`, or
+`Dictionary<string, object?>`. A non-nullable `object` rejects `null` and
+`undefined` before your code runs; `object?` accepts them. A list or dictionary
+of non-nullable `object` in a file with nullable annotations is a build error,
+because a free-form container can hold `null` at any depth. `dynamic`,
+`object[]`, and `List<object?>` stay unsupported.
+
+Decoding gives these values, at every depth:
+
+| JavaScript value | C# value |
+| --- | --- |
+| `null`, `undefined` | `null` (a nested `undefined` property is dropped) |
+| boolean | `bool` |
+| number | `double`, also for a whole number |
+| string | `string` |
+| array | `List<object?>`, an `undefined` element as `null` |
+| plain object | `Dictionary<string, object?>` with ordinal keys |
+| function, symbol, bigint, `ArrayBuffer`, typed array, `DataView` | rejected |
+| `Date`, `Map`, `Set`, `Error`, boxed primitive, any other built-in object | rejected |
+
+Only the enumerable own string-keyed properties of an object are read, so a
+class instance decodes from its fields and an object with a null prototype
+decodes. A built-in object is rejected by its `Object.prototype.toString` tag,
+also when you add a property to it, so `Object.assign(new Error('x'), { code: 1
+})` fails. Convert such a value first: a `Date` with `toISOString()`, a `Map`
+with `Object.fromEntries`, a `Set` with `Array.from`. The error names the path
+to the value, such as `(path: user.tags[1])`, and a JavaScript error from a
+getter or a Proxy trap shows its message after `→ Caused by:`. Nesting deeper
+than 64 levels is rejected, which also ends a value that contains itself. The
+depth is the only limit: an object that appears in several places is read again
+at each place, so a value that doubles at every level (`let v = 1; for (let i =
+0; i < 40; i++) v = [v, v];`) has a depth of 40 and needs about 2^40 reads.
+`JSON.stringify` behaves the same.
+
+Some values decode with no error, because their tag is `[object Object]`. A
+`Promise` decodes from its enumerable own properties. A Proxy over a `Date` or
+an `Error` decodes as an empty dictionary. A shared-object instance decodes from
+its enumerable own properties, so an instance with none is an empty dictionary.
+A Proxy over an array decodes as a list.
+
+Encoding takes `null`, `bool`, `string`, the numeric types `sbyte`, `byte`,
+`short`, `ushort`, `int`, `uint`, `long`, `ulong`, `float`, and `double`,
+`IReadOnlyDictionary<string, object?>`, and any list of a reference type
+(`List<string>`, `string[]`, `object?[]`, `IReadOnlyList<object?>`). It throws
+and names the type for anything else, so these do not encode: a list of a value
+type (`List<int>`, `byte[]`), `Dictionary<string, string>`, `decimal`, `char`,
+an enum, a record, `DateTimeOffset`, `Guid`, `JavaScriptValue`,
+`JavaScriptObject`, and `ArrayBuffer`. A free-form value never holds a handle in
+either direction. Use `JavaScriptValue` where you need to pass one through. A
+`__proto__` key in a dictionary that you return is not encoded as an own
+property: the key sets the prototype of the result instead.
 
 ### Enums
 
@@ -598,9 +663,9 @@ have one number, such as `Default = Fast`.
 
 ### Leaf ownership
 
-**Leaf ownership.** A `JavaScriptValue`, `ArrayBuffer`, typed array, or
-`DataView` is a leaf. These rules apply at any depth, also inside records, lists, and
-dictionaries:
+**Leaf ownership.** A `JavaScriptValue`, `JavaScriptObject`, `ArrayBuffer`,
+typed array, or `DataView` is a leaf. These rules apply at any depth, also
+inside records, lists, and dictionaries:
 
 1. A leaf parameter is valid until the call ends (async: until the returned
    `Task` completes). To keep it, call `Retain()`.
@@ -609,14 +674,15 @@ dictionaries:
    the call or the returned `Task` completes.
 4. A leaf you get back from a callback is yours. Dispose it.
 
-Call `JavaScriptValue.Retain()` on the JavaScript runtime thread. In an async
-method, call it before the first `await`. See
+Call `JavaScriptValue.Retain()` or `JavaScriptObject.Retain()` on the JavaScript
+runtime thread. In an async method, call it before the first `await`. A free-form
+value holds no leaf: it is plain managed data. See
 `docs/specs/ownership-and-scoped-refs.md`.
 
 ### Nullable values
 
 Nullable reference types work for `ArrayBuffer?`, each typed array such as
-`Float32Array?`, `TypedArray?`, `DataView?`, and for the
+`Float32Array?`, `TypedArray?`, `DataView?`, `JavaScriptObject?`, and for the
 codecs that carry no JSI ownership: `string?`, `Uri?`, `byte[]?`, positional
 reference records, `[Union]` types, and the `IReadOnlyList<T>?`,
 `Dictionary<string, T>?`, and `IReadOnlyDictionary<string, T>?` containers.
@@ -629,6 +695,10 @@ diagnostics. `JavaScriptValue` already represents JavaScript `null` and
 `undefined`. The others carry shared-object identity, and a null axis
 multiplies those states. A nullable concrete `[ExpoSharedObject]` class is
 supported; see [Shared objects](#shared-objects).
+
+A JavaScript symbol and a BigInt are not nullish. A nullable parameter, a
+parameter with a default, and an optional record field pass them to the inner
+codec, which fails for them, so they never arrive as `null` or as the default.
 
 Decoding treats JavaScript `null` and `undefined` alike as C# `null`, and C#
 `null` encodes as JavaScript `null`, never `undefined`. A non-nullable reference
@@ -1001,7 +1071,7 @@ value:
 | numeric types, number enum | number |
 | `ArrayBuffer`, `byte[]`, `Memory<byte>`, `ReadOnlyMemory<byte>` | `ArrayBuffer` |
 | record, `IReadOnlyList<T>`, dictionary, tuple, typed array, `TypedArray`, `DataView` | object (an array is an object) |
-| `JavaScriptValue` | any |
+| `JavaScriptValue` | any, including a symbol and a bigint |
 | another `[Union]` | the kinds of its cases |
 
 An integer case followed by another number case takes only a whole number
@@ -1026,8 +1096,18 @@ The build reports `EXPOJSI029` for an invalid union declaration, a union that
 contains itself, or a union from a referenced assembly. Declare a union in the
 project that uses it. `EXPOJSI030` reports an invalid case, `EXPOJSI031` two
 cases with the same payload type, and `EXPOJSI032` a case that an earlier case
-always takes first, such as a `Float32Array` case after a `TypedArray` case. Tag cases, discriminators, shared-object payloads, and
-callback payloads are not supported.
+always takes first, such as a `Float32Array` case after a `TypedArray` case.
+
+`object` and `JavaScriptObject` are not payloads, because they take every value
+of their kinds (`EXPOJSI030`). A list or dictionary that holds one, such as
+`IReadOnlyList<object?>`, `IReadOnlyDictionary<string, object?>`, or
+`IReadOnlyList<JavaScriptObject>`, is not a payload either, because it takes
+almost every array or object and would hide later cases. Use a `JavaScriptValue`
+case, or a record with a free-form field. A record or tuple that holds a
+free-form value is a valid payload. The received name in the mismatch message
+can also be `symbol` or `bigint`; only a `JavaScriptValue` case takes them. Tag
+cases, discriminators, shared-object payloads, and callback payloads are not
+supported.
 
 ## Binary data
 
@@ -1192,13 +1272,15 @@ lifetime rules:
 - A direct typed array or `DataView`, or its nullable form, gets no lease; keep
   it alive until the task completes.
 
-Records, lists, and dictionaries that hold `JavaScriptValue`, `ArrayBuffer`,
-`ArrayBuffer?`, or a typed array or `DataView` are valid payloads, and so is a
-direct typed array or `DataView`, or its nullable form. These leaves stay yours (rule 3 in Leaf ownership under `## Types`):
-keep them alive until the event task completes. Callback payloads
-and a nullable `JavaScriptValue` are build diagnostics. `JavaScriptObject` is
-not currently a generated module codec, but remains a possible future advanced
-convertible.
+Records, lists, and dictionaries that hold `JavaScriptValue`, `JavaScriptObject`,
+`ArrayBuffer`, `ArrayBuffer?`, or a typed array or `DataView` are valid
+payloads, and so is a direct `JavaScriptObject`, `JavaScriptObject?`, typed
+array or `DataView`, or its nullable form. These leaves stay yours (rule 3 in
+Leaf ownership under `## Types`): keep them alive until the event task
+completes. A `JavaScriptObject` payload follows the `JavaScriptValue` rules.
+Callback payloads and a nullable `JavaScriptValue` are build diagnostics. A
+free-form payload (`object?` and collections of it) holds no leaf and can be
+raised from any thread.
 
 ### Observing hooks
 
@@ -1474,8 +1556,10 @@ schedules. It never blocks the caller.
 
 `OnRelease()` must not depend on a thread.
 
-`JavaScriptValue.Retain()` runs on the JavaScript thread, so in an async method
-call it before the first `await`.
+`JavaScriptValue.Retain()` and `JavaScriptObject.Retain()` run on the JavaScript
+thread, so in an async method call them before the first `await`. Use a
+`JavaScriptObject` argument before the first `await` that can leave the runtime
+thread. A free-form value holds no handle and can be read on any thread.
 
 See `docs/specs/runtime-scheduling.md` for how each platform host (React Native,
 headless Hermes testhost) executes scheduled work, and `docs/specs/promises.md`
@@ -1529,7 +1613,8 @@ subset works. `Not yet` means it is not built.
 | Typed arrays | Supported | Supported | Differs: the eleven kinds, `TypedArray`, and `DataView`, which is a separate type; elements through span callbacks instead of an indexer |
 | Tuples | Supported | Supported (`Pair` and `Triple`) | Differs: unlabeled tuples cross as arrays and labeled tuples as objects; names cross in lower camel case, and a missing required property fails before the element codec runs |
 | Closure arguments | Supported | Not supported yet | Partial: `JavaScriptCallback` as a parameter only |
-| JavaScript values as arguments | Supported | Supported | Partial: `JavaScriptValue` only |
+| JavaScript values as arguments | Supported | Supported | Supported: `JavaScriptValue` and `JavaScriptObject` |
+| Free-form values | Supported | Supported | Differs: `object?`, `IReadOnlyList<object?>`, `IReadOnlyDictionary<string, object?>`; numbers decode as `double`; `Date`, `Map`, `Set`, `Error` and bigint are rejected |
 
 ## Syntax mapping: C# and Swift and Kotlin
 
@@ -1557,6 +1642,7 @@ subset works. `Not yet` means it is not built.
 | Enum | `enum`, `[EnumMember(Value = ...)]` for a raw value, `[JSEnum]` for numbers | enum that implements `Enumerable` | enum class that implements `Enumerable` |
 | Union | `[Union]` on an `abstract record` with nested `sealed record` cases | `@Union` on an enum | Not supported yet |
 | Closure argument | `JavaScriptCallback<TArgs, TResult>` parameter | closure | Not supported yet |
+| Free-form value | `object?`, `IReadOnlyDictionary<string, object?>` | `Any`, `[String: Any]` | `Any?`, `Map<String, Any?>` |
 | App context | `DotnetRuntimeContext` | `appContext` | `androidContext`, `reactContext`, `context` |
 | Another module | Not yet | `appContext?.moduleRegistry.get(moduleWithName:)` | `context.module<T>()` |
 

@@ -23,6 +23,7 @@ public sealed partial class ExpoModulesGenerator : IIncrementalGenerator
   private const string ConstantAttributeMetadataName = "Expo.ModulesCore.ConstantAttribute";
   private const string DotnetRuntimeContextMetadataName = "Expo.ModulesCore.DotnetRuntimeContext";
   private const string JavaScriptValueMetadataName = "global::Expo.JSI.JavaScriptValue";
+  private const string JavaScriptObjectMetadataName = "global::Expo.JSI.JavaScriptObject";
   private const string ArrayBufferMetadataName = "global::Expo.ModulesCore.ArrayBuffer";
 
   public void Initialize(IncrementalGeneratorInitializationContext context)

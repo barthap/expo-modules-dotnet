@@ -190,10 +190,58 @@ owned wrappers when they cross from one owned type to another.
   runtime, value, ownership, host-function, scheduler, and promise behavior
   instead of owning module-layer architecture
 
+### Requirement: Value Kind Covers Symbol And BigInt
+
+`JavaScriptValueKind` SHALL have `Symbol` and `BigInt` members with the numeric
+values of the ABI kinds. `JavaScriptValue` and `JavaScriptValueRef` SHALL expose
+`IsSymbol` and `IsBigInt`. `IsNullish` SHALL be true only for `Undefined` and
+`Null`. `AsBool`, `AsDouble`, `AsString`, `AsObject`, `AsArray` and `AsFunction`
+SHALL fail for a symbol and a BigInt. `Retain` SHALL work for both.
+
+#### Scenario: A symbol is not nullish
+- **GIVEN** a `JavaScriptValue` that holds a symbol
+- **WHEN** managed code reads `Kind`, `IsSymbol` and `IsNullish`
+- **THEN** they SHALL be `Symbol`, `true` and `false`
+
+#### Scenario: A BigInt passes through as a value
+- **GIVEN** a host function receives a BigInt argument
+- **WHEN** it retains the argument and returns it
+- **THEN** JavaScript SHALL receive the same BigInt
+
+### Requirement: Object Wrappers Retain In One Step
+
+`JavaScriptValueRef.RetainAsObject()` SHALL return an owned `JavaScriptObject`
+for a value that is a JavaScript object, with one ABI call, and SHALL fail for
+any other value. `JavaScriptObject.Retain()` SHALL return a second owned
+`JavaScriptObject` for the same JavaScript object, with one ABI call. Each
+returned wrapper SHALL be disposed independently, and disposing one SHALL NOT
+affect the other.
+
+`value.AsObject().Retain()` gives the same result as `RetainAsObject()` with
+four ABI calls and one scoped handle. Generated glue makes this conversion once
+for each `JavaScriptObject` argument, so the one-call method exists for that
+path. It is the counterpart of the existing
+`JavaScriptObjectRef.RetainAsValue()`. `JavaScriptObjectRef.Retain()` keeps its
+behavior.
+
+#### Scenario: Scoped value becomes an owned object
+- **GIVEN** a host function receives an object, an array, a function and an
+  `ArrayBuffer`
+- **WHEN** it calls `RetainAsObject()` on each argument ref
+- **THEN** each call SHALL return an owned `JavaScriptObject` that stays usable
+  after the callback frame ends
+- **AND** the same call on a number, a string, `null` or `undefined` SHALL throw
+
+#### Scenario: Retained copy outlives the source
+- **GIVEN** an owned `JavaScriptObject`
+- **WHEN** managed code calls `Retain()` and disposes the source
+- **THEN** the copy SHALL still read the properties of the object
+- **AND** each wrapper SHALL release its handle exactly once
+
 ### Requirement: Generated Module Value Ownership
 
-`JavaScriptValue` SHALL document the ownership conventions used when generated
-module glue passes or receives owned value wrappers.
+`JavaScriptValue` and `JavaScriptObject` SHALL document the ownership
+conventions used when generated module glue passes or receives owned wrappers.
 
 #### Scenario: Generated module receives JavaScriptValue argument
 - **GIVEN** generated module glue passes a `JavaScriptValue` argument to
@@ -211,6 +259,21 @@ module glue passes or receives owned value wrappers.
 - **AND** authored module code SHALL NOT dispose the wrapper after returning it
 - **AND** authored module code that needs to keep an original wrapper SHALL
   return a retained copy instead
+
+#### Scenario: Generated module receives JavaScriptObject argument
+- **GIVEN** generated module glue passes a `JavaScriptObject` argument to
+  authored module code
+- **WHEN** authored module code receives that wrapper
+- **THEN** generated glue SHALL own the wrapper for the invocation lifetime
+- **AND** authored module code SHALL NOT dispose it
+- **AND** authored module code SHALL call `Retain()` to keep an owned copy
+  beyond the invocation
+
+#### Scenario: Authored module returns JavaScriptObject
+- **GIVEN** authored module code returns a `JavaScriptObject`
+- **WHEN** generated module glue receives that wrapper
+- **THEN** ownership of the returned wrapper SHALL transfer to generated glue
+- **AND** authored code that keeps the original SHALL return `Retain()` instead
 
 ### Requirement: Low-Level ArrayBuffer Wrappers
 

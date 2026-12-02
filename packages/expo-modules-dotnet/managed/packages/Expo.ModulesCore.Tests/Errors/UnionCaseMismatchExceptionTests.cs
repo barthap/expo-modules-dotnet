@@ -17,6 +17,8 @@ public sealed class UnionCaseMismatchExceptionTests
   [InlineData(JavaScriptValueKind.Object, "object")]
   [InlineData(JavaScriptValueKind.Function, "function")]
   [InlineData(JavaScriptValueKind.ArrayBuffer, "ArrayBuffer")]
+  [InlineData(JavaScriptValueKind.Symbol, "symbol")]
+  [InlineData(JavaScriptValueKind.BigInt, "bigint")]
   public void MessageNamesTheReceivedKindLikeJavaScriptTypeof(JavaScriptValueKind kind, string name)
   {
     var error = new UnionCaseMismatchException("UnionSource", new[] { "string", "UnionSourceOptions" }, kind);

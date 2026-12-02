@@ -45,4 +45,16 @@ public enum JavaScriptValueKind
   /// JavaScript ArrayBuffer.
   /// </summary>
   ArrayBuffer = 7,
+
+  /// <summary>
+  /// JavaScript symbol. No reader returns its description; <see cref="JavaScriptValue.Retain" />
+  /// keeps the value.
+  /// </summary>
+  Symbol = 8,
+
+  /// <summary>
+  /// JavaScript BigInt. No reader returns its digits; <see cref="JavaScriptValue.Retain" /> keeps
+  /// the value.
+  /// </summary>
+  BigInt = 9,
 }

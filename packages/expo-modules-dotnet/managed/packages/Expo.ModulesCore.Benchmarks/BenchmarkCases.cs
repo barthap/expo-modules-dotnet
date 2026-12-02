@@ -72,6 +72,24 @@ internal static class BenchmarkCases
     AddViewArgument(cases, "binary: Float32Array, 1,024 bytes", "Float32Array", "Float32Array");
     AddViewArgument(cases, "binary: TypedArray receives a Uint8Array, 1,024 bytes", "TypedArray", "Uint8Array");
     AddViewArgument(cases, "binary: TypedArray receives a BigUint64Array, 1,024 bytes", "TypedArray", "BigUint64Array");
+    // A free-form argument against the typed control of the same input. The dictionary row measures
+    // the calls of each object node (Array.isArray, ArrayBuffer.isView, Object.prototype.toString,
+    // Object.keys) and one property read for each key. The list row measures Array.isArray, one
+    // Array.prototype.slice call that copies the array, and indexed reads of the copy.
+    cases.Add(new BenchmarkCase(
+        "free-form: dictionary, 20 numbers",
+        BenchmarkDirection.Argument,
+        $"m.resetReceived(); var a = {Native}.makeDictionary(20);",
+        "m.takeFreeFormDictionary(a)",
+        $"{Native}.takeDictionary(a)",
+        "m.receivedCount() === 20 && m.receivedChecksum() === 3"));
+    cases.Add(new BenchmarkCase(
+        "free-form: list, 100 numbers",
+        BenchmarkDirection.Argument,
+        $"m.resetReceived(); var a = {Native}.makeNumbers(100);",
+        "m.takeFreeFormList(a)",
+        $"{Native}.takeNumbers(a)",
+        "m.receivedCount() === 100 && m.receivedChecksum() === 99"));
     cases.Add(new BenchmarkCase(
         "union: TypedArray case before a record case, record argument",
         BenchmarkDirection.Argument,

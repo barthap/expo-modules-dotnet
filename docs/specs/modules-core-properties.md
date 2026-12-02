@@ -90,9 +90,9 @@ construct JSI descriptors or host functions.
   getter's copy once
 - **AND** the module SHALL keep ownership of its original stored wrapper
 
-`JavaScriptValue` is the existing advanced module convertible.
-`JavaScriptObject` MAY become an optional advanced module convertible in a
-separate future change, but this property support does not add its codec.
+`JavaScriptValue` and `JavaScriptObject` are the advanced module convertibles.
+A `JavaScriptObject` property follows the two `JavaScriptValue` scenarios above,
+with `Retain()` for the stored copy.
 
 ### Requirement: Generated Accessor Lifetimes Are Context-Owned
 

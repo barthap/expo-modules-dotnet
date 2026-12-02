@@ -66,6 +66,9 @@ internal sealed partial class ShowcaseModule : Module
   [JS("rangeOf")]
   public (string Name, (int, int) Range) RangeOf((int, int) range, string name) => (name, range);
 
+  [JS("echoSettings")]
+  public IReadOnlyDictionary<string, object?> EchoSettings(IReadOnlyDictionary<string, object?> settings) => settings;
+
   [JS("emitStatusAsync")]
   public Task EmitStatusAsync(string label)
   {

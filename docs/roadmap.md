@@ -47,7 +47,7 @@ matches it, even if existing C# modules must change.
   abstract-base parameters
 - Codecs for records (with optional fields that have defaults), lists,
   dictionaries, nullable types, named unions, string enums, `ArrayBuffer`,
-  typed arrays, and `DataView`
+  typed arrays, `DataView`, `JavaScriptObject`, and free-form values
 - Coded JavaScript errors, as upstream Expo modules have
 - Upstream event naming, without the `On` prefix
 - A module authoring guide that maps C# to the upstream Swift and Kotlin

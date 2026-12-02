@@ -51,6 +51,9 @@ public sealed partial class ExpoModulesGeneratorTests
   }
 
   private const string ChoiceHead = "[Union] public abstract record Choice { public sealed record Text(string Value) : Choice; ";
+  private const string FreeFormPayload = "its payload type ";
+  private const string FreeFormPayloadReason =
+      " holds free-form values or JavaScriptObject in a list or dictionary, so it takes almost every array or object and would hide later cases; use a JavaScriptValue case, or a record with a free-form field";
 
   // Each invalid case reports at the case, with a message that tells the author what to write
   // instead, because the generator cannot pick a JavaScript shape for it.
@@ -67,6 +70,13 @@ public sealed partial class ExpoModulesGeneratorTests
   [InlineData("public sealed record Uri(string Value) : Choice; public sealed record Address(Uri Value) : Choice; }", "Choice.Address", "its payload type binds to the case 'Uri' of this union; rename that case or qualify the payload type")]
   [InlineData("public sealed record Other(Picker.Pick Value) : Choice; } [Union] public abstract record Picker { public sealed record Pick(int Value) : Picker; }", "Choice.Other", "its payload type 'Expo.TestModules.Picker.Pick' has no union codec")]
   [InlineData("} public sealed record Rogue(int Value) : Choice;", "Rogue", "it is not nested directly in the union")]
+  [InlineData("public sealed record Any(object Value) : Choice; }", "Choice.Any", "its payload type 'object' has no union codec")]
+  [InlineData("public sealed record Bag(IReadOnlyDictionary<string, object?> Value) : Choice; }", "Choice.Bag", FreeFormPayload + "'System.Collections.Generic.IReadOnlyDictionary<string, object?>'" + FreeFormPayloadReason)]
+  [InlineData("public sealed record Map(Dictionary<string, object?> Value) : Choice; }", "Choice.Map", FreeFormPayload + "'System.Collections.Generic.Dictionary<string, object?>'" + FreeFormPayloadReason)]
+  [InlineData("public sealed record Items(IReadOnlyList<object?> Value) : Choice; }", "Choice.Items", FreeFormPayload + "'System.Collections.Generic.IReadOnlyList<object?>'" + FreeFormPayloadReason)]
+  [InlineData("public sealed record Rows(IReadOnlyList<IReadOnlyDictionary<string, object?>> Value) : Choice; }", "Choice.Rows", FreeFormPayload + "'System.Collections.Generic.IReadOnlyList<System.Collections.Generic.IReadOnlyDictionary<string, object?>>'" + FreeFormPayloadReason)]
+  [InlineData("public sealed record Targets(IReadOnlyList<JavaScriptObject> Value) : Choice; }", "Choice.Targets", FreeFormPayload + "'System.Collections.Generic.IReadOnlyList<Expo.JSI.JavaScriptObject>'" + FreeFormPayloadReason)]
+  [InlineData("public sealed record Target(JavaScriptObject Value) : Choice; }", "Choice.Target", "its payload type 'Expo.JSI.JavaScriptObject' has no union codec")]
   public void GeneratorReportsInvalidUnionCases(string rest, string typeName, string reason)
   {
     var result = GeneratorTestHost.Run(ModuleSource(ChoiceHead + rest, "[JS] public int Ok() => 0;"));
@@ -612,5 +622,20 @@ public sealed partial class ExpoModulesGeneratorTests
     Assert.Contains($"new[] {{ \"{firstPayload}\", \"Uint8Array\" }}", codec, StringComparison.Ordinal);
     Assert.Contains($"global::Expo.TestModules.Choice.{firstCase}", codec, StringComparison.Ordinal);
     Assert.Contains("CodecRelease.Release<global::Expo.ModulesCore.Uint8Array, Uint8ArrayCodec>(", codec, StringComparison.Ordinal);
+  }
+
+  [Fact]
+  public void ARecordOrTupleThatHoldsAFreeFormValueIsAnOrdinaryPayload()
+  {
+    var result = GeneratorTestHost.Run(ModuleSource(
+        "public sealed record Settings(string Name, object? Extra); " +
+        "[Union] public abstract record Input { " +
+        "public sealed record Text(string Value) : Input; " +
+        "public sealed record Options(Settings Value) : Input; " +
+        "public sealed record Pair((object? First, object? Second) Value) : Input; }",
+        "[JS] public int M(Input value) => 0;"));
+
+    AssertNoCompilerDiagnostics(result);
+    Assert.Empty(GeneratorDiagnosticIds(result));
   }
 }

@@ -176,10 +176,9 @@ public sealed partial class LeafReleaseModuleTests
     Assert.Equal(0, TypedArrayKindsModule.Calls);
   }
 
-  // The bridge reads a symbol and a bigint as kind Undefined, so a nullable view decodes them to null,
-  // as every nullable codec does.
+  // A nullable view parameter passes null and undefined as C# null and rejects every other wrong value, a symbol and a bigint included.
   [Fact]
-  public void NullableViewParameterPassesNullishSymbolAndBigIntAsNullAndRejectsTheRest()
+  public void NullableViewParameterPassesNullishAsNullAndRejectsTheRest()
   {
     using var leaf = LeafReleaseFixture.Create();
     leaf.Run(KindsSetup);
@@ -188,8 +187,8 @@ public sealed partial class LeafReleaseModuleTests
 
     Assert.Equal("ok:null", Call("null"));
     Assert.Equal("ok:null", Call("undefined"));
-    Assert.Equal("ok:null", Call("Symbol('x')"));
-    Assert.Equal("ok:null", Call("5n"));
+    Assert.Equal("ERR_NOT_TYPED_ARRAY|Expected a Float32Array, but got a symbol", Call("Symbol('x')"));
+    Assert.Equal("ERR_NOT_TYPED_ARRAY|Expected a Float32Array, but got a bigint", Call("5n"));
     Assert.Equal("ERR_NOT_TYPED_ARRAY|Expected a Float32Array, but got another object", Call("{}"));
     Assert.Equal("ERR_NOT_TYPED_ARRAY|Expected a Float32Array, but got a number", Call("5"));
     Assert.Equal("ok:filled", ReadCounted(leaf, "'ok:' + k.fillOptionalFloat32Array(new Float32Array(2))", 1));

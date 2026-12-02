@@ -234,4 +234,31 @@ public sealed class JavaScriptObjectTests
     var counters = fixture.Counters;
     Assert.True(counters.ReleasedValues >= 1);
   }
+
+  // Retain makes a second owned wrapper with one retain-as call. Each wrapper releases its own
+  // handle once, so disposing the source leaves the copy usable.
+  [Fact]
+  public void RetainedCopyOutlivesTheSource()
+  {
+    using var fixture = HermesRuntimeFixture.Create();
+
+    fixture.Runtime.Execute(_ =>
+    {
+      using var value = fixture.Evaluate("({ name: 'expo' })", "object-retain.js");
+      var source = value.AsObject();
+      fixture.ResetCounters();
+      using var copy = source.Retain();
+      var created = fixture.Counters;
+      Assert.Equal(1u, created.OwnedValuesCreatedLinked + created.OwnedValuesCreatedUnlinked);
+
+      source.Dispose();
+      source.Dispose();
+      using (var name = copy.GetProperty("name"))
+      {
+        Assert.Equal("expo", name.AsString());
+      }
+      Assert.Equal(2u, fixture.Counters.ReleasedValues);
+      return true;
+    });
+  }
 }

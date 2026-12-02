@@ -110,12 +110,14 @@ internal static class TypedArrayCodecCore
     {
       JavaScriptValueKind.ArrayBuffer =>
           $"an ArrayBuffer. Pass a view of the buffer, for example `new {expected.ExampleConstructor}(buffer)`",
-      JavaScriptValueKind.Undefined => DescribeUndefinedKind(value, runtime),
+      JavaScriptValueKind.Undefined => "undefined",
       JavaScriptValueKind.Null => "null",
       JavaScriptValueKind.Bool => "a boolean",
       JavaScriptValueKind.Number => "a number",
       JavaScriptValueKind.String => "a string",
       JavaScriptValueKind.Function => "a function",
+      JavaScriptValueKind.Symbol => "a symbol",
+      JavaScriptValueKind.BigInt => "a bigint",
       _ => null,
     };
     if (received is not null)
@@ -174,45 +176,6 @@ internal static class TypedArrayCodecCore
       return WithArticle(TypedArrayKinds.NameOf(kind));
     }
     return prototypes.IsDataView(value, runtime) ? "a DataView" : null;
-  }
-
-  // @ref docs/specs/modules-core-codecs.md "Typed Array Decode Errors Name Both Kinds"
-  // The bridge reads the kind of a symbol and of a bigint as Undefined. Object.prototype.toString
-  // tells them apart from undefined with existing calls; it runs only on the failure path.
-  private static string DescribeUndefinedKind(JavaScriptValueRef value, JavaScriptRuntime runtime)
-  {
-    using var global = runtime.Global();
-    using var objectValue = global.GetProperty("Object");
-    if (!objectValue.IsFunction)
-    {
-      return "undefined";
-    }
-    using var objectConstructor = objectValue.AsObject();
-    using var prototypeValue = objectConstructor.GetProperty("prototype");
-    if (!prototypeValue.IsObject)
-    {
-      return "undefined";
-    }
-    using var objectPrototype = prototypeValue.AsObject();
-    using var toStringValue = objectPrototype.GetProperty("toString");
-    if (!toStringValue.IsFunction)
-    {
-      return "undefined";
-    }
-    using var toString = toStringValue.AsObject();
-    using var call = TryGetFunction(toString, "call");
-    if (call is null)
-    {
-      return "undefined";
-    }
-    using var candidate = value.Retain();
-    using var tag = call.CallWithThis(toString, candidate);
-    return !tag.IsString ? "undefined" : tag.AsString() switch
-    {
-      "[object Symbol]" => "a symbol",
-      "[object BigInt]" => "a bigint",
-      _ => "undefined",
-    };
   }
 
   private static int ReadField(JavaScriptValueRef field, ExpectedView expected, string receivedName, string fieldName)

@@ -116,6 +116,12 @@ public sealed class JavaScriptValue : IJavaScriptValueRepresentable, IDisposable
   /// </summary>
   public bool IsFunction => Kind == JavaScriptValueKind.Function;
 
+  /// <summary>Gets whether this value is a JavaScript symbol.</summary>
+  public bool IsSymbol => Kind == JavaScriptValueKind.Symbol;
+
+  /// <summary>Gets whether this value is a JavaScript BigInt.</summary>
+  public bool IsBigInt => Kind == JavaScriptValueKind.BigInt;
+
   /// <summary>Gets whether this value is a JavaScript ArrayBuffer.</summary>
   public bool IsArrayBuffer => Kind == JavaScriptValueKind.ArrayBuffer;
 
