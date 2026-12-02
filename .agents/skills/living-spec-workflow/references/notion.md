@@ -53,6 +53,8 @@ create a new parent page or database.
 | Branch | text | `impl/EMC-<n>-<slug>` |
 | PR | URL | GitHub PR |
 | Spec approved | checkbox | owner approved the delta spec |
+| Needs owner | checkbox | the item waits for the owner; shown in the "Needs you" view |
+| Owner action | text | what the owner must do, in one or two sentences; empty when "Needs owner" is off |
 
 | Status | Meaning |
 | --- | --- |

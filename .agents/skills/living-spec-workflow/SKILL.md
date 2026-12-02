@@ -125,7 +125,8 @@ For non-trivial behavior changes, run this sequence. `<ID>` is `EMC-<n>` and
 6. **Approval gate.** The owner approves in chat or ticks "Spec approved" in
    Notion. On approval in chat, run `set <ID> "Spec approved=__YES__"`. Do not
    plan while it is unticked. If the delta spec later changes in a material
-   way, untick it and ask again.
+   way, untick it and ask again. While the item waits for the owner, set
+   "Needs owner" and "Owner action" (see "Owner Attention" below).
 7. **Refresh.** Run `pull <ID>` again before planning. The owner may have
    edited the page. Notion wins on any difference.
 8. **Plan.** Use Superpowers writing-plans and save the plan as
@@ -176,6 +177,23 @@ Artifact meanings:
   create separate OpenSpec proposal/task files.
 - Plan (`<dir>plan.md`): the Superpowers implementation plan. Local and
   transient. The Superpowers SDD `review-package` script takes this path.
+
+## Owner Attention
+
+The owner finds work that waits for them in the Notion view "Needs you", not
+in chat. Keep that view true:
+
+- When an item waits for the owner, run
+  `set <ID> "Needs owner=__YES__" "Owner action=<what to do>"`. Examples: a
+  delta spec to approve, an open owner decision, a question that blocks the
+  plan, or an item the owner deferred.
+- Write the owner action as one or two plain sentences: what to read and what
+  to answer. Name the open questions, not only the page.
+- When the owner answers, run `set <ID> "Needs owner=__NO__" "Owner action="`
+  before you continue the item.
+- An open PR does not need the flag. The PR list shows it.
+- Report the flagged items in the final chat report too, but the flag comes
+  first.
 
 ## Independent Delta Spec Review
 

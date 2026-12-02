@@ -113,7 +113,8 @@ Each pair is one quoted argument, because names and values can contain
 spaces (`"Status=In progress"`, `"Spec approved=__YES__"`). Update the listed
 properties with `notion-update-page`
 (`update_properties`). Property names: Name, Status, Priority, Effort,
-Milestone, Area, Branch, PR, Spec approved, Depends on. Checkbox values are
+Milestone, Area, Branch, PR, Spec approved, Needs owner, Owner action,
+Depends on. Checkbox values are
 `__YES__` and `__NO__`. "Depends on" takes EMC IDs; look up each page URL
 first and pass the full list. Report the old and new values.
 
