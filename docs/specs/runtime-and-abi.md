@@ -27,14 +27,23 @@ argument concepts to C# only as opaque handles.
 
 ### Requirement: ABI Carries Only Host Knowledge
 
-The ABI SHALL carry only values the managed runtime cannot determine by itself:
-host identity, host-supplied policy, and host-owned handles. Capabilities that
-portable .NET can implement from inputs it already holds SHALL stay in managed
-code.
+The ABI SHALL carry only what the managed runtime cannot determine by itself:
+host identity, host-supplied policy, and host-owned handles. An operation on a
+host-owned handle that only the host can perform counts as host-owned handle
+surface, and it MAY take arguments that managed code computes. Capabilities
+that portable .NET can implement from inputs it already holds SHALL stay in
+managed code.
 
 The point of a C#/.NET bridge is that module logic is written in .NET, using
 .NET. Growing the ABI for work the base class library already does inverts that
 and leaves a C++ project wearing a C# coat.
+
+`object_set_native_state` and `object_set_external_memory_pressure` each take a
+host-owned object handle and a value that managed code computes. Only the host
+JavaScript runtime can attach native state to an object or change the
+collector's accounting for it, so neither has a managed alternative. A reading
+of this rule that requires every ABI value to be host knowledge would exclude
+both.
 
 #### Scenario: A capability exists in portable .NET
 - **GIVEN** a module needs filesystem I/O, HTTP, hashing, culture, or time
@@ -51,12 +60,25 @@ and leaves a C++ project wearing a C# coat.
   environment heuristics
 
 #### Scenario: A plan proposes new ABI surface
-- **GIVEN** a plan or delta spec adds a field or parameter to the ABI
+- **GIVEN** a plan or delta spec adds a field, a parameter, or a function to the
+  ABI
 - **WHEN** it is reviewed
-- **THEN** it SHALL name which of the three host-knowledge categories the value
-  falls into and why portable .NET cannot answer it
+- **THEN** it SHALL name which of the three host-knowledge categories each new
+  value or operation falls into and why portable .NET cannot answer it or
+  perform it
 - **AND** a proposal that cannot pass that test is a STOP condition rather than a
   judgment call
+
+#### Scenario: An operation acts on a host-owned handle
+- **GIVEN** managed code must change state that only the host JavaScript runtime
+  owns for a host-owned handle, such as the collector's accounting for a
+  JavaScript object
+- **WHEN** an ABI function is proposed for it
+- **THEN** the function SHALL count as host-owned handle surface (ABI-category
+  three)
+- **AND** its other arguments MAY be values that managed code computes
+- **AND** the proposal SHALL still state why portable .NET cannot do the
+  operation
 
 #### Scenario: A host needs to override a value it already supplies
 - **GIVEN** a host such as a scoped or embedding host must redirect a
@@ -944,3 +966,76 @@ idempotent opaque-handle release operation.
 - **WHEN** connector invalidation has already made JSI unavailable
 - **THEN** native SHALL abandon the payload without dereferencing JSI and
   remove that same collection entry
+
+### Requirement: Object External Memory Pressure ABI
+
+The ABI SHALL expose one operation, `object_set_external_memory_pressure`, that
+reports to the JavaScript runtime a byte count of native memory that a
+JavaScript object keeps alive. The operation SHALL take the opaque runtime
+handle, an opaque object value handle, and a `uint64_t` amount. This is
+host-owned handle surface: only the host JavaScript runtime can change the
+collector's accounting for a JavaScript object, and portable .NET has no API
+for it; `GC.AddMemoryPressure` informs only the .NET collector. Native code
+SHALL pass the amount to `jsi::Object::setExternalMemoryPressure`. The amount
+is a hint: an amount that the runtime rejects, or that does not fit `size_t`,
+SHALL be ignored and SHALL NOT be an error. A host runtime MAY implement the
+operation as a no-op; the entry SHALL then return success in the same way, and
+the amount has no effect on that host. Native code SHALL keep no state for the
+amount. The managed API table validation SHALL reject a table whose entry is
+null.
+
+Reasons to keep these as they are:
+
+- Hermes throws a C++ exception for a proxy object, for an amount of 4 GiB or
+  more, and for an amount above its maximum heap size. The bridge catches every
+  C++ exception from this one call and returns success, as upstream iOS does.
+  Clamping the amount in managed code looks simpler, but Hermes can still
+  reject a clamped amount, and the rule would then need Hermes limits in C#.
+- The amount is a `uint64_t`, not a `size_t`, so the table layout does not
+  depend on the pointer size.
+- Hermes stores the amount on the object and stops counting it when it collects
+  the object, so native code has nothing to release.
+
+#### Scenario: An amount is reported
+- **GIVEN** managed code owns an object value handle that belongs to runtime `R`
+- **WHEN** it calls the entry with an amount that the runtime accepts
+- **THEN** native SHALL call `setExternalMemoryPressure` on that object with the
+  same amount
+- **AND** return an `expo_jsi_error` with code zero
+
+#### Scenario: A later amount replaces an earlier amount
+- **GIVEN** a host runtime that implements `setExternalMemoryPressure`, such as
+  Hermes, and an object with an accepted amount `A`
+- **WHEN** managed code calls the entry for the same object with an accepted
+  amount `B`
+- **THEN** native SHALL call `setExternalMemoryPressure` with `B`
+- **AND** the runtime SHALL count `B` for the object and SHALL NOT count `A + B`
+
+#### Scenario: The runtime rejects the amount
+- **GIVEN** the runtime throws a C++ exception from `setExternalMemoryPressure`,
+  for example for an amount above 32 bits in Hermes
+- **WHEN** the entry returns
+- **THEN** it SHALL return an `expo_jsi_error` with code zero
+- **AND** no C++ exception SHALL cross the ABI
+- **AND** native SHALL NOT call `setExternalMemoryPressure` again with another
+  amount
+
+#### Scenario: The host runtime ignores the operation
+- **GIVEN** a host runtime whose `setExternalMemoryPressure` does nothing
+- **WHEN** managed code calls the entry with any amount for a valid object
+- **THEN** the entry SHALL return an `expo_jsi_error` with code zero
+- **AND** callers SHALL NOT depend on an effect on the collector
+
+#### Scenario: The handle is invalid
+- **GIVEN** the runtime handle is invalid, the value handle is null, or the
+  value is not an object
+- **WHEN** managed code calls the entry
+- **THEN** native SHALL return a nonzero structured error
+- **AND** it SHALL NOT call `setExternalMemoryPressure`
+
+#### Scenario: The object is collected
+- **GIVEN** a host runtime that implements `setExternalMemoryPressure`, and an
+  object with an accepted amount and no strong reference
+- **WHEN** the runtime collects the object
+- **THEN** the runtime SHALL stop counting the amount
+- **AND** native and managed code SHALL have no release work for the amount

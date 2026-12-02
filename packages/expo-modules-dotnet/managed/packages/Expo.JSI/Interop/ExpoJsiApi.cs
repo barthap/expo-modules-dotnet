@@ -343,6 +343,16 @@ internal readonly unsafe struct ExpoJsiApi
     ExpoJsiWeakObjectLockResult> WeakObjectLock;
   private readonly delegate* unmanaged[Cdecl]<ExpoJsiWeakObjectHandle, void> WeakObjectRelease;
 
+  /// <summary>
+  /// Native function pointer for reporting native memory that a JavaScript object keeps alive.
+  /// Signature: (runtimeHandle, objectHandle, amount) => error.
+  /// </summary>
+  private readonly delegate* unmanaged[Cdecl]<
+    ExpoJsiRuntimeHandle,
+    ExpoJsiValueHandle,
+    ulong,
+    ExpoJsiError> ObjectSetExternalMemoryPressure;
+
   private static readonly UTF8Encoding StrictUtf8 = new(
     encoderShouldEmitUTF8Identifier: false,
     throwOnInvalidBytes: true
@@ -427,6 +437,7 @@ internal readonly unsafe struct ExpoJsiApi
       || this.ObjectCreateWeak is null
       || this.WeakObjectLock is null
       || this.WeakObjectRelease is null
+      || this.ObjectSetExternalMemoryPressure is null
     )
     {
       throw new InvalidOperationException("Expo JSI API table is missing required functions.");
@@ -775,6 +786,15 @@ internal readonly unsafe struct ExpoJsiApi
     return ObjectClearNativeState(runtimeHandle, objectHandle, typeId);
   }
 
+  public ExpoJsiError SetObjectExternalMemoryPressure(
+    ExpoJsiRuntimeHandle runtimeHandle,
+    ExpoJsiValueHandle objectHandle,
+    ulong amount
+  )
+  {
+    return ObjectSetExternalMemoryPressure(runtimeHandle, objectHandle, amount);
+  }
+
   public ExpoJsiValueResult CallFunction(
     ExpoJsiRuntimeHandle runtimeHandle,
     ExpoJsiValueHandle functionHandle,
@@ -1008,5 +1028,5 @@ internal readonly unsafe struct ExpoJsiApi
   public void ReleaseMutableBuffer(ExpoJsiMutableBufferHandle handle) => MutableBufferRelease(handle);
 
   public static uint ExpectedSize => (uint)sizeof(ExpoJsiApi);
-  public const uint ExpectedVersion = 24;
+  public const uint ExpectedVersion = 25;
 }

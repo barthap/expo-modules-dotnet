@@ -186,7 +186,7 @@ void waitForPromiseRegistrationGate(expo_jsi_runtime_handle runtime)
   promiseRegistrationGate.condition.notify_all();
 }
 
-constexpr uint32_t kApiVersion = 24;
+constexpr uint32_t kApiVersion = 25;
 
 struct ErrorResultBuffer {
   explicit ErrorResultBuffer(std::string value)
@@ -2121,6 +2121,41 @@ expo_jsi_error objectClearNativeState(expo_jsi_runtime_handle runtime,
   }
 }
 
+expo_jsi_error objectSetExternalMemoryPressure(expo_jsi_runtime_handle runtime,
+                                               expo_jsi_value_handle object,
+                                               uint64_t amount)
+{
+  auto *runtimeHandle = tryRuntimeHandle(runtime, nullptr);
+  if (runtimeHandle == nullptr) {
+    return makeError(184, "Runtime handle is invalid.");
+  }
+  if (object == nullptr) {
+    return makeError(185, "Value handle is null.");
+  }
+
+  try {
+    auto &jsRuntime = runtimeHandle->runtime();
+    auto jsObject = checkedObject(jsRuntime, object);
+    if constexpr (sizeof(size_t) < sizeof(uint64_t)) {
+      if (amount > std::numeric_limits<size_t>::max()) {
+        return makeOk();
+      }
+    }
+    // @ref docs/specs/runtime-and-abi.md "Object External Memory Pressure ABI"
+    // The amount is a hint. Hermes throws for a proxy, for an amount above 32 bits, and for an
+    // amount above its heap limit; the caller gets success in each case.
+    try {
+      jsObject.setExternalMemoryPressure(jsRuntime, static_cast<size_t>(amount));
+    } catch (...) {
+    }
+    return makeOk();
+  } catch (const std::exception &ex) {
+    return makeError(186, ex.what());
+  } catch (...) {
+    return makeError(187, "Unknown native exception while setting external memory pressure.");
+  }
+}
+
 expo_jsi_value_result callFunction(expo_jsi_runtime_handle runtime,
                                    expo_jsi_value_handle function,
                                    const expo_jsi_value_handle *arguments,
@@ -2750,6 +2785,7 @@ const expo_jsi_api kApi{
   createWeakObject,
   lockWeakObject,
   releaseWeakObject,
+  objectSetExternalMemoryPressure,
 };
 
 } // namespace

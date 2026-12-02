@@ -781,6 +781,20 @@ expo_jsi_weak_object_lock_result countedWeakObjectLock(expo_jsi_runtime_handle r
   return result;
 }
 
+// @ref docs/specs/hermes-testhost.md "External Memory Pressure Observation"
+expo_jsi_error countedSetExternalMemoryPressure(expo_jsi_runtime_handle runtime,
+                                                expo_jsi_value_handle object,
+                                                uint64_t amount)
+{
+  auto *testhost = runtimeFor(runtime);
+  if (testhost != nullptr) {
+    testhost->counters.external_memory_pressure_calls++;
+    testhost->counters.external_memory_pressure_last_amount = amount;
+  }
+  const auto *api = testhost != nullptr ? testhost->innerApi : expo::dotnet::api();
+  return api->object_set_external_memory_pressure(runtime, object, amount);
+}
+
 const expo_jsi_api *makeCountedApi(expo_jsi_testhost_runtime_t &runtime)
 {
   runtime.innerApi = expo::dotnet::api();
@@ -819,6 +833,7 @@ const expo_jsi_api *makeCountedApi(expo_jsi_testhost_runtime_t &runtime)
   runtime.countedApi.array_buffer_as_value = countedArrayBufferAsValue;
   runtime.countedApi.mutable_buffer_as_value = countedMutableBufferAsValue;
   runtime.countedApi.weak_object_lock = countedWeakObjectLock;
+  runtime.countedApi.object_set_external_memory_pressure = countedSetExternalMemoryPressure;
   return &runtime.countedApi;
 }
 
@@ -1013,6 +1028,37 @@ extern "C" expo_jsi_error expo_jsi_testhost_collect_garbage(
     return makeError(22, error.what());
   } catch (...) {
     return makeError(23, "Unknown native exception while collecting Hermes garbage.");
+  }
+}
+
+extern "C" expo_jsi_error expo_jsi_testhost_get_external_memory_bytes(
+  expo_jsi_testhost_runtime_handle testhostRuntime, uint64_t *bytes)
+{
+  auto *testhost = static_cast<expo_jsi_testhost_runtime_t *>(testhostRuntime);
+  if (testhost == nullptr || bytes == nullptr) {
+    return makeError(26, "Testhost runtime or output is null.");
+  }
+
+  try {
+    std::optional<int64_t> externalBytes;
+    testhost->connector.runtimeExecutor().executeSync([&externalBytes](jsi::Runtime &runtime) {
+      auto info = runtime.instrumentation().getHeapInfo(false);
+      auto entry = info.find("hermes_externalBytes");
+      if (entry != info.end()) {
+        externalBytes = entry->second;
+      }
+    });
+    if (!externalBytes.has_value() || *externalBytes < 0) {
+      return makeError(27, "Hermes heap information has no external byte count.");
+    }
+    *bytes = static_cast<uint64_t>(*externalBytes);
+    return makeOk();
+  } catch (const jsi::JSError &error) {
+    return makeError(28, error.what());
+  } catch (const std::exception &error) {
+    return makeError(29, error.what());
+  } catch (...) {
+    return makeError(30, "Unknown native exception while reading Hermes heap information.");
   }
 }
 

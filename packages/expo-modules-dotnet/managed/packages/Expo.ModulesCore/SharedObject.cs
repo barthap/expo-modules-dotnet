@@ -4,9 +4,11 @@ namespace Expo.ModulesCore;
 /// Base class for authored shared objects that pair a managed instance with a JavaScript object.
 /// </summary>
 /// <remarks>
-/// Registry identity and lifetime state are internal; authored code only observes the
-/// <see cref="OnRelease"/> hook. The hook runs exactly once on whichever thread wins terminal
-/// release and must not touch JSI wrappers or schedule JavaScript runtime work.
+/// Registry identity and lifetime state are internal; authored code only overrides two hooks.
+/// <see cref="OnRelease"/> runs exactly once on whichever thread wins terminal release and must
+/// not touch JSI wrappers or schedule JavaScript runtime work.
+/// <see cref="GetAdditionalMemoryPressure"/> runs when the instance is paired with its
+/// JavaScript object, and runs again if a failed pairing rolls back and a later call pairs it.
 /// </remarks>
 public abstract class SharedObject : ISharedObjectLifetime
 {
@@ -30,6 +32,23 @@ public abstract class SharedObject : ISharedObjectLifetime
   protected virtual void OnRelease()
   {
   }
+
+  /// <summary>
+  /// Returns the number of bytes of native memory that this instance holds and that the
+  /// JavaScript garbage collector cannot see. The default is 0.
+  /// </summary>
+  /// <remarks>
+  /// The runtime calls this method when it pairs the instance with its JavaScript object, and
+  /// reports a positive result to the JavaScript runtime. A pairing that fails, for example
+  /// because this method throws, rolls back, and the next call that returns the instance calls
+  /// this method again. The value is a snapshot: a later change of the native size is not
+  /// reported. A result of zero or less reports nothing. The method runs inside the call that
+  /// pairs the instance, so return a stored number. It must not call JavaScript, use JSI
+  /// wrappers, or return this instance to JavaScript. An exception fails the pairing.
+  /// </remarks>
+  protected virtual long GetAdditionalMemoryPressure() => 0;
+
+  internal long ReadAdditionalMemoryPressure() => GetAdditionalMemoryPressure();
 
   /// <summary>
   /// Claims the instance for pairing before any JSI work happens. Returns <c>true</c> when this

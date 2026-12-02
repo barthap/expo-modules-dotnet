@@ -49,6 +49,8 @@ typedef struct expo_jsi_testhost_counters {
   uint32_t owned_values_created_linked;
   uint32_t owned_values_created_unlinked;
   uint32_t borrowed_values_created;
+  uint32_t external_memory_pressure_calls;
+  uint64_t external_memory_pressure_last_amount;
 } expo_jsi_testhost_counters;
 
 EXPO_JSI_TESTHOST_EXPORT expo_jsi_testhost_create_result expo_jsi_testhost_create_runtime(void);
@@ -74,6 +76,11 @@ expo_jsi_testhost_wait_until_idle(expo_jsi_testhost_runtime_handle testhost_runt
 
 EXPO_JSI_TESTHOST_EXPORT expo_jsi_error
 expo_jsi_testhost_collect_garbage(expo_jsi_testhost_runtime_handle testhost_runtime);
+
+// Reads the external byte count that Hermes reports in its heap information, on the runtime
+// executor. Returns an error when Hermes does not report the value.
+EXPO_JSI_TESTHOST_EXPORT expo_jsi_error expo_jsi_testhost_get_external_memory_bytes(
+  expo_jsi_testhost_runtime_handle testhost_runtime, uint64_t *bytes);
 
 // Returns 1 when this library was compiled with NDEBUG, 0 otherwise. The default Release flags of
 // CMake define NDEBUG. This was observed on macOS with clang only. The benchmark header reports it.

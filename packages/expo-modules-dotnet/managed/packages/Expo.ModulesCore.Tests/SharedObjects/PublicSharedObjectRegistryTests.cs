@@ -250,6 +250,41 @@ public sealed class PublicSharedObjectRegistryTests
   }
 
   [Fact]
+  public void MemoryPressureHookRunsOnceOutsideTheGateBeforeAnyPairingStep()
+  {
+    using var fixture = HermesRuntimeFixture.Create();
+
+    fixture.Runtime.Execute(runtime =>
+    {
+      using var registry = new SharedObjectRegistry(runtime);
+      using var registration = SharedObjectClassRegistration.Create(
+          registry,
+          typeof(PressureTestSharedObject)
+      );
+      var steps = new List<SharedObjectPairingStep>();
+      registry.PairingStepForTesting = steps.Add;
+      var hookCalls = new List<(bool GateEntered, int StepsBefore)>();
+      var instance = new PressureTestSharedObject(() =>
+      {
+        hookCalls.Add((registry.IsGateEnteredForTesting, steps.Count));
+        return 4096;
+      });
+
+      using var first = registry.GetOrCreateJavaScriptObject(instance, registration);
+      using var second = registry.GetOrCreateJavaScriptObject(instance, registration);
+
+      var call = Assert.Single(hookCalls);
+      Assert.False(call.GateEntered);
+      Assert.Equal(0, call.StepsBefore);
+      return true;
+    });
+
+    var counters = fixture.Counters;
+    Assert.Equal(1u, counters.ExternalMemoryPressureCalls);
+    Assert.Equal(4096UL, counters.ExternalMemoryPressureLastAmount);
+  }
+
+  [Fact]
   public void OrdinaryFirstEncodeFailureRollsBackAndRetrySucceeds()
   {
     using var fixture = HermesRuntimeFixture.Create();
@@ -493,6 +528,11 @@ public sealed class PublicSharedObjectRegistryTests
       Assert.Equal(0, instance.ReleaseCount);
       return true;
     });
+  }
+
+  private sealed class PressureTestSharedObject(Func<long> hook) : SharedObject
+  {
+    protected override long GetAdditionalMemoryPressure() => hook();
   }
 
   private sealed class PublicTestSharedObject(Action? onRelease = null) : SharedObject

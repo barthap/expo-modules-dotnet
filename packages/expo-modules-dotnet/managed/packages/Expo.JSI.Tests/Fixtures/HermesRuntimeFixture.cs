@@ -90,6 +90,8 @@ public sealed unsafe class HermesRuntimeFixture : IDisposable
 
   public void CollectGarbageForTesting() => NativeTestHost.CollectGarbageForTesting(testHostRuntime);
 
+  public ulong ReadExternalMemoryBytes() => NativeTestHost.GetExternalMemoryBytes(testHostRuntime);
+
   public void DisableSyncExecutionForTesting()
   {
     SetSyncExecutionSupportedForTesting(false);

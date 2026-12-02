@@ -301,3 +301,46 @@ weak wrapper SHALL fail loudly before `Lock()` reaches the ABI.
 - **WHEN** code tries to create or lock it through runtime `B`, or after its
   runtime is invalidated
 - **THEN** the operation SHALL fail loudly without dereferencing invalid JSI
+
+### Requirement: Object Wrapper Reports External Memory Pressure
+
+`JavaScriptObject` SHALL expose `SetExternalMemoryPressure(long byteCount)`,
+which calls the object external-memory-pressure ABI entry with the object's
+opaque handle. Like `CreateWeak()`, it SHALL require an active access frame for
+the originating runtime on the calling thread. Before any ABI call, and in this
+order, a disposed wrapper SHALL throw `ObjectDisposedException`, a negative
+amount SHALL throw `ArgumentOutOfRangeException`, and a call with no matching
+access frame SHALL throw `InvalidOperationException`. Zero SHALL be a valid
+amount, and the wrapper SHALL pass it to the ABI entry. A structured ABI error
+SHALL become a managed exception. A runtime rejection of the amount SHALL NOT
+be visible to the caller. The method SHALL NOT create, retain, or release a
+value handle.
+
+The call changes collector state inside the runtime, so a call from another
+thread, or for another runtime, must fail in managed code before it reaches
+JSI. The current access frame is thread-static, so the frame check covers both
+cases. `SetNativeState` has no frame check and is not the model here.
+
+#### Scenario: Managed code reports an amount
+- **GIVEN** a live `JavaScriptObject` in a valid access frame
+- **WHEN** managed code calls `SetExternalMemoryPressure(4096)`
+- **THEN** the wrapper SHALL call the ABI entry once with amount `4096`
+- **AND** the number of owned value handles SHALL NOT change
+
+#### Scenario: Managed code passes a negative amount
+- **GIVEN** a live `JavaScriptObject`
+- **WHEN** managed code calls `SetExternalMemoryPressure(-1)`
+- **THEN** the wrapper SHALL throw `ArgumentOutOfRangeException`
+- **AND** it SHALL NOT call the ABI entry
+
+#### Scenario: Managed code calls outside an access frame
+- **GIVEN** a live `JavaScriptObject` for runtime `R`
+- **WHEN** managed code calls `SetExternalMemoryPressure(4096)` with no active
+  access frame for `R` on the calling thread, for example from another thread
+- **THEN** the wrapper SHALL throw `InvalidOperationException`
+- **AND** it SHALL NOT call the ABI entry
+
+#### Scenario: The amount is not a JavaScript property
+- **GIVEN** managed code has reported an amount for an object
+- **WHEN** JavaScript reads `Reflect.ownKeys` of the object
+- **THEN** the result SHALL be the same as before the report

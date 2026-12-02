@@ -103,6 +103,12 @@ internal readonly unsafe struct JavaScriptObjectInner
     Context.ThrowIfError(error, "Failed to clear JavaScript object native state.");
   }
 
+  public void SetExternalMemoryPressure(ulong amount)
+  {
+    var error = Context.Api->SetObjectExternalMemoryPressure(Context.RuntimeHandle, Handle, amount);
+    Context.ThrowIfError(error, "Failed to set JavaScript object external memory pressure.");
+  }
+
   public ExpoJsiValueHandle AsValue()
   {
     var result = Context.Api->RetainValueAs(
