@@ -129,7 +129,8 @@ Use these bold labels. Leave out a label that has no content.
 
 **Open questions:**
 
-- One per open design question, with the recommended answer in a few words.
+- One per question for the owner (see "Who Decides" in `SKILL.md`), with the
+  recommended answer in a few words. Leave out questions that the agent decides.
 
 **Done when:** One sentence on the evidence (which tests, which docs).
 
