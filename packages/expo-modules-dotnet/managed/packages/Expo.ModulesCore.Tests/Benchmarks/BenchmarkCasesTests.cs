@@ -74,7 +74,7 @@ public sealed class BenchmarkCasesTests
     var names = BenchmarkCases.All.Select(benchmarkCase => benchmarkCase.Name).ToList();
     var unionRows = names.Where(name => name.StartsWith("union:", StringComparison.Ordinal)).ToList();
 
-    Assert.Equal(6, unionRows.Count);
+    Assert.Equal(7, unionRows.Count);
     foreach (var union in unionRows)
     {
       var before = names.Take(names.IndexOf(union)).Reverse().SkipWhile(name => name.StartsWith("union:", StringComparison.Ordinal));
