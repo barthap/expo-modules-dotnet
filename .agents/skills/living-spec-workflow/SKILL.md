@@ -178,6 +178,30 @@ Artifact meanings:
 - Plan (`<dir>plan.md`): the Superpowers implementation plan. Local and
   transient. The Superpowers SDD `review-package` script takes this path.
 
+## Who Decides
+
+The agent decides, and reports each decision in one line. Ask the owner only
+when the answer changes one of these:
+
+- scope or priority: build it or not, now or later;
+- a breaking change to the public authoring API, or to behavior that
+  JavaScript code can see;
+- a choice that is hard to undo after release;
+- an approved requirement, which the work would have to change.
+
+Everything else is the agent's decision: diagnostic IDs, message wording, file
+and spec placement, check order, test design, benchmark design, and internal
+code shape. Where upstream Expo has an answer, follow upstream.
+
+- Ask at most two questions per item. If more remain, decide the smaller ones.
+- Write each question so that a reader who has not opened the code can answer
+  it: what changes for a module author or an app, the options, and the
+  recommendation.
+- If the owner answers "whatever" or "you decide", take the recommendation and
+  do not ask again.
+- In the delta spec, list the agent's decisions under "Decided by the agent",
+  one line each, separate from the questions for the owner.
+
 ## Owner Attention
 
 The owner finds work that waits for them in the Notion view "Needs you", not
@@ -189,6 +213,10 @@ in chat. Keep that view true:
   plan, or an item the owner deferred.
 - Write the owner action as one or two plain sentences: what to read and what
   to answer. Name the open questions, not only the page.
+- Flag an item only for a question that passes "Who Decides" above, or for a
+  delta spec to approve.
+- In chat, name an item by its title and link its Notion page. Do not write a
+  bare `EMC-<n>`.
 - When the owner answers, run `set <ID> "Needs owner=__NO__" "Owner action="`
   before you continue the item.
 - An open PR does not need the flag. The PR list shows it.
