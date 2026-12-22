@@ -253,6 +253,15 @@ void installBenchmarkControls(jsi::Runtime &runtime)
 
   define(runtime,
          controls,
+         "takeNumber",
+         1,
+         [](jsi::Runtime &rt, const char *name, const jsi::Value *args, size_t count) {
+           readNumber(rt, name, argument(rt, name, args, count, 0));
+           return jsi::Value::undefined();
+         });
+
+  define(runtime,
+         controls,
          "takeString",
          1,
          [](jsi::Runtime &rt, const char *name, const jsi::Value *args, size_t count) {
@@ -281,6 +290,28 @@ void installBenchmarkControls(jsi::Runtime &runtime)
          0,
          [](jsi::Runtime &rt, const char *, const jsi::Value *, size_t) {
            return jsi::Value(makeRecord4(rt));
+         });
+
+  define(runtime,
+         controls,
+         "takeRect",
+         1,
+         [](jsi::Runtime &rt, const char *name, const jsi::Value *args, size_t count) {
+           jsi::Object object = readObject(rt, name, argument(rt, name, args, count, 0));
+           for (const char *key : {"width", "height"}) {
+             readNumber(rt, name, object.getProperty(rt, key));
+           }
+           return jsi::Value::undefined();
+         });
+  define(runtime,
+         controls,
+         "makeRect",
+         0,
+         [](jsi::Runtime &rt, const char *, const jsi::Value *, size_t) {
+           jsi::Object object(rt);
+           object.setProperty(rt, "width", 2);
+           object.setProperty(rt, "height", 3);
+           return jsi::Value(std::move(object));
          });
 
   define(runtime,
@@ -372,6 +403,20 @@ void installBenchmarkControls(jsi::Runtime &runtime)
            jsi::Array array(rt, length);
            for (size_t i = 0; i < length; ++i) {
              array.setValueAtIndex(rt, i, static_cast<double>(i));
+           }
+           return jsi::Value(std::move(array));
+         });
+
+  // Whole numbers and fractions alternate, so both cases of a union of the two are in the list.
+  define(runtime,
+         controls,
+         "makeAmounts",
+         1,
+         [](jsi::Runtime &rt, const char *name, const jsi::Value *args, size_t count) {
+           const size_t length = readCount(rt, name, argument(rt, name, args, count, 0));
+           jsi::Array array(rt, length);
+           for (size_t i = 0; i < length; ++i) {
+             array.setValueAtIndex(rt, i, static_cast<double>(i) + (i % 2 == 0 ? 0.0 : 0.5));
            }
            return jsi::Value(std::move(array));
          });

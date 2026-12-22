@@ -90,16 +90,48 @@ internal static class BenchmarkCases
         "m.takeFreeFormList(a)",
         $"{Native}.takeNumbers(a)",
         "m.receivedCount() === 100 && m.receivedChecksum() === 99"));
-    cases.Add(new BenchmarkCase(
-        "union: TypedArray case before a record case, record argument",
-        BenchmarkDirection.Argument,
-        $"m.resetReceived(); var a = {Native}.makeRecord4();",
-        "m.takeSamplesOrRecord(a)",
-        $"{Native}.takeRecord4(a)",
-        "m.receivedCount() === 4 && m.receivedChecksum() === 5"));
+    AddUnionRows(cases);
 
     return cases;
   }
+
+  // Each union row follows the plain-parameter row that takes the value of the case it picks. Both
+  // rows share a native control, which reads the same leaves without picking a case. A plain row
+  // verifies a count and a checksum of its value. A union row verifies the number of the case it
+  // decoded, counted from 1, and a checksum of its payload. The TypedArray row is the exception: it
+  // verifies the count and checksum of the record, like its plain row.
+  private static void AddUnionRows(List<BenchmarkCase> cases)
+  {
+    AddArgument(cases, "parameter: int", "7", "takeInt", "takeNumber", 1, 7);
+    AddArgument(cases, "union: first case, int before double", "7", "takeAmount", "takeNumber", 1, 7);
+    AddArgument(cases, "parameter: double", "7.5", "takeDouble", "takeNumber", 1, 7.5);
+    AddArgument(cases, "union: later case, double after int", "7.5", "takeAmount", "takeNumber", 2, 7.5);
+    AddArgument(cases, "parameter: record, 2 fields", $"{Native}.makeRect()", "takeRect", "takeRect", 2, 5);
+    AddArgument(cases, "union: record picked by fields, second of two", $"{Native}.makeRect()", "takeShape", "takeRect", 2, 5);
+    AddArgument(cases, "parameter: string, 16 characters", $"{Native}.makeString()", "takeString", "takeString", 16, 209);
+    AddArgument(cases, "union: string refused by Uri case, taken by string case", $"{Native}.makeString()", "takeLink", "takeString", 2, 16);
+    AddArgument(cases, "parameter: list, 100 numbers", $"{Native}.makeNumbers(100)", "takeNumbers", "takeNumbers", 100, 99);
+    AddArgument(cases, "union: list case next to record case, 100 numbers", $"{Native}.makeNumbers(100)", "takeItems", "takeNumbers", 1, 199);
+    AddArgument(cases, "union: list of 100, same-kind cases", $"{Native}.makeAmounts(100)", "takeAmounts", "takeNumbers", 100, 50);
+    AddArgument(cases, "parameter: record, 4 fields", $"{Native}.makeRecord4()", "takeRecord4", "takeRecord4", 4, 5);
+    AddArgument(cases, "union: TypedArray case before a record case, record argument", $"{Native}.makeRecord4()", "takeSamplesOrRecord", "takeRecord4", 4, 5);
+  }
+
+  private static void AddArgument(
+      List<BenchmarkCase> cases,
+      string name,
+      string value,
+      string take,
+      string control,
+      int expectedCount,
+      double expectedChecksum) =>
+      cases.Add(new BenchmarkCase(
+          name,
+          BenchmarkDirection.Argument,
+          $"m.resetReceived(); var a = {value};",
+          $"m.{take}(a)",
+          $"{Native}.{control}(a)",
+          $"m.receivedCount() === {expectedCount} && m.receivedChecksum() === {expectedChecksum}"));
 
   private static BenchmarkCase RoundTrip(string name, string call, string expected) =>
       new(name, BenchmarkDirection.RoundTrip, "", $"m.{call}", $"{Native}.{call}", $"m.{call} === {expected}");
