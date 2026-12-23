@@ -73,6 +73,33 @@ public sealed class GeneratedBinaryModuleTests
     });
   }
 
+  [Theory]
+  [InlineData(false)]
+  [InlineData(true)]
+  public void GeneratedSpanReturnIsEncodedInsideTheBorrow(bool copyMutableBuffers)
+  {
+    using var fixture = HermesRuntimeFixture.Create();
+    if (copyMutableBuffers)
+    {
+      fixture.CopyMutableBuffersForTesting();
+    }
+    fixture.Runtime.Execute(runtime =>
+    {
+      using var context = new DotnetRuntimeContext(runtime);
+      using var modules = context.ModuleRegistry.GetOrCreateDotnetModulesObject();
+      ExpoModulesProvider_Expo_ModulesCore_Tests.Register(context, modules);
+      using var result = fixture.Evaluate(
+          "const input = new Uint8Array([1, 2, 3]).buffer; " +
+          "const output = globalThis._expoDotnet.modules.Binary.skipFirst(input); " +
+          "new Uint8Array(input).fill(9); " +
+          "new Uint8Array(output).join(',')",
+          "binary-span-return.js"
+      );
+      Assert.Equal("2,3", result.AsString());
+      return true;
+    });
+  }
+
   [Fact]
   public void GeneratedMemoryByteCodecsCopyInputsAndReturnedSlices()
   {

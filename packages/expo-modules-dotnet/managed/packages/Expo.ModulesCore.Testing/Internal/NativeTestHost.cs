@@ -20,6 +20,7 @@ internal static unsafe class NativeTestHost
   private static delegate* unmanaged[Cdecl]<nint, ExpoJsiError> collectGarbage;
   private static delegate* unmanaged[Cdecl]<byte> isOptimizedBuild;
   private static delegate* unmanaged[Cdecl]<nint, ExpoJsiError> installBenchmarkControls;
+  private static delegate* unmanaged[Cdecl]<nint, void> copyMutableBuffers;
   private static delegate* unmanaged[Cdecl]<nint, void> pauseRuntimeExecutor;
   private static delegate* unmanaged[Cdecl]<nint, void> resumeRuntimeExecutor;
   private static delegate* unmanaged[Cdecl]<nint, int, void> dropNextRuntimeTask;
@@ -171,6 +172,12 @@ internal static unsafe class NativeTestHost
     }
   }
 
+  internal static void CopyMutableBuffers(nint testHostRuntime)
+  {
+    EnsureLoaded();
+    copyMutableBuffers(testHostRuntime);
+  }
+
   internal static void SetSyncExecutionSupported(nint testHostRuntime, bool supported)
   {
     EnsureLoaded();
@@ -300,6 +307,11 @@ internal static unsafe class NativeTestHost
       (delegate* unmanaged[Cdecl]<nint, ExpoJsiError>)LoadExport(
           library,
           "expo_jsi_testhost_install_benchmark_controls"
+      );
+    copyMutableBuffers =
+      (delegate* unmanaged[Cdecl]<nint, void>)LoadExport(
+          library,
+          "expo_jsi_testhost_copy_mutable_buffers"
       );
     pauseRuntimeExecutor =
       (delegate* unmanaged[Cdecl]<nint, void>)LoadExport(
