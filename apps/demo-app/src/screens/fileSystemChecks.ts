@@ -139,8 +139,11 @@ export function fileSystemChecks<F extends FileLike<F>>(api: FileSystemApi<F>): 
           const file = await newTextFile(folder, 'a.txt');
           const fileUri = file.uri;
           const folderUri = folder.uri;
+          // Without these, an exists that is always false would pass.
+          expectEqual(fileExists(fileUri), true);
           file.delete();
           expectEqual(fileExists(fileUri), false);
+          expectEqual(new Directory(folderUri).exists, true);
           folder.delete();
           expectEqual(new Directory(folderUri).exists, false);
         }),

@@ -3,7 +3,9 @@ import { describe, expect, it } from 'vitest';
 import { fileSystemChecks } from '../fileSystemChecks';
 
 // An in-memory FileSystemApi. A folder URI ends with a slash, as in the real packages.
-function fakeFileSystem(failures: { write?: Error; deleteFolder?: Error } = {}) {
+function fakeFileSystem(
+  failures: { write?: Error; deleteFolder?: Error; folderNeverExists?: boolean } = {}
+) {
   const files = new Map<string, Uint8Array>();
   const folders = new Set<string>();
 
@@ -70,10 +72,10 @@ function fakeFileSystem(failures: { write?: Error; deleteFolder?: Error } = {}) 
       return nameOf(this.uri);
     }
     get exists() {
-      return folders.has(this.uri);
+      return !failures.folderNeverExists && folders.has(this.uri);
     }
     create() {
-      if (this.exists) {
+      if (folders.has(this.uri)) {
         throw new Error(`folder exists ${this.uri}`);
       }
       folders.add(this.uri);
@@ -145,5 +147,13 @@ describe('fileSystemChecks', () => {
     const { api } = fakeFileSystem({ deleteFolder: new Error('folder busy') });
 
     await expect(textCheck(api).run()).rejects.toThrow('folder busy');
+  });
+
+  // The cleanup trusts exists, so a package that always says false would leave every folder.
+  it('fails the delete check when a folder never exists', async () => {
+    const { api } = fakeFileSystem({ folderNeverExists: true });
+    const check = fileSystemChecks(api).find((candidate) => candidate.id === 'delete')!;
+
+    await expect(check.run()).rejects.toThrow('expected true, got false');
   });
 });
