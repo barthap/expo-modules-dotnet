@@ -5,9 +5,9 @@ const { withDotnetModules } = require('expo-modules-dotnet/metro');
 const config = makeMetroConfig(__dirname);
 const { resolveRequest } = config.resolver;
 
-// Workspace packages have a newer React Native as a dev dependency. On phones,
-// their imports must reach the app's copy. macOS and Windows already redirect
-// `react-native` to their own package.
+// The "*" peers of expo-modules-dotnet make pnpm install a newer React Native
+// for that package. On phones, its imports must reach the app's copy. macOS and
+// Windows already redirect `react-native` to their own package.
 config.resolver.resolveRequest = (context, moduleName, platform) => {
   const isPhoneReactNative =
     (platform === 'android' || platform === 'ios') && /^react-native($|\/)/.test(moduleName);

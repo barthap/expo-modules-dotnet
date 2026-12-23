@@ -3,7 +3,7 @@ import { Command } from 'commander';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const repoRoot = path.resolve(process.cwd(), '../..');
-const appRoot = path.join(repoRoot, 'apps/desktop-app');
+const appRoot = path.join(repoRoot, 'apps/demo-app');
 const outputDir = path.join(appRoot, '.expo', 'dotnet');
 const builtOutputDir = path.join(path.sep, 'built', 'dotnet');
 const destination = path.join(appRoot, 'macos', 'Managed');

@@ -55,7 +55,7 @@ importers:
 
   .: {}
 
-  apps/desktop-app:
+  apps/demo-app:
     dependencies:
       '@babel/runtime':
         specifier: 7.29.7

@@ -6,7 +6,7 @@ import type { DotnetLinkingManifest } from '../types';
 
 const manifest: DotnetLinkingManifest = { modules: [] };
 const repoRoot = path.resolve(process.cwd(), '../..');
-const appRoot = path.join(repoRoot, 'apps/desktop-app');
+const appRoot = path.join(repoRoot, 'apps/demo-app');
 
 vi.mock('../discovery', () => ({
   discoverDotnetManifestAsync: vi.fn(async () => manifest),
@@ -39,9 +39,9 @@ describe('registerResolveCommand', () => {
     const program = makeProgram(registerResolveCommand);
     const log = vi.spyOn(console, 'log').mockImplementation(() => {});
 
-    await program.parseAsync(['resolve', '--project-root', 'apps/desktop-app'], { from: 'user' });
+    await program.parseAsync(['resolve', '--project-root', 'apps/demo-app'], { from: 'user' });
 
-    expect(resolveAppRoot).toHaveBeenCalledWith('apps/desktop-app');
+    expect(resolveAppRoot).toHaveBeenCalledWith('apps/demo-app');
     expect(discoverDotnetManifestAsync).toHaveBeenCalledWith(appRoot);
 
     log.mockRestore();

@@ -1,4 +1,4 @@
-# Desktop App
+# Demo App
 
 Expo Desktop app for the React Native macOS and React Native Windows lanes. It
 loads `example-module` and `expo-constants-dotnet` through
@@ -21,7 +21,7 @@ edit the generated folders by hand: change a plugin and run prebuild again.
 
 ## Common Commands
 
-From `apps/desktop-app`:
+From `apps/demo-app`:
 
 ```sh
 pnpm prebuild --platform macos --clean     # or --platform windows
@@ -50,7 +50,7 @@ start logs `[ExampleModule] C# add(22, 20) returned 42` in the Metro output.
 
   Each loader is `hostfxr` (the default) or `nativeaot`. Run prebuild again
   after you change an option.
-- `./plugins/withDesktopAppFixes` holds fixes that are not .NET work:
+- `./plugins/withDemoAppFixes` holds fixes that are not .NET work:
   - the macOS Podfile resolves `react-native-macos` through Node, because the
     template path does not exist in the pnpm layout;
   - the app-root `Directory.Build.targets` lets RNW dependency projects that
@@ -73,7 +73,7 @@ shell environment. If Xcode cannot find `node` or `dotnet`, write the
 gitignored local env file after each `prebuild --clean`:
 
 ```sh
-cd apps/desktop-app/macos
+cd apps/demo-app/macos
 {
   printf 'export NODE_BINARY="%s"\n' "$(command -v node)"
   printf 'export DOTNET_BINARY="%s"\n' "$(command -v dotnet)"

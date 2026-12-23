@@ -1,8 +1,8 @@
 {
   "expo": {
-    "name": "Desktop App",
-    "slug": "desktop-app",
-    "scheme": "desktopapp",
+    "name": "Demo App",
+    "slug": "demo-app",
+    "scheme": "demoapp",
     "platforms": [
       "android",
       "ios",
@@ -10,22 +10,22 @@
       "windows"
     ],
     "ios": {
-      "bundleIdentifier": "dev.expo.modules.dotnet.desktopapp"
+      "bundleIdentifier": "dev.expo.modules.dotnet.demoapp"
     },
     "android": {
-      "package": "dev.expo.modules.dotnet.desktopapp"
+      "package": "dev.expo.modules.dotnet.demoapp"
     },
     "macos": {
-      "bundleIdentifier": "dev.expo.modules.dotnet.desktopapp"
+      "bundleIdentifier": "dev.expo.modules.dotnet.demoapp"
     },
     "windows": {
-      "namespace": "DesktopApp",
+      "namespace": "DemoApp",
       "projectGuid": "395ef03b-9868-419b-9bf5-dffd3be5f6a2",
       "packageGuid": "20c83435-96d5-4660-b0f0-2f7f0843f33f"
     },
     "plugins": [
       "expo-modules-dotnet",
-      "./plugins/withDesktopAppFixes"
+      "./plugins/withDemoAppFixes"
     ]
   }
 }

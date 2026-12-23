@@ -41,7 +41,7 @@ function withResolvedReactNativeMacosPath(config) {
       const { contents } = modConfig.modResults;
       if (!contents.includes(RESOLVED_RN_MACOS_PATH)) {
         if (!contents.includes(TEMPLATE_RN_MACOS_PATH)) {
-          throw new Error('withDesktopAppFixes: macos/Podfile no longer has the template react-native-macos path.');
+          throw new Error('withDemoAppFixes: macos/Podfile no longer has the template react-native-macos path.');
         }
         modConfig.modResults.contents = contents.replace(TEMPLATE_RN_MACOS_PATH, RESOLVED_RN_MACOS_PATH);
       }
@@ -50,8 +50,8 @@ function withResolvedReactNativeMacosPath(config) {
   });
 }
 
-// Fixes for desktop-app's generated native projects that are not .NET work.
-function withDesktopAppFixes(config) {
+// Fixes for demo-app's generated native projects that are not .NET work.
+function withDemoAppFixes(config) {
   config = withResolvedReactNativeMacosPath(config);
   return withDangerousMod(config, [
     'windows',
@@ -64,4 +64,4 @@ function withDesktopAppFixes(config) {
   ]);
 }
 
-module.exports = withDesktopAppFixes;
+module.exports = withDemoAppFixes;

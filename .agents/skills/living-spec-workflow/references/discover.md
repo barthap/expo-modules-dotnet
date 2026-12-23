@@ -44,7 +44,8 @@ and an effort level (`quick`, `standard`, `deep`).
   settled decision is not a finding unless the code drifted from it.
 - Check `git log --oneline -30` for active areas.
 - Verification commands come from `AGENTS.md`: `scripts/test-managed.sh`,
-  `scripts/format.sh --check --all`, `pnpm --filter mobile-app typecheck`.
+  `scripts/format.sh --check --all`, `pnpm --filter mobile-app typecheck`,
+  `pnpm --filter demo-app typecheck`.
 
 ### Phase 2 — Audit
 

@@ -102,7 +102,7 @@ On Windows, `sync-windows` also adds the managed projects to the React Native
 Windows solution. Each app README lists the exact steps and prerequisites:
 
 - [`apps/mobile-app`](apps/mobile-app/README.md) for iOS and Android.
-- [`apps/desktop-app`](apps/desktop-app/README.md) for macOS and Windows.
+- [`apps/demo-app`](apps/demo-app/README.md) for macOS and Windows.
 
 Standalone module libraries in separate repositories and app-local modules are
 not supported yet.
@@ -119,7 +119,7 @@ not supported yet.
 | [`expo-file-system-dotnet`](packages/expo-file-system-dotnet) | Local file system module. Work in progress. |
 | [`expo-crypto-dotnet`](packages/expo-crypto-dotnet) | Digest, random bytes, and UUID module. |
 
-The sample apps are in `apps/`: `mobile-app`, `desktop-app` and
+The sample apps are in `apps/`: `mobile-app`, `demo-app` and
 `hermes-console-app` (a headless Hermes app for bridge-level checks).
 `experiments/` holds small HostFXR and NativeAOT loader checks.
 

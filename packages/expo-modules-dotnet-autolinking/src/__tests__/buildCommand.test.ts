@@ -4,7 +4,7 @@ import { Command } from 'commander';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const repoRoot = path.resolve(process.cwd(), '../..');
-const appRoot = path.join(repoRoot, 'apps/desktop-app');
+const appRoot = path.join(repoRoot, 'apps/demo-app');
 const outputDir = path.join(appRoot, '.expo', 'dotnet');
 const adapterPackageRoot = path.join(repoRoot, 'packages/expo-modules-dotnet');
 

@@ -65,7 +65,7 @@ exception rules.
 - `apps/mobile-app/` is the NativeAOT React Native integration example app. It
   consumes `expo-modules-dotnet` and `example-module` as workspace
   dependencies.
-- `apps/desktop-app/` is the Expo Desktop / React Native macOS integration
+- `apps/demo-app/` is the Expo Desktop / React Native macOS integration
   example app. It consumes the same workspace packages on the React Native
   0.81 lane and runs the dotnet autolinking CLI for HostFXR-managed artifact
   staging.
