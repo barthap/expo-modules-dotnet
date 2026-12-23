@@ -121,6 +121,7 @@ function testIds(sections: Section[]): string[] {
   );
 }
 
+// @ref docs/specs/demo-app.md "Demo Checks Compare Results"
 function runCheck(check: Check, timeLimitMs: number): Promise<CheckState> {
   return new Promise((resolve) => {
     const timedOut: CheckState = {

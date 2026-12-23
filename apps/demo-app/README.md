@@ -1,19 +1,45 @@
 # Demo App
 
-Expo Desktop app for the React Native macOS and React Native Windows lanes. It
-loads `example-module` and `expo-constants-dotnet` through
-`expo-modules-dotnet` and calls `ExampleModule.add(20, 22)` from shared
-JavaScript.
+One Expo app for Android, iOS, macOS, and Windows, on Expo SDK 54 and React
+Native 0.81. It is a gallery: one screen per feature, real calls, and a pass or
+fail result for each check. [`docs/specs/demo-app.md`](../../docs/specs/demo-app.md) has the
+requirements.
 
-On Windows, `metro.config.js` opts in to .NET substitutions with
-`withDotnetModules` from `expo-modules-dotnet/metro`. Upstream `expo-asset` and
-`expo-constants` then reach `expo-asset-dotnet` and `expo-constants-dotnet`
-instead of the expo-desktop stubs. macOS resolution does not change. Without
-the opt-in, the stubs run. At startup the app logs the upstream
-`Constants.sessionId` (it matches the .NET value with the opt-in) and the
-local URI that upstream `Asset.downloadAsync()` returns.
+The screens are Functions, Records, Callbacks, Events, Shared objects, Buffers,
+Errors, Asset, Constants, Crypto, and File system. Open a screen and press "Run",
+or press "Run all". No check runs at startup.
 
-The `macos/` and `windows/` folders are not committed.
+A new core feature adds a check to this app.
+
+## Sources
+
+Each section on a screen says whether upstream Expo or .NET answers its calls.
+
+| Screens | Android, iOS | macOS | Windows |
+| --- | --- | --- | --- |
+| Functions to Errors | `example-module` | `example-module` | `example-module` |
+| Asset, Constants | upstream | upstream and `*-dotnet` | upstream import, answered by `*-dotnet` |
+| Crypto, File system | upstream | upstream and `*-dotnet` | `*-dotnet` |
+
+Platform files such as `src/screens/crypto.windows.ts` select the imports.
+
+On Windows, `metro.config.js` calls `withDotnetModules` from
+`expo-modules-dotnet/metro`. It sends the upstream `expo-asset` and
+`expo-constants` imports to `expo-asset-dotnet` and `expo-constants-dotnet`
+instead of the expo-desktop stubs. Crypto and file system import the `*-dotnet`
+package by name.
+
+## Results For Tools
+
+- `testID`s: `run-all`, `run-all-result`, `open-<screen>`, `run`, `back`, and
+  `check-<section>-<check>`.
+- "Run all" logs one line when it ends:
+  `[DemoApp] platform=<os> passed=<n> failed=<n> total=<n>`.
+- The total text also shows `, <n> not run` while some checks have no result.
+
+## Native Folders
+
+The `android/`, `ios/`, `macos/`, and `windows/` folders are not committed.
 [expo-desktop](https://github.com/shirakaba/expo-desktop) prebuild creates them
 from the SDK 54 template (`expo-desktop-template-bare-minimum`, pinned as a dev
 dependency), and the config plugins in `app.json` add everything else. Do not
@@ -24,22 +50,75 @@ edit the generated folders by hand: change a plugin and run prebuild again.
 From `apps/demo-app`:
 
 ```sh
-pnpm prebuild --platform macos --clean     # or --platform windows
-pnpm macos                                 # expo-desktop run macos
-pnpm windows                               # expo-desktop run windows
+pnpm prebuild --platform <platform> --clean  # android, ios, macos, or windows
+pnpm android                                 # expo run:android
+pnpm ios                                     # expo run:ios
+pnpm macos                                   # expo-desktop run macos
+pnpm windows                                 # expo-desktop run windows
+pnpm start                                   # Metro only
 pnpm typecheck
+pnpm test
 ```
 
+Run `pnpm prebuild --platform <platform>` before `pnpm android` or `pnpm ios`.
+When the native folder is missing, `expo run` creates it with the upstream Expo
+template instead of the expo-desktop template, and gives no error.
+
 `expo-desktop run <platform>` runs prebuild first when the platform folder is
-missing. It builds the app, starts Metro, and launches the app. A successful
-start logs `[ExampleModule] C# add(22, 20) returned 42` in the Metro output.
+missing. It builds the app, starts Metro, and launches the app.
+
+## Newer Packages In The Workspace
+
+`expo-modules-dotnet` has the peer dependencies `expo` `*` and `react-native`
+`*`. pnpm installs Expo 57 and React Native 0.86 for that package in this
+workspace. Two settings keep these copies out of this SDK 54 app:
+
+- `expo.autolinking.exclude` in `package.json` stops the native linking of the
+  newer Expo packages.
+- The resolver in `metro.config.js` sends each `react-native` import on Android
+  and iOS to the copy of this app.
+
+## Android
+
+The app loads the modules with NativeAOT. Install the .NET Android workload and
+set `ANDROID_HOME` or `ANDROID_SDK_ROOT`:
+
+```sh
+dotnet workload install android
+```
+
+The build publishes the .NET library for `arm64-v8a` only, so use an
+`arm64-v8a` emulator or device.
+
+## iOS
+
+The app loads the modules with NativeAOT. You need macOS, Xcode, CocoaPods, and
+the .NET iOS workload:
+
+```sh
+dotnet workload install ios
+```
+
+Current limits:
+
+- An SDK 54 app that is built with Xcode 27 stops at launch on an iOS 27
+  simulator. The SDK 54 template does not use the UIScene life cycle that the
+  iOS 27 SDK requires. See Apple, "Transitioning to the UIKit scene-based life
+  cycle". Use an iOS 26 simulator.
+- `pnpm ios` (Expo CLI 54) needs `Simulator.app`, which Xcode 27.3 does not
+  have. Build `ios/DemoApp.xcworkspace` with Xcode or `xcodebuild` instead, and
+  run `pnpm start` for Metro.
+
+If Xcode.app cannot find `node` or `dotnet`, write `ios/.xcode.env.local` in the
+same way as for [macOS](#macos).
 
 ## Config Plugins
 
-- `expo-modules-dotnet` adds the .NET wiring to both platforms:
-  the Podfile hook, the loader build setting and `Info.plist` key on macOS,
-  and the MSBuild imports, generated props, and managed solution projects on
-  Windows. Its options select the loader per platform:
+- `expo-modules-dotnet` adds the .NET wiring: the Podfile hook on iOS and
+  macOS, the loader build setting and `Info.plist` key on macOS, and the MSBuild
+  imports, generated props, and managed solution projects on Windows. On Android,
+  the Gradle project of the package needs no plugin edit. Its options select the
+  loader per desktop platform:
 
   ```json
   ["expo-modules-dotnet", {
@@ -48,8 +127,10 @@ start logs `[ExampleModule] C# add(22, 20) returned 42` in the Metro output.
   }]
   ```
 
-  Each loader is `hostfxr` (the default) or `nativeaot`. Run prebuild again
-  after you change an option.
+  Each loader is `hostfxr` (the default) or `nativeaot`. To use NativeAOT, set
+  for example `["expo-modules-dotnet", { "macos": { "loader": "nativeaot" } }]`
+  in `app.json` (or `windows`) and run prebuild. Run prebuild again after you
+  change an option.
 - `./plugins/withDemoAppFixes` holds fixes that are not .NET work:
   - the macOS Podfile resolves `react-native-macos` through Node, because the
     template path does not exist in the pnpm layout;
@@ -106,8 +187,10 @@ debugging: HostFXR `Debug|x64` sessions can stop in both C++ and C# source.
 
 ## Managed Artifacts
 
-The `expo-modules-dotnet-autolinking` CLI (`link --platform macos|windows`)
-builds and stages the managed artifacts. It runs as an Xcode script phase on
-macOS and as an MSBuild target on Windows, and stages into `macos/Managed` or
-`windows/Managed`. `EXPO_DOTNET_LOADER` and `EXPO_JSI_DOTNET_LOADER` stay
+The `expo-modules-dotnet-autolinking` CLI (`link --platform <platform>`)
+builds and stages the managed artifacts for each platform. It runs as an
+Xcode script phase on macOS and as an MSBuild target on Windows, and stages into
+`macos/Managed` or `windows/Managed`. On Android, Gradle runs it and stages into
+`android/app/src/main/jniLibs`. On iOS, an Xcode script phase runs it and stages
+into `ios/Managed`. `EXPO_DOTNET_LOADER` and `EXPO_JSI_DOTNET_LOADER` stay
 available as local runtime overrides.

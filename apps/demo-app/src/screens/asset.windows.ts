@@ -16,6 +16,7 @@ export const assetScreen: Screen = {
         ...assetUpstreamChecks,
         {
           id: 'source',
+          // @ref docs/specs/demo-app.md "Demo Sections Name Their Source"
           title: 'The upstream import reaches .NET',
           run: async () => {
             const asset = new Asset({ name: 'source', type: '!', uri: 'file:///demo-app/source' });

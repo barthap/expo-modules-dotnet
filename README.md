@@ -101,8 +101,10 @@ setup:
 On Windows, `sync-windows` also adds the managed projects to the React Native
 Windows solution. Each app README lists the exact steps and prerequisites:
 
-- [`apps/mobile-app`](apps/mobile-app/README.md) for iOS and Android.
-- [`apps/demo-app`](apps/demo-app/README.md) for macOS and Windows.
+- [`apps/demo-app`](apps/demo-app/README.md): one app for Android, iOS, macOS
+  and Windows. It shows each feature as a screen of checks that pass or fail.
+- [`apps/mobile-app`](apps/mobile-app/README.md): iOS and Android on the newest
+  React Native version.
 
 Standalone module libraries in separate repositories and app-local modules are
 not supported yet.

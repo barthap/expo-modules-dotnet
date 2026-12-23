@@ -415,7 +415,7 @@ the loader choice SHALL NOT change the C ABI shape passed into managed code.
   scanning, JSON, or hot-path reflection
 
 #### Scenario: Desktop HostFXR entry point runs against React Native macOS Hermes
-- **GIVEN** `apps/desktop-app` stages `ExampleModule.dll`,
+- **GIVEN** `apps/demo-app` stages `ExampleModule.dll`,
   `ExampleModule.runtimeconfig.json`, `ExampleModule.deps.json`, managed bridge
   assemblies, and `libnethost.dylib` into the macOS app bundle
 - **WHEN** the macOS adapter selects the `hostfxr` loader
@@ -426,7 +426,7 @@ the loader choice SHALL NOT change the C ABI shape passed into managed code.
   opaque runtime handle shape used by NativeAOT
 
 #### Scenario: Desktop HostFXR entry point runs against React Native Windows Hermes
-- **GIVEN** `apps/desktop-app` stages `ExampleModule.dll`,
+- **GIVEN** `apps/demo-app` stages `ExampleModule.dll`,
   `ExampleModule.runtimeconfig.json`, `ExampleModule.deps.json`, managed bridge
   assemblies, and `nethost.dll` into the Windows app `Managed` directory
 - **WHEN** the Windows adapter selects the `hostfxr` loader
@@ -491,7 +491,7 @@ the loader choice SHALL NOT change the C ABI shape passed into managed code.
   `REACT_NATIVE_VERSION_*`, or introduce a preprocessor version gate
 
 #### Scenario: Desktop NativeAOT entry point uses the same registration ABI
-- **GIVEN** `apps/desktop-app` selects the `nativeaot` loader and stages a
+- **GIVEN** `apps/demo-app` selects the `nativeaot` loader and stages a
   platform `ExpoDotnetHost` native library
 - **WHEN** the macOS adapter registers modules
 - **THEN** native code SHALL resolve the app-composed `expo_dotnet_register_modules`
@@ -507,8 +507,8 @@ runtime connector that adapts an already-created Hermes
 JSI layouts to managed code. The connector MAY store the borrowed runtime as a
 raw pointer, but it SHALL keep that pointer inside an owned holder that models
 invalidation separately from React Native runtime ownership. The current
-implementation evidence is the `apps/mobile-app` example app and the
-`apps/desktop-app` React Native macOS and Windows example apps; this
+implementation evidence is `apps/mobile-app` for the newest React Native
+version and `apps/demo-app` for Android, iOS, macOS, and Windows; this
 requirement does not by itself define a production adapter lifecycle.
 
 #### Scenario: React Native connector creates managed runtime handle

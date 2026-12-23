@@ -13,6 +13,7 @@ add_library(
   ${ADAPTER_ROOT}/native/packages/jsi/src/ExpoJsiBridge.cpp
   ${ADAPTER_ROOT}/native/packages/jsi/src/ReactNativeRuntimeConnector.cpp)
 
+# @ref docs/specs/dotnet-autolinking.md "Android Adapter Uses The React Native Of The App"
 target_include_directories(
   expo-modules-dotnet PRIVATE ${ADAPTER_ROOT}/native/include
                               ${ADAPTER_ROOT}/native/packages/jsi/include)
