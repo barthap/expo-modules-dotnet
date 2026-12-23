@@ -9,7 +9,7 @@ upstream yet. Each entry names the local workaround and holds a draft report.
 
 - Found: 2026-10-22, roadmap item 039.
 - Template: `expo-desktop-template-bare-minimum@54.81.5`, `macos/Podfile`.
-- Workaround: `apps/desktop-app/plugins/withDesktopAppFixes.js` replaces the
+- Workaround: `apps/demo-app/plugins/withDemoAppFixes.js` replaces the
   `:path` value with a Node-resolved path.
 - Status: not filed.
 

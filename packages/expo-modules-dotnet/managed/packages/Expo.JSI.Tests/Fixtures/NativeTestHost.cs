@@ -27,6 +27,7 @@ internal static unsafe class NativeTestHost
   private static delegate* unmanaged[Cdecl]<nint, int, ExpoJsiError> dropQueuedRuntimeTask;
   private static delegate* unmanaged[Cdecl]<nint, void> releaseBridgeRuntimeHandle;
   private static delegate* unmanaged[Cdecl]<nint, void> poisonMutableBufferDispatch;
+  private static delegate* unmanaged[Cdecl]<nint, void> copyMutableBuffers;
   private static delegate* unmanaged[Cdecl]<nint, byte, void> setSyncExecutionSupported;
   private static delegate* unmanaged[Cdecl]<nint, void> prepareRuntimeForInvalidation;
   private static delegate* unmanaged[Cdecl]<nint, void> failNextPromiseHandleAllocation;
@@ -260,6 +261,12 @@ internal static unsafe class NativeTestHost
     poisonMutableBufferDispatch(testHostRuntime);
   }
 
+  internal static void CopyMutableBuffers(nint testHostRuntime)
+  {
+    EnsureLoaded();
+    copyMutableBuffers(testHostRuntime);
+  }
+
   internal static void PrepareRuntimeForInvalidation(nint testHostRuntime)
   {
     EnsureLoaded();
@@ -458,6 +465,11 @@ internal static unsafe class NativeTestHost
       (delegate* unmanaged[Cdecl]<nint, void>)LoadExport(
           library,
           "expo_jsi_testhost_poison_mutable_buffer_dispatch"
+      );
+    copyMutableBuffers =
+      (delegate* unmanaged[Cdecl]<nint, void>)LoadExport(
+          library,
+          "expo_jsi_testhost_copy_mutable_buffers"
       );
     setSyncExecutionSupported =
       (delegate* unmanaged[Cdecl]<nint, byte, void>)LoadExport(

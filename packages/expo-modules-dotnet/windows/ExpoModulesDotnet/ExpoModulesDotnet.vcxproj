@@ -144,6 +144,9 @@
     </ClCompile>
     <ClCompile Include="..\..\native\packages\jsi\src\ExpoJsiBridge.cpp">
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
+      <!-- jsi::Runtime::createArrayBuffer in the react-native-windows JSI ABI stops the process.
+           @ref docs/specs/managed-jsi-wrappers.md "Low-Level ArrayBuffer Wrappers" -->
+      <PreprocessorDefinitions>EXPO_JSI_NO_MUTABLE_BUFFER_BACKED_ARRAY_BUFFER;%(PreprocessorDefinitions)</PreprocessorDefinitions>
     </ClCompile>
     <ClCompile Include="..\..\native\packages\jsi\src\ReactNativeRuntimeConnector.cpp">
       <PrecompiledHeader>NotUsing</PrecompiledHeader>

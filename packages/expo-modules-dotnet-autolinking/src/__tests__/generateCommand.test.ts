@@ -6,7 +6,7 @@ import type { DotnetLinkingManifest } from '../types';
 
 const manifest: DotnetLinkingManifest = { modules: [] };
 const repoRoot = path.resolve(process.cwd(), '../..');
-const appRoot = path.join(repoRoot, 'apps/desktop-app');
+const appRoot = path.join(repoRoot, 'apps/demo-app');
 const adapterPackageRoot = path.join(repoRoot, 'packages/expo-modules-dotnet');
 
 vi.mock('../discovery', () => ({
@@ -36,9 +36,9 @@ describe('registerGenerateCommand', () => {
     const program = makeProgram();
     const log = vi.spyOn(console, 'log').mockImplementation(() => {});
 
-    await program.parseAsync(['generate', '--project-root', 'apps/desktop-app'], { from: 'user' });
+    await program.parseAsync(['generate', '--project-root', 'apps/demo-app'], { from: 'user' });
 
-    expect(resolveAppRoot).toHaveBeenCalledWith('apps/desktop-app');
+    expect(resolveAppRoot).toHaveBeenCalledWith('apps/demo-app');
     expect(discoverDotnetManifestAsync).toHaveBeenCalledWith(appRoot);
     expect(generateAggregator).toHaveBeenCalledWith(manifest, {
       outputDir: path.join(appRoot, '.expo', 'dotnet'),

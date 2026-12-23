@@ -49,9 +49,9 @@ borrowed `facebook::jsi::Runtime` together with a React Native `CallInvoker`
 inside an explicit runtime-state holder. The raw runtime pointer SHALL be
 non-owning; the holder and its invalidation state SHALL be the lifetime
 primitive used by connector executors or longer-lived native values.
-The current implementation evidence is the `apps/mobile-app` example app and
-the `apps/desktop-app` React Native macOS and Windows example apps. They route
-through React Native call-invoker primitives, which do not expose task
+The current implementation evidence is `apps/mobile-app` for the newest React
+Native version and `apps/demo-app` for Android, iOS, macOS, and Windows. They
+route through React Native call-invoker primitives, which do not expose task
 priorities.
 
 #### Scenario: React Native connector schedules work

@@ -67,6 +67,11 @@ public sealed class HermesTestRuntime : IDisposable
     NativeTestHost.InstallBenchmarkControls(GetTestHostRuntime());
   }
 
+  internal void CopyMutableBuffersForTesting()
+  {
+    NativeTestHost.CopyMutableBuffers(GetTestHostRuntime());
+  }
+
   internal void SetSyncExecutionSupportedForTesting(bool supported)
   {
     NativeTestHost.SetSyncExecutionSupported(GetTestHostRuntime(), supported);

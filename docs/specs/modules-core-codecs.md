@@ -259,6 +259,10 @@ additional backing kinds.
 | `Memory<byte>` / `ReadOnlyMemory<byte>` | Copies in both directions, encoding exactly the current logical slice | Ordinary codecs |
 | `Span<byte>` / `ReadOnlySpan<byte>` | Borrows an input slice or copies a return value | One synchronous parameter only |
 
+In a host without MutableBuffer-backed ArrayBuffers, a native-backed
+`ArrayBuffer`, typed array, or `DataView` is copied when it is encoded (see
+`#### Scenario: JavaScript and native backing are encoded`).
+
 #### Scenario: Module ArrayBuffer owns storage
 - **GIVEN** a module receives or creates an `ArrayBuffer`
 - **WHEN** it retains, copies, accesses, or disposes the value
@@ -275,6 +279,10 @@ additional backing kinds.
 - **THEN** the original JavaScript object identity SHALL be preserved
 - **WHEN** a native-backed value is encoded into any live runtime
 - **THEN** the returned JavaScript object SHALL be distinct while sharing bytes
+- **AND** in a host without MutableBuffer-backed ArrayBuffers, currently
+  react-native-windows, it SHALL instead be an independent copy of the bytes at
+  the time of the encoding (see `### Requirement: Low-Level ArrayBuffer
+  Wrappers` in `managed-jsi-wrappers.md`)
 
 #### Scenario: Byte arrays, memory, and spans cross the module boundary
 - **GIVEN** a generated method uses `byte[]`, `Memory<byte>`,
@@ -1143,7 +1151,10 @@ element types `sbyte`, `byte`, `byte`, `short`, `ushort`, `int`, `uint`,
 NOT derive from `TypedArray`. An author SHALL NOT be able to derive a new kind.
 Each view SHALL own one `ArrayBuffer` lease plus a byte offset and a byte
 length, SHALL copy no bytes when it is decoded or encoded, and SHALL release the
-lease once on `Dispose`, which is idempotent. The `TypedArray` base constructor
+lease once on `Dispose`, which is idempotent. The one exception is the encoding
+of a native-backed view in a host without MutableBuffer-backed ArrayBuffers: it
+copies the whole buffer of the view (see `#### Scenario: JavaScript and native
+backing are encoded`). The `TypedArray` base constructor
 and the `DataView` constructor SHALL take the byte offset and the byte length,
 and SHALL reject a negative offset or length and a range past the end of the
 buffer with `ArgumentOutOfRangeException`. The `TypedArray` base constructor
@@ -1168,7 +1179,9 @@ families, and `Dispose`. A JavaScript-backed view SHALL check, each time it
 fetches its bytes, that the buffer is attached where the engine can tell and
 that its length did not change. While a callback borrows JavaScript-backed
 storage, no JavaScript SHALL run on that runtime (see `### Requirement:
-Low-Level ArrayBuffer Wrappers` in `managed-jsi-wrappers.md`). No reflection
+Low-Level ArrayBuffer Wrappers` in `managed-jsi-wrappers.md`, whose `####
+Scenario: The host has no MutableBuffer-backed ArrayBuffer` is the one
+exception). No reflection
 SHALL be used to create a view.
 
 Element access is a callback that lends a span, not an indexer as on upstream

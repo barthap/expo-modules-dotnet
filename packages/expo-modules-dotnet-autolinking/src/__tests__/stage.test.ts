@@ -44,7 +44,7 @@ afterEach(async () => {
 
 describe('stageDestination', () => {
   it('returns the staged artifact directory for every supported platform', () => {
-    const appRoot = path.join('apps', 'desktop-app');
+    const appRoot = path.join('apps', 'demo-app');
 
     expect(stageDestination('macos', appRoot)).toBe(path.join(appRoot, 'macos', 'Managed'));
     expect(stageDestination('windows', appRoot)).toBe(path.join(appRoot, 'windows', 'Managed'));

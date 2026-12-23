@@ -1375,8 +1375,11 @@ public sealed partial class ExpoModulesGenerator
       var invocation = $"module.{function.MethodName}({argumentList})";
       if (function.ReturnsVoid || function.ReturnPassingKind != ExpoReturnPassingKind.Codec)
       {
-        // A void method and a span return stay inside the callback: a span cannot leave it, and
-        // ArrayBufferCodec.EncodeCopy and CreateUndefined run no JavaScript.
+        // @ref docs/specs/managed-jsi-wrappers.md "Low-Level ArrayBuffer Wrappers"
+        // A void method and a span return stay inside the callback, because a span cannot leave it.
+        // CreateUndefined runs no JavaScript. ArrayBufferCodec.EncodeCopy calls the global
+        // ArrayBuffer constructor in a host without MutableBuffer-backed ArrayBuffers. That is safe
+        // here: it copies the span to native storage first and does not read the span again.
         builder.AppendLine($"{indent}return {spanBuffer}.{spanMethod}(__expoArg{spanIndex} =>");
         builder.AppendLine($"{indent}{{");
         EmitSyncInvocation(builder, indent + "  ", function, invocation);

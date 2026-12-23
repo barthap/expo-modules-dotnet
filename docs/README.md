@@ -62,13 +62,11 @@ exception rules.
 - `packages/example-module/` is an authored .NET Expo module package used by
   example apps. It owns the example C# module source, JavaScript facade,
   dotnet autolinking metadata, and its `ExampleModule.Tests` behavior tests.
-- `apps/mobile-app/` is the NativeAOT React Native integration example app. It
-  consumes `expo-modules-dotnet` and `example-module` as workspace
-  dependencies.
-- `apps/desktop-app/` is the Expo Desktop / React Native macOS integration
-  example app. It consumes the same workspace packages on the React Native
-  0.81 lane and runs the dotnet autolinking CLI for HostFXR-managed artifact
-  staging.
+- `apps/demo-app/` is the demo app for Android, iOS, macOS, and Windows on
+  Expo SDK 54 and React Native 0.81. It is a gallery of checks.
+  `docs/specs/demo-app.md` describes it.
+- `apps/mobile-app/` checks the bridge on iOS and Android with the newest React
+  Native version that the repo uses. It loads with NativeAOT.
 - `apps/hermes-console-app/` is the reusable headless Hermes integration
   example app and can run through HostFXR or NativeAOT.
 - `experiments/hostfxr-smoke/` and `experiments/nativeaot-smoke/` preserve

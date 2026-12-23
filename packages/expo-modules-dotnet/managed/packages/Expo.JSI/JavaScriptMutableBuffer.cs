@@ -137,7 +137,10 @@ public sealed class JavaScriptMutableBuffer : IDisposable
   }
 
   /// <summary>Creates an owned JavaScript ArrayBuffer value over this storage.</summary>
-  /// <remarks>The supplied runtime must have active runtime access.</remarks>
+  /// <remarks>
+  /// The supplied runtime must have active runtime access. In a host without MutableBuffer-backed
+  /// ArrayBuffers, such as react-native-windows, the value owns an independent copy of the bytes.
+  /// </remarks>
   public unsafe JavaScriptValue AsValue(JavaScriptRuntime runtime)
   {
     ArgumentNullException.ThrowIfNull(runtime);

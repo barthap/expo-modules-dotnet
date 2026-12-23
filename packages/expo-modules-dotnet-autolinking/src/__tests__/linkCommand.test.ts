@@ -6,7 +6,7 @@ import type { DotnetLinkingManifest } from '../types';
 
 const manifest: DotnetLinkingManifest = { modules: [] };
 const repoRoot = path.resolve(process.cwd(), '../..');
-const appRoot = path.join(repoRoot, 'apps/desktop-app');
+const appRoot = path.join(repoRoot, 'apps/demo-app');
 const adapterPackageRoot = path.join(repoRoot, 'packages/expo-modules-dotnet');
 const outputDir = path.join(appRoot, '.expo', 'dotnet');
 const csprojPath = path.join(outputDir, 'ExpoDotnetHost.csproj');
@@ -112,11 +112,11 @@ describe('registerLinkCommand', () => {
     const program = makeProgram(registerLinkCommand);
     const log = vi.spyOn(console, 'log').mockImplementation(() => {});
 
-    await program.parseAsync(['link', '--platform', 'macos', '--project-root', 'apps/desktop-app'], {
+    await program.parseAsync(['link', '--platform', 'macos', '--project-root', 'apps/demo-app'], {
       from: 'user',
     });
 
-    expect(resolveAppRoot).toHaveBeenCalledWith('apps/desktop-app');
+    expect(resolveAppRoot).toHaveBeenCalledWith('apps/demo-app');
 
     log.mockRestore();
   });

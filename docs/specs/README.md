@@ -63,6 +63,8 @@ below:
   members, codecs, and release.
 - `dotnet-autolinking.md`: .NET Expo module discovery, app-level aggregator
   generation, build, and artifact staging contract.
+- `demo-app.md`: The demo app, its checks, the source of each call, and how a
+  tool reads the result.
 
 ## Authored modules
 

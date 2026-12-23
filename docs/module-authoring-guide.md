@@ -291,8 +291,12 @@ declare class ExampleModuleType extends DotnetModule<ExampleModuleEvents> {
   echoCounter(counter: ExampleCounter): ExampleCounter;
   makeCounter(start: number): ExampleCounter;
   describeUser(user: ExampleUser): ExampleUserSummary;
+  divide(dividend: number, divisor: number): number;
+  divideAsync(dividend: number, divisor: number): Promise<number>;
   emitStatusAsync(label: string): Promise<void>;
   getMessageAsync(): Promise<string>;
+  invertBytes(target: Uint8Array): void;
+  joinBytes(first: Uint8Array, second: Uint8Array): ArrayBuffer;
   readonly ready: boolean;
   transformWithCallback(value: string, callback: (value: string) => string): string;
 }
@@ -1161,6 +1165,13 @@ position. `byte[]` decodes only from and encodes only to `ArrayBuffer`. See
 `### Requirement: Module-facing ArrayBuffer And Binary Codecs` in
 `docs/specs/modules-core-codecs.md`.
 
+Do not use a buffer as shared memory after you return it or send it to
+JavaScript. When C# created the buffer, JavaScript shares its bytes on macOS,
+iOS and Android, but gets a copy on Windows, because react-native-windows
+cannot wrap native memory in an `ArrayBuffer`. A later write on one side is then
+not visible on the other. Finish all writes before you return the buffer. A
+buffer that JavaScript created is shared on every platform during the call.
+
 ### Typed arrays and DataView
 
 A typed array is a view over a JavaScript buffer with its offset and length,
@@ -1221,6 +1232,22 @@ copies, and `Retain` gives a second owner. `Allocate` and `CopyFrom` create a
 view in C#, for example to return one. There is no indexer: every access to
 JavaScript-backed bytes is one bridge call on the JavaScript thread.
 
+`Uint8Array` has one byte per element, so `WithBytes` is enough to change it in
+place:
+
+```csharp
+// packages/example-module/dotnet/ExampleModule/ExampleMathModule.cs
+  [JS]
+  public void InvertBytes(Uint8Array target) =>
+      target.WithBytes(bytes =>
+      {
+        for (var index = 0; index < bytes.Length; index++)
+        {
+          bytes[index] = (byte)~bytes[index];
+        }
+      });
+```
+
 Rules for a borrowed span:
 
 - The span is valid only inside the callback. To keep the data, call
@@ -1248,7 +1275,8 @@ A wrong value fails before your method runs, with an `Error` such as
 `ERR_TYPED_ARRAY_KIND_MISMATCH` for a view of another kind and
 `ERR_NOT_TYPED_ARRAY` for any other value. A bare `ArrayBuffer` gets
 ``Expected a Float32Array, but got an ArrayBuffer. Pass a view of the buffer, for example `new Float32Array(buffer)` ``.
-A returned view is a new JavaScript object over the same buffer.
+A returned view is a new JavaScript object over the same buffer. On Windows, a
+view that C# created is returned over a copy of its whole buffer.
 
 `Expo.ModulesCore.DataView` has the same name as `System.Data.DataView`. A
 file that imports both namespaces writes `Expo.ModulesCore.DataView`. See
@@ -1437,6 +1465,25 @@ try {
 Showcase.failWithCodeAsync('blank').catch((error) => {
   console.log(error.code); // 'ERR_INVALID_LABEL'
 });
+```
+
+The example module rejects a zero divisor the same way. `divide` throws, and
+`divideAsync`, which calls `Divide` after an `await`, rejects with code
+`ERR_DIVISION_BY_ZERO`:
+
+```csharp
+// packages/example-module/dotnet/ExampleModule/ExampleMathModule.cs
+  [JS]
+  public double Divide(double dividend, double divisor)
+  {
+    if (divisor == 0)
+    {
+      throw new DivisionByZeroException();
+    }
+    return dividend / divisor;
+  }
+// ...
+public sealed class DivisionByZeroException() : CodedException("Cannot divide by zero.");
 ```
 
 ### Codes

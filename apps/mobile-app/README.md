@@ -1,7 +1,9 @@
-# Expo .NET NativeAOT Mobile Proof
+# Expo .NET NativeAOT Mobile App
 
 This Expo app exercises an authored .NET module inside real React Native Hermes
-on iOS Simulator and Android emulator.
+on iOS Simulator and Android emulator. It checks the bridge on the newest React
+Native version that the repo uses. [`apps/demo-app`](../demo-app/README.md) is
+the demo app for all four platforms.
 
 The app lives under `apps/mobile-app` and consumes these workspace packages:
 
@@ -29,11 +31,7 @@ The native build hooks run `expo-modules-dotnet-autolinking link` automatically:
   before `:app:preBuild`, publishes for `android-arm64`, and stages
   `android/app/src/main/jniLibs/arm64-v8a/libExpoDotnetHost.so`.
 
-Prerequisites (once):
-
-```bash
-dotnet workload install android ios
-```
+Prerequisites: the .NET 10 SDK. No .NET workload is necessary.
 
 Android additionally requires `ANDROID_HOME` or `ANDROID_SDK_ROOT`;
 `ANDROID_NDK_HOME` is optional if the SDK has an installed NDK under
@@ -43,7 +41,7 @@ Android additionally requires `ANDROID_HOME` or `ANDROID_SDK_ROOT`;
 
 This app is Expo prebuilt; `ios/` is generated and uncommitted. The
 `expo-modules-dotnet` config plugin injects the same `[CP-User] Link Expo .NET
-Modules` phase that the desktop macOS app uses. When building the generated
+Modules` phase that the demo app uses on macOS. When building the generated
 workspace from Xcode.app, script phases may not inherit the interactive shell
 environment, so configure the generated local env file if Xcode cannot find
 `node` or `dotnet`:
@@ -116,7 +114,7 @@ adb shell monkey -p dev.expo.csharpv2proof 1
 Expected Metro logs include:
 
 ```text
-[ExampleModule] C# add(20, 22) returned 42
+[ExampleModule] C# add(22, 20) returned 42
 ```
 
-The app screen should display `C# add result: 42`.
+The app screen should display `22 + 20 = 42`.

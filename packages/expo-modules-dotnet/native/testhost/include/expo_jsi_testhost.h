@@ -105,6 +105,8 @@ EXPO_JSI_TESTHOST_EXPORT void expo_jsi_testhost_release_bridge_runtime_handle(
   expo_jsi_testhost_runtime_handle testhost_runtime);
 EXPO_JSI_TESTHOST_EXPORT void expo_jsi_testhost_poison_mutable_buffer_dispatch(
   expo_jsi_testhost_runtime_handle testhost_runtime);
+EXPO_JSI_TESTHOST_EXPORT void expo_jsi_testhost_copy_mutable_buffers(
+  expo_jsi_testhost_runtime_handle testhost_runtime);
 
 EXPO_JSI_TESTHOST_EXPORT void expo_jsi_testhost_set_sync_execution_supported(
   expo_jsi_testhost_runtime_handle testhost_runtime, uint8_t supported);

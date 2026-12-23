@@ -124,6 +124,9 @@ public sealed unsafe class HermesRuntimeFixture : IDisposable
   public void PoisonMutableBufferDispatchForTesting() =>
       NativeTestHost.PoisonMutableBufferDispatch(testHostRuntime);
 
+  /// <summary>Converts MutableBuffers as a host without MutableBuffer-backed ArrayBuffers does.</summary>
+  public void CopyMutableBuffersForTesting() => NativeTestHost.CopyMutableBuffers(testHostRuntime);
+
   public void PrepareRuntimeForInvalidation() =>
       NativeTestHost.PrepareRuntimeForInvalidation(testHostRuntime);
 

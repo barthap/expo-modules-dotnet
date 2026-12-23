@@ -11,7 +11,7 @@ vi.mock('expo-modules-autolinking/exports', () => expoAutolinking);
 
 describe('resolveAppRoot', () => {
   it('uses the directory when Expo autolinking returns a package.json path', async () => {
-    const packageJsonPath = path.resolve('apps/desktop-app/package.json');
+    const packageJsonPath = path.resolve('apps/demo-app/package.json');
     expoAutolinking.findProjectRootSync.mockReturnValue(packageJsonPath);
     const { resolveAppRoot } = await import('../discovery');
 

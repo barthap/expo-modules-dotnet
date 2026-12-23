@@ -132,7 +132,8 @@ Run the Hermes-backed managed test suite with `scripts/test-managed.sh`.
 
 For workspace/package changes, run `pnpm install --frozen-lockfile` or the
 repo-selected pnpm install command. For mobile JavaScript changes, run
-`pnpm --filter mobile-app typecheck`.
+`pnpm --filter mobile-app typecheck`. For demo app changes, run
+`pnpm --filter demo-app typecheck` and `pnpm --filter demo-app test`.
 
 Run `scripts/check-spec-refs.sh` after a change to `docs/specs/`, to a
 `@ref` comment, or to a requirement citation.

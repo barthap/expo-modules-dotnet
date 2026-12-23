@@ -5,9 +5,6 @@ find_package(fbjni REQUIRED CONFIG)
 find_package(ReactAndroid REQUIRED CONFIG)
 find_library(log-lib log)
 
-set(REACT_NATIVE_DIR
-    ${ADAPTER_ROOT}/../../apps/mobile-app/node_modules/react-native)
-
 add_library(
   expo-modules-dotnet SHARED
   ExpoModulesDotnetBindingsInstaller.cpp
@@ -16,13 +13,12 @@ add_library(
   ${ADAPTER_ROOT}/native/packages/jsi/src/ExpoJsiBridge.cpp
   ${ADAPTER_ROOT}/native/packages/jsi/src/ReactNativeRuntimeConnector.cpp)
 
+# cmake-format: off
+# @ref docs/specs/dotnet-autolinking.md "Android Adapter Uses The React Native Of The App"
+# cmake-format: on
 target_include_directories(
-  expo-modules-dotnet
-  PRIVATE ${ADAPTER_ROOT}/native/include
-          ${ADAPTER_ROOT}/native/packages/jsi/include
-          ${REACT_NATIVE_DIR}/ReactCommon
-          ${REACT_NATIVE_DIR}/ReactCommon/callinvoker
-          ${REACT_NATIVE_DIR}/ReactAndroid/src/main/jni)
+  expo-modules-dotnet PRIVATE ${ADAPTER_ROOT}/native/include
+                              ${ADAPTER_ROOT}/native/packages/jsi/include)
 
 target_compile_definitions(expo-modules-dotnet PRIVATE FOLLY_NO_CONFIG=1)
 

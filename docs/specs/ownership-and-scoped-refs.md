@@ -144,7 +144,9 @@ its byte and element callbacks SHALL borrow only its slice for the duration of
 the synchronous callback. While a callback borrows JavaScript-backed storage, no
 JavaScript SHALL run on that runtime: every `Expo.JSI` operation that can run
 JavaScript SHALL throw `InvalidOperationException` (see `### Requirement:
-Low-Level ArrayBuffer Wrappers`). Managed `byte[]`, `Memory<byte>`, and
+Low-Level ArrayBuffer Wrappers` in `managed-jsi-wrappers.md`, whose `####
+Scenario: The host has no MutableBuffer-backed ArrayBuffer` is the one
+exception). Managed `byte[]`, `Memory<byte>`, and
 `ReadOnlyMemory<byte>` values SHALL be copied at codec boundaries. Memory
 decoding SHALL produce independent managed storage, and memory encoding SHALL
 copy exactly the current logical slice into JavaScript storage. Span return
@@ -190,10 +192,13 @@ reason, because an encode reads and writes properties.
 - **AND** the lease SHALL be released once at invocation end
 
 #### Scenario: A native-backed wrapper is retained
-- **GIVEN** a module retains or returns a native-backed `ArrayBuffer`
-- **WHEN** the wrapper is copied
-- **THEN** the copy SHALL retain the shared MutableBuffer storage
+- **GIVEN** a module holds a native-backed `ArrayBuffer`
+- **WHEN** it calls `Retain`
+- **THEN** the new wrapper SHALL retain the shared MutableBuffer storage
 - **AND** mutation through either wrapper SHALL remain visible to the other
+- **AND** whether a returned JavaScript object shares that storage SHALL depend
+  on the host (see `### Requirement: Low-Level ArrayBuffer Wrappers` in
+  `managed-jsi-wrappers.md`)
 
 #### Scenario: Managed memory crosses the module boundary
 - **GIVEN** a generated method receives or returns `Memory<byte>` or

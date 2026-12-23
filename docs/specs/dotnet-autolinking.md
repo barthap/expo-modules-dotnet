@@ -540,7 +540,7 @@ without an error, and the stubs would run again.
   version, and the declared range
 
 ### Requirement: Substituted Modules Load On Windows Cold Start
-On Windows, with the opt-in on, a cold start of the desktop app SHALL reach the
+On Windows, with the opt-in on, a cold start of the demo app SHALL reach the
 .NET modules through the replacement entry points, before app code runs, with
 no change to the native installer. Upstream `expo-asset` SHALL download assets
 through `ExpoAssetDotnet`. Upstream `Constants` SHALL take `sessionId`,
@@ -556,7 +556,7 @@ the app opted in, so a missing module is a setup fault, and a `null` module
 would hide it behind upstream's "not linked" warning.
 
 #### Scenario: Cold start with the opt-in on
-- **GIVEN** the desktop app opts in to `expo-asset` and `expo-constants`
+- **GIVEN** the demo app opts in to `expo-asset` and `expo-constants`
 - **WHEN** it cold-starts on Windows
 - **THEN** upstream `Constants.sessionId` SHALL equal `sessionId` of
   `expo-constants-dotnet`
@@ -657,6 +657,19 @@ value.
 - **THEN** `libExpoDotnetHost.so` SHALL be present in the app's `jniLibs`
 - **AND** the APK SHALL package the current staged native library
 
+### Requirement: Android Adapter Uses The React Native Of The App
+
+The Android adapter SHALL compile against the React Native headers that the
+prefab targets of the building app export. Its CMake files SHALL NOT name an
+app or a path in `node_modules`. Otherwise an app would compile with the headers
+of one React Native version and link the libraries of another.
+
+#### Scenario: Two apps with different React Native versions
+- **GIVEN** `apps/mobile-app` and `apps/demo-app` use different React Native
+  versions
+- **WHEN** each app builds for Android
+- **THEN** each build SHALL use the headers and libraries of its own version
+
 ### Requirement: Mobile Loaders Use The Aggregator
 The iOS installer SHALL `dlopen` `libExpoDotnetHost.dylib` from the app
 bundle `Frameworks` directory with `RTLD_NOW | RTLD_GLOBAL` before resolving
@@ -671,9 +684,10 @@ resolved, loaders SHALL fail with a diagnostic that tells the developer to
 rebuild or regenerate the managed artifacts.
 
 #### Scenario: Mobile example app runtime
-- **GIVEN** the iOS and Android app builds run through their autolinking hooks
+- **GIVEN** the iOS and Android builds of `apps/mobile-app` run through their
+  autolinking hooks
 - **WHEN** JavaScript calls the example module
-- **THEN** Metro SHALL log `[ExampleModule] C# add(20, 22) returned 42`
+- **THEN** Metro SHALL log `[ExampleModule] C# add(22, 20) returned 42`
 
 ## Output Directory Migration Note
 

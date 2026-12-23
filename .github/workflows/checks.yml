@@ -43,6 +43,8 @@ jobs:
           dotnet-version: 10.0.x
       - run: pnpm install --frozen-lockfile
       - run: pnpm --filter mobile-app typecheck
+      - run: pnpm --filter demo-app typecheck
+      - run: pnpm --filter demo-app test
       - run: pnpm --filter expo-modules-dotnet-autolinking test
       - run: pnpm --filter expo-modules-dotnet test
 

@@ -74,6 +74,165 @@ public sealed class JavaScriptArrayBufferTests
   }
 
   [Fact]
+  public void CopiedMutableBufferIsIndependentInBothDirections()
+  {
+    using var fixture = HermesRuntimeFixture.Create();
+    fixture.CopyMutableBuffersForTesting();
+    using var storage = JavaScriptMutableBuffer.CopyFrom([1, 2, 255]);
+
+    fixture.Runtime.Execute(runtime =>
+    {
+      using var left = storage.AsValue(runtime);
+      using var right = storage.AsValue(runtime);
+      Assert.False(runtime.StrictEquals(left, right));
+      using var global = runtime.Global();
+      global.SetProperty("leftBuffer", left);
+      global.SetProperty("rightBuffer", right);
+      Assert.Equal("1,2,255", ReadBytes(fixture, "leftBuffer"));
+
+      storage.WithBytes(bytes => bytes[0] = 31);
+      using var write = fixture.Evaluate("new Uint8Array(leftBuffer)[1] = 77", "write-left.js");
+
+      Assert.Equal("1,77,255", ReadBytes(fixture, "leftBuffer"));
+      Assert.Equal("1,2,255", ReadBytes(fixture, "rightBuffer"));
+      storage.WithReadOnlyBytes(bytes => Assert.Equal([31, 2, 255], bytes.ToArray()));
+      return true;
+    });
+  }
+
+  [Fact]
+  public void CopiedMutableBufferOutlivesItsSource()
+  {
+    using var fixture = HermesRuntimeFixture.Create();
+    fixture.CopyMutableBuffersForTesting();
+
+    fixture.Runtime.Execute(runtime =>
+    {
+      using (var storage = JavaScriptMutableBuffer.CopyFrom([4, 5]))
+      {
+        using var value = storage.AsValue(runtime);
+        using var global = runtime.Global();
+        global.SetProperty("copiedBuffer", value);
+      }
+
+      Assert.Equal("4,5", ReadBytes(fixture, "copiedBuffer"));
+      return true;
+    });
+  }
+
+  [Fact]
+  public void CopiedMutableBufferReturnsAsJavaScriptStorage()
+  {
+    using var fixture = HermesRuntimeFixture.Create();
+    fixture.CopyMutableBuffersForTesting();
+    using var storage = JavaScriptMutableBuffer.CopyFrom([4, 5]);
+
+    fixture.Runtime.Execute(runtime =>
+    {
+      using var value = storage.AsValue(runtime);
+      Assert.Null(value.Ref.AsArrayBuffer().TryGetMutableBuffer());
+      using var retained = value.Ref.AsArrayBuffer().Retain();
+      retained.WithReadOnlyBytes(bytes => Assert.Equal([4, 5], bytes.ToArray()));
+      return true;
+    });
+  }
+
+  [Fact]
+  public void ZeroLengthMutableBufferIsCopied()
+  {
+    using var fixture = HermesRuntimeFixture.Create();
+    fixture.CopyMutableBuffersForTesting();
+    using var storage = JavaScriptMutableBuffer.Allocate(0);
+
+    fixture.Runtime.Execute(runtime =>
+    {
+      using var value = storage.AsValue(runtime);
+      Assert.True(value.Ref.IsArrayBuffer);
+      using var copy = value.Ref.AsArrayBuffer().Retain();
+      Assert.Equal(0, copy.ByteLength);
+      return true;
+    });
+  }
+
+  [Theory]
+  [InlineData("function () { throw new RangeError('out of memory'); }", "out of memory", typeof(JavaScriptException))]
+  [InlineData("function () { return {}; }", "did not return an ArrayBuffer", typeof(InvalidOperationException))]
+  [InlineData("function () { return new Original(1); }", "a buffer of another length", typeof(InvalidOperationException))]
+  public void FailedCopyIsAStructuredError(string constructor, string expectedMessage, Type expectedType)
+  {
+    using var fixture = HermesRuntimeFixture.Create();
+    fixture.CopyMutableBuffersForTesting();
+    using var storage = JavaScriptMutableBuffer.CopyFrom([1, 2]);
+
+    fixture.Runtime.Execute(runtime =>
+    {
+      using var replaced = fixture.Evaluate(
+          $"globalThis.Original = ArrayBuffer; globalThis.ArrayBuffer = {constructor}; true",
+          "replace-constructor.js"
+      );
+      var error = Assert.Throws(expectedType, () => storage.AsValue(runtime));
+      Assert.Contains(expectedMessage, error.Message);
+
+      using var restored = fixture.Evaluate("globalThis.ArrayBuffer = Original; true", "restore.js");
+      using var value = storage.AsValue(runtime);
+      using var copy = value.Ref.AsArrayBuffer().Retain();
+      Assert.Equal(2, copy.ByteLength);
+      return true;
+    });
+  }
+
+  [Fact]
+  public void CopySurvivesDisposalOfTheWrapperInsideTheConstructor()
+  {
+    using var fixture = HermesRuntimeFixture.Create();
+    fixture.CopyMutableBuffersForTesting();
+    var storage = JavaScriptMutableBuffer.CopyFrom([6, 7, 8]);
+    var trackedBefore = 0u;
+
+    fixture.Runtime.Execute(runtime =>
+    {
+      using var global = runtime.Global();
+      using var dispose = runtime.CreateHostFunction(
+          "disposeStorage",
+          0,
+          static (callbackRuntime, _, _, state) =>
+          {
+            ((JavaScriptMutableBuffer)state).Dispose();
+            return callbackRuntime.CreateUndefined();
+          },
+          storage
+      );
+      using var disposeValue = dispose.AsValue();
+      global.SetProperty("disposeStorage", disposeValue);
+      using var replaced = fixture.Evaluate(
+          "globalThis.Original = ArrayBuffer; " +
+          "globalThis.ArrayBuffer = function (length) { disposeStorage(); return new Original(length); }; true",
+          "dispose-in-constructor.js"
+      );
+
+      trackedBefore = fixture.Counters.OwnedValuesTracked;
+      var linkedBefore = fixture.Counters.OwnedValuesCreatedLinked;
+      using (var value = storage.AsValue(runtime))
+      {
+        Assert.Equal(linkedBefore + 1, fixture.Counters.OwnedValuesCreatedLinked);
+        Assert.Equal(trackedBefore + 1, fixture.Counters.OwnedValuesTracked);
+        global.SetProperty("copiedBuffer", value);
+      }
+
+      Assert.Equal(trackedBefore, fixture.Counters.OwnedValuesTracked);
+      Assert.Throws<ObjectDisposedException>(() => _ = storage.ByteLength);
+      Assert.Equal("6,7,8", ReadBytes(fixture, "copiedBuffer"));
+      return true;
+    });
+  }
+
+  private static string ReadBytes(HermesRuntimeFixture fixture, string name)
+  {
+    using var joined = fixture.Evaluate($"new Uint8Array({name}).join(',')", "read-bytes.js");
+    return joined.AsString();
+  }
+
+  [Fact]
   public void ArrayBufferAsValueRequiresActiveRuntimeAccess()
   {
     using var fixture = HermesRuntimeFixture.Create();

@@ -768,6 +768,14 @@ expo_jsi_value_result countedMutableBufferAsValue(expo_jsi_runtime_handle runtim
   return result;
 }
 
+expo_jsi_value_result countedCopiedMutableBufferAsValue(
+  expo_jsi_runtime_handle runtime, expo_jsi_mutable_buffer_handle mutableBuffer)
+{
+  auto result = expo::dotnet::copyMutableBufferAsValueForTesting(runtime, mutableBuffer);
+  countCreatedValue(runtimeFor(runtime), result);
+  return result;
+}
+
 expo_jsi_weak_object_lock_result countedWeakObjectLock(expo_jsi_runtime_handle runtime,
                                                        expo_jsi_weak_object_handle weakObject)
 {
@@ -1351,6 +1359,16 @@ extern "C" void expo_jsi_testhost_poison_mutable_buffer_dispatch(
   testhost->countedApi.mutable_buffer_get_bytes = poisonedMutableBufferBytes;
   testhost->countedApi.mutable_buffer_as_value = poisonedMutableBufferAsValue;
   testhost->countedApi.mutable_buffer_release = poisonedMutableBufferRelease;
+}
+
+extern "C" void expo_jsi_testhost_copy_mutable_buffers(
+  expo_jsi_testhost_runtime_handle testhostRuntime)
+{
+  auto *testhost = static_cast<expo_jsi_testhost_runtime_t *>(testhostRuntime);
+  if (testhost == nullptr) {
+    return;
+  }
+  testhost->countedApi.mutable_buffer_as_value = countedCopiedMutableBufferAsValue;
 }
 
 extern "C" void expo_jsi_testhost_release_runtime(expo_jsi_testhost_runtime_handle testhostRuntime)

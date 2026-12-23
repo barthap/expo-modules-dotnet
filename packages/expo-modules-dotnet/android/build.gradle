@@ -37,6 +37,19 @@ tasks.register('expoDotnetLink', Exec) {
   outputs.upToDateWhen { false }
 }
 
+// Apps with different React Native versions share this project's build folder,
+// which autolinking requires, and their codegen versions write different files.
+// The React Native plugin clears the output only when the schema task runs, so
+// clear it here too. CMake compiles every .cpp file that is left there.
+def codegenOutputDirs = ['java', 'jni'].collect {
+  layout.buildDirectory.dir("generated/source/codegen/${it}")
+}
+tasks.matching { it.name == 'generateCodegenArtifactsFromSchema' }.configureEach {
+  doFirst {
+    codegenOutputDirs.each { it.get().asFile.deleteDir() }
+  }
+}
+
 def expoDotnetLinkTask = tasks.named('expoDotnetLink')
 def appProject = rootProject.findProject(':app')
 if (appProject != null) {

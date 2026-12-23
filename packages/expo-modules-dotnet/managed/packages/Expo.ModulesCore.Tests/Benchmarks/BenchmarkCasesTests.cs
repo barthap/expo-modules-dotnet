@@ -1,3 +1,4 @@
+using System.Globalization;
 using Expo.ModulesCore.Benchmarks;
 using Expo.ModulesCore.Testing;
 using Xunit;
@@ -84,6 +85,23 @@ public sealed class BenchmarkCasesTests
       Assert.Equal(
           BenchmarkCases.All.Single(benchmarkCase => benchmarkCase.Name == plain).ControlCall,
           BenchmarkCases.All.Single(benchmarkCase => benchmarkCase.Name == union).ControlCall);
+    }
+  }
+
+  [Fact]
+  public void CasesDoNotDependOnTheCurrentCulture()
+  {
+    var previous = CultureInfo.CurrentCulture;
+    try
+    {
+      CultureInfo.CurrentCulture = CultureInfo.InvariantCulture;
+      var expected = BenchmarkCases.Build();
+      CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo("pl-PL");
+      Assert.Equal(expected, BenchmarkCases.Build());
+    }
+    finally
+    {
+      CultureInfo.CurrentCulture = previous;
     }
   }
 

@@ -1,14 +1,26 @@
 {
-  "name": "desktop-app",
+  "name": "demo-app",
   "version": "1.0.0",
   "private": true,
   "main": "index.ts",
+  "expo": {
+    "autolinking": {
+      "exclude": [
+        "@expo/dom-webview",
+        "@expo/log-box",
+        "expo-modules-jsi"
+      ]
+    }
+  },
   "scripts": {
     "start": "expo start --localhost",
     "prebuild": "expo-desktop prebuild",
+    "android": "expo run:android",
+    "ios": "expo run:ios",
     "macos": "expo-desktop run macos",
     "windows": "expo-desktop run windows",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
   },
   "dependencies": {
     "@babel/runtime": "7.29.7",
@@ -17,12 +29,16 @@
     "expo-asset-dotnet": "workspace:*",
     "expo-constants": "~18.0.13",
     "expo-constants-dotnet": "workspace:*",
+    "expo-crypto": "~15.0.9",
+    "expo-crypto-dotnet": "workspace:*",
     "expo": "catalog:react-native-81",
     "expo-desktop": "^1.0.5",
     "expo-desktop-config-plugins": "^1.3.1",
     "expo-desktop-modules-core": "~54.0.14",
     "expo-desktop-prebuild-config": "^1.1.2",
     "expo-desktop-stubs": "~54.0.15",
+    "expo-file-system": "~19.0.23",
+    "expo-file-system-dotnet": "workspace:*",
     "expo-modules-dotnet": "workspace:*",
     "react": "catalog:react-native-81",
     "react-native": "catalog:react-native-81",
@@ -36,6 +52,7 @@
     "expo-desktop-metro-config": "~54.81.3",
     "expo-desktop-template-bare-minimum": "54.81.5",
     "expo-modules-dotnet-autolinking": "workspace:*",
-    "typescript": "^5.9.2"
+    "typescript": "^5.9.2",
+    "vitest": "^3.0.0"
   }
 }
