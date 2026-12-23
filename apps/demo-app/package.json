@@ -20,7 +20,8 @@
     "ios": "expo run:ios",
     "macos": "expo-desktop run macos",
     "windows": "expo-desktop run windows",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
   },
   "dependencies": {
     "@babel/runtime": "7.29.7",
@@ -48,6 +49,7 @@
     "expo-desktop-metro-config": "~54.81.3",
     "expo-desktop-template-bare-minimum": "54.81.5",
     "expo-modules-dotnet-autolinking": "workspace:*",
-    "typescript": "^5.9.2"
+    "typescript": "^5.9.2",
+    "vitest": "^3.0.0"
   }
 }
