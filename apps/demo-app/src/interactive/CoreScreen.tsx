@@ -21,7 +21,7 @@ import { Button } from '../views/Button';
 import type { Palette } from '../views/palettes';
 import { useTheme } from '../views/theme';
 import { Field, Group, Result, useAction } from './controls';
-import { hexBytes, parseInteger, parseNumber } from './input';
+import { hexBytes, InputError, parseInteger, parseNumber } from './input';
 import { SourceLabel } from './SourceScreen';
 
 export function CoreScreen() {
@@ -177,7 +177,7 @@ function SharedObjects() {
 
   function current(): CounterHandle {
     if (!handle.current) {
-      throw new Error('Create a counter first.');
+      throw new InputError('Create a counter first.');
     }
     return handle.current;
   }

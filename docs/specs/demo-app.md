@@ -168,18 +168,20 @@ cache. It SHALL reject a file name that is empty, is `.` or `..`, or contains
 `/` or `\`, before it makes a call with that name. A path in a name could change
 a file outside the folder.
 
-Create, Copy, and Rename SHALL reject a name that a file or a folder in that
-folder has. The screen checks both, because `File.exists` is false for a folder,
-and `File.create` of upstream Expo on iOS and macOS removes a folder with that
-name. Save SHALL reject a file that is gone, because `File.write` would create
-it again.
-
 The files stay between app starts. "Delete all" removes the folder.
 
 #### Scenario: Name leaves the folder
 - **GIVEN** the File system screen
 - **WHEN** the user creates a file with the name `../a.txt`
 - **THEN** the screen SHALL show a message, and no file SHALL be created
+
+### Requirement: Demo File Changes Keep Existing Files
+
+On the File system screen, Create, Copy, and Rename SHALL reject a name that a
+file or a folder in the folder of the screen has. The screen checks both, because
+`File.exists` is false for a folder, and `File.create` of upstream Expo on iOS
+and macOS removes a folder with that name. Save SHALL reject a file that is gone,
+because `File.write` would create it again.
 
 #### Scenario: Name of a folder
 - **GIVEN** the folder of the screen contains a folder `dir.txt`

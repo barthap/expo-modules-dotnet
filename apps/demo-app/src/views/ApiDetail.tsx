@@ -8,7 +8,6 @@ import {
 
 import { DetailHeader } from './DetailHeader';
 import { DetailScroll } from './DetailScroll';
-import { scrollBottomPadding } from './theme';
 
 export function ApiDetail({
   title,
@@ -33,7 +32,6 @@ export function ApiDetail({
         <DetailScroll
           title={title}
           automaticallyAdjustKeyboardInsets
-          contentContainerStyle={styles.content}
           keyboardShouldPersistTaps="handled">
           <Interactive />
         </DetailScroll>
@@ -60,9 +58,5 @@ function useKeyboardOpen(): boolean {
 const styles = StyleSheet.create({
   body: {
     flex: 1,
-  },
-  content: {
-    paddingBottom: scrollBottomPadding,
-    paddingHorizontal: 24,
   },
 });

@@ -71,7 +71,7 @@ function Files({ api }: { api: InteractiveFileSystemApi }) {
           <Button
             title="Delete all"
             label="Delete all files"
-            testID="api-file-system-delete-all"
+            testID="api-file-system-remove-all"
             disabled={running}
             onPress={() =>
               change('Deleted all files', async () => {

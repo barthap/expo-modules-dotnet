@@ -10,7 +10,7 @@ import { Button } from './Button';
 import { DetailHeader } from './DetailHeader';
 import { DetailScroll } from './DetailScroll';
 import type { Palette } from './palettes';
-import { scrollBottomPadding, useTheme } from './theme';
+import { useTheme } from './theme';
 
 const stateWords: Record<CheckState['status'], string> = {
   idle: 'NOT RUN',
@@ -43,7 +43,7 @@ export function ScreenDetail({
           onPress={onRun}
         />
       </DetailHeader>
-      <DetailScroll title={screen.title} contentContainerStyle={styles.sections}>
+      <DetailScroll title={screen.title}>
         {screen.sections.map((section) => (
           <View key={section.id}>
             <Text style={styles.sectionTitle}>
@@ -88,10 +88,6 @@ export function ScreenDetail({
 
 const makeStyles = (colors: Palette) =>
   StyleSheet.create({
-    sections: {
-      paddingBottom: scrollBottomPadding,
-      paddingHorizontal: 24,
-    },
     sectionTitle: {
       color: colors.label,
       fontSize: 13,

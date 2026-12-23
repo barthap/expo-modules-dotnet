@@ -40,7 +40,7 @@ export default function App() {
       return;
     }
     const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
-      setOpenId(null);
+      close();
       return true;
     });
     return () => subscription.remove();

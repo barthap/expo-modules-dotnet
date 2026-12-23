@@ -14,3 +14,19 @@ export function runAction<T>(body: () => T | Promise<T>): Promise<ActionState<T>
     (error) => ({ status: 'failed', error: errorText(error) })
   );
 }
+
+// Returns a function that runs a call and gives its states to `onState`. A result that arrives
+// after a newer call changes nothing.
+// @ref docs/specs/demo-app.md "Interactive Screens Show Each Result"
+export function createAction<T>(onState: (state: ActionState<T>) => void) {
+  let latest = 0;
+  return (body: () => T | Promise<T>) => {
+    const call = ++latest;
+    onState({ status: 'running' });
+    void runAction(body).then((result) => {
+      if (call === latest) {
+        onState(result);
+      }
+    });
+  };
+}

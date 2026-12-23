@@ -1,10 +1,10 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 
 import { useFocusFallback } from '../views/keyboard';
 import type { Palette } from '../views/palettes';
 import { useTheme } from '../views/theme';
-import { runAction, type ActionState } from './action';
+import { createAction, type ActionState } from './action';
 
 export function Group({ title, children }: { title: string; children: ReactNode }) {
   const styles = useTheme(makeStyles);
@@ -125,26 +125,11 @@ export function Result<T>({
   );
 }
 
-// A result that arrives after unmount or after a newer call changes nothing.
+// The state of the last call, and a function that runs a new one. React ignores a result that
+// arrives after unmount.
 export function useAction<T>() {
   const [state, setState] = useState<ActionState<T>>({ status: 'idle' });
-  const latest = useRef(0);
-  useEffect(
-    () => () => {
-      latest.current += 1;
-    },
-    []
-  );
-
-  const run = useCallback((body: () => T | Promise<T>) => {
-    const call = ++latest.current;
-    setState({ status: 'running' });
-    void runAction(body).then((result) => {
-      if (call === latest.current) {
-        setState(result);
-      }
-    });
-  }, []);
+  const [run] = useState(() => createAction<T>(setState));
 
   return [state, run] as const;
 }
