@@ -22,13 +22,12 @@ import type { Palette } from '../views/palettes';
 import { useTheme } from '../views/theme';
 import { Field, Group, Result, useAction } from './controls';
 import { hexBytes, parseInteger, parseNumber } from './input';
+import { SourceLabel } from './SourceScreen';
 
 export function CoreScreen() {
-  const styles = useTheme(makeStyles);
-
   return (
     <>
-      <Text style={styles.source}>example-module · .NET</Text>
+      <SourceLabel title="example-module" source=".NET" />
       <Functions />
       <Records />
       <Callbacks />
@@ -328,11 +327,6 @@ function Log({ lines, testID }: { lines: string[]; testID: string }) {
 
 const makeStyles = (colors: Palette) =>
   StyleSheet.create({
-    source: {
-      color: colors.subtitle,
-      fontSize: 13,
-      marginTop: 12,
-    },
     actions: {
       alignItems: 'center',
       flexDirection: 'row',
