@@ -59,8 +59,8 @@ export function ScreenList({
                 <Text style={styles.screenTitle}>{screen.title}</Text>
                 <Text style={styles.sources}>{sources.join(' · ')}</Text>
               </View>
-              <Text style={styles.count}>{count}</Text>
               <Text style={styles.failed}>{failed}</Text>
+              <Text style={styles.count}>{count}</Text>
             </Pressable>
           );
         })}
@@ -119,12 +119,11 @@ const styles = StyleSheet.create({
   count: {
     color: colors.text,
     fontSize: 16,
+    marginLeft: 12,
   },
   failed: {
     color: colors.failed,
     fontSize: 13,
     fontWeight: '700',
-    minWidth: 64,
-    textAlign: 'right',
   },
 });

@@ -60,7 +60,8 @@ that Visual Studio 2026 bundles, prebuild fails with
   `ANDROID_SDK_ROOT`. The link step uses the newest NDK under `ndk/` in the SDK,
   or the one in `ANDROID_NDK_HOME`. Without an NDK it stops with
   `Android NDK not found`.
-- Windows: see [Windows](#windows).
+- Windows: Visual Studio 2026 and Developer Mode. See [Windows](#windows) before
+  the first build.
 
 ## Common Commands
 
@@ -83,6 +84,10 @@ template instead of the expo-desktop template, and gives no error.
 
 `expo-desktop run <platform>` runs prebuild first when the platform folder is
 missing. It builds the app, starts Metro, and launches the app.
+
+`pnpm start` can print "The following packages should be updated". The versions
+in `package.json` are the ones that this app is tested with, so do not update
+them for this message.
 
 Known limit of expo-desktop 1.0.5: prebuild for `ios`, `macos`, or `windows`
 fails with `Failed to read template file ... android/.gradle` when a built
@@ -179,6 +184,9 @@ Use Visual Studio 2026 with:
 - Windows SDK `10.0.22621.0` or newer.
 - pnpm 11.
 - Windows PowerShell for RNW Appx deployment.
+
+Turn on Developer Mode in the Windows settings. React Native Windows lists it as
+a requirement for app development.
 
 The workspace patches two RNW CLI packages so local Windows deploys use
 Windows PowerShell before the NuGet-restored PowerShell 7.6.1 fallback, and so

@@ -10,7 +10,7 @@ export const assetScreen: Screen = {
   sections: [
     {
       id: 'asset-dotnet',
-      title: 'Upstream API, answered by .NET',
+      title: 'Upstream API',
       source: '.NET',
       checks: [
         ...assetUpstreamChecks,

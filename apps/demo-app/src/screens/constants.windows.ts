@@ -11,7 +11,7 @@ export const constantsScreen: Screen = {
   sections: [
     {
       id: 'constants-dotnet',
-      title: 'Upstream API, answered by .NET',
+      title: 'Upstream API',
       source: '.NET',
       checks: [
         ...constantsUpstreamChecks,
