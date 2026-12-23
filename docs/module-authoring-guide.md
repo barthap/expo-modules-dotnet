@@ -1165,6 +1165,13 @@ position. `byte[]` decodes only from and encodes only to `ArrayBuffer`. See
 `### Requirement: Module-facing ArrayBuffer And Binary Codecs` in
 `docs/specs/modules-core-codecs.md`.
 
+Do not use a buffer as shared memory after you return it or send it to
+JavaScript. When C# created the buffer, JavaScript shares its bytes on macOS,
+iOS and Android, but gets a copy on Windows, because react-native-windows
+cannot wrap native memory in an `ArrayBuffer`. A later write on one side is then
+not visible on the other. Finish all writes before you return the buffer. A
+buffer that JavaScript created is shared on every platform during the call.
+
 ### Typed arrays and DataView
 
 A typed array is a view over a JavaScript buffer with its offset and length,
@@ -1268,7 +1275,8 @@ A wrong value fails before your method runs, with an `Error` such as
 `ERR_TYPED_ARRAY_KIND_MISMATCH` for a view of another kind and
 `ERR_NOT_TYPED_ARRAY` for any other value. A bare `ArrayBuffer` gets
 ``Expected a Float32Array, but got an ArrayBuffer. Pass a view of the buffer, for example `new Float32Array(buffer)` ``.
-A returned view is a new JavaScript object over the same buffer.
+A returned view is a new JavaScript object over the same buffer. On Windows, a
+view that C# created is returned over a copy of its whole buffer.
 
 `Expo.ModulesCore.DataView` has the same name as `System.Data.DataView`. A
 file that imports both namespaces writes `Expo.ModulesCore.DataView`. See

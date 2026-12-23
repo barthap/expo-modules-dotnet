@@ -1353,6 +1353,16 @@ extern "C" void expo_jsi_testhost_poison_mutable_buffer_dispatch(
   testhost->countedApi.mutable_buffer_release = poisonedMutableBufferRelease;
 }
 
+extern "C" void expo_jsi_testhost_copy_mutable_buffers(
+  expo_jsi_testhost_runtime_handle testhostRuntime)
+{
+  auto *testhost = static_cast<expo_jsi_testhost_runtime_t *>(testhostRuntime);
+  if (testhost == nullptr) {
+    return;
+  }
+  testhost->countedApi.mutable_buffer_as_value = expo::dotnet::copyMutableBufferAsValueForTesting;
+}
+
 extern "C" void expo_jsi_testhost_release_runtime(expo_jsi_testhost_runtime_handle testhostRuntime)
 {
   auto *testhost = static_cast<expo_jsi_testhost_runtime_t *>(testhostRuntime);

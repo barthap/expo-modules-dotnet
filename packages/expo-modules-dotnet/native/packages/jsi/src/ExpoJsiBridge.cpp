@@ -19,6 +19,7 @@
 #include <vector>
 
 #include "ArrayBufferCapabilities.h"
+#include "ArrayBufferCreation.h"
 #include "ArrayBufferHandles.h"
 #include "ExpoJsiBridgeTestHooks.h"
 #include "JsiRuntimeConnector.h"
@@ -1637,7 +1638,8 @@ expo_jsi_byte_span_result getMutableBufferBytes(expo_jsi_mutable_buffer_handle h
   }
 }
 
-expo_jsi_value_result mutableBufferAsValue(expo_jsi_runtime_handle runtime,
+template <auto CreateArrayBuffer>
+expo_jsi_value_result convertMutableBuffer(expo_jsi_runtime_handle runtime,
                                            expo_jsi_mutable_buffer_handle handle)
 {
   expo_jsi_error error{};
@@ -1649,7 +1651,7 @@ expo_jsi_value_result mutableBufferAsValue(expo_jsi_runtime_handle runtime,
     return makeErrorResult(171, "MutableBuffer handle is null.");
   }
   try {
-    auto arrayBuffer = jsi::ArrayBuffer(runtimeHandle->runtime(), handle->buffer());
+    auto arrayBuffer = CreateArrayBuffer(runtimeHandle->runtime(), handle->buffer());
     return makeValueResult(expo::dotnet::ValueHandle::owned(
       runtimeHandle->stateRef(), jsi::Value(runtimeHandle->runtime(), std::move(arrayBuffer))));
   } catch (const jsi::JSError &ex) {
@@ -1660,6 +1662,12 @@ expo_jsi_value_result mutableBufferAsValue(expo_jsi_runtime_handle runtime,
   } catch (...) {
     return makeErrorResult(173, "Unknown native exception while converting MutableBuffer.");
   }
+}
+
+expo_jsi_value_result mutableBufferAsValue(expo_jsi_runtime_handle runtime,
+                                           expo_jsi_mutable_buffer_handle handle)
+{
+  return convertMutableBuffer<expo::dotnet::detail::createArrayBuffer>(runtime, handle);
 }
 
 void releaseMutableBuffer(expo_jsi_mutable_buffer_handle handle)
@@ -3087,6 +3095,14 @@ expo_jsi_error validateArrayBufferSnapshotForTesting(uint8_t detached,
     return makeError(175, "Unknown ArrayBuffer snapshot validation error.");
   }
 }
+
+#ifdef EXPO_JSI_TESTHOST
+expo_jsi_value_result copyMutableBufferAsValueForTesting(expo_jsi_runtime_handle runtime,
+                                                         expo_jsi_mutable_buffer_handle handle)
+{
+  return convertMutableBuffer<detail::createCopiedArrayBuffer>(runtime, handle);
+}
+#endif
 
 expo_jsi_error validateArrayBufferLengthForTesting(uint64_t length) noexcept
 {
