@@ -31,11 +31,7 @@ The native build hooks run `expo-modules-dotnet-autolinking link` automatically:
   before `:app:preBuild`, publishes for `android-arm64`, and stages
   `android/app/src/main/jniLibs/arm64-v8a/libExpoDotnetHost.so`.
 
-Prerequisites (once):
-
-```bash
-dotnet workload install android ios
-```
+Prerequisites: the .NET 10 SDK. No .NET workload is necessary.
 
 Android additionally requires `ANDROID_HOME` or `ANDROID_SDK_ROOT`;
 `ANDROID_NDK_HOME` is optional if the SDK has an installed NDK under

@@ -36,7 +36,8 @@ finish in its time limit. A second run of a check SHALL make the call again. A
 call that only returns is not a pass. The gallery SHALL show the state of each
 check, the error text of a failed check, and the total.
 
-A check that blocks the JavaScript thread fails only after it returns.
+A check that blocks the JavaScript thread for the time limit or longer fails
+only after it returns.
 
 Each run of the upstream asset check creates a new `Asset` from the metadata of
 the bundled image. On Android release builds, `fromModule()` can mark the asset

@@ -48,8 +48,10 @@ edit the generated folders by hand: change a plugin and run prebuild again.
 
 ## Prerequisites
 
-All platforms need the .NET 10 SDK, Node.js, and pnpm. Run `pnpm install` at the
-repo root first.
+All platforms need the .NET 10 SDK, Node.js 24.15 or newer, and pnpm. Run
+`pnpm install` at the repo root first. For example, with the Node.js 24.12.0
+that Visual Studio 2026 bundles, prebuild fails with
+`Named export 'AndroidConfig' not found`.
 
 - macOS and iOS: a Mac with Xcode and CocoaPods.
 - Android: the Android SDK and the NDK. Set `ANDROID_HOME` or
@@ -79,6 +81,12 @@ template instead of the expo-desktop template, and gives no error.
 
 `expo-desktop run <platform>` runs prebuild first when the platform folder is
 missing. It builds the app, starts Metro, and launches the app.
+
+Known limit of expo-desktop 1.0.5: prebuild for `ios`, `macos`, or `windows`
+fails with `Failed to read template file ... android/.gradle` when a built
+`android/` folder exists. Its template step reads matching paths in all platform
+folders, and `android/.gradle` is a directory. Delete the `android/` folder
+first. Prebuild generates it, so you lose nothing.
 
 ## Newer Packages In The Workspace
 
