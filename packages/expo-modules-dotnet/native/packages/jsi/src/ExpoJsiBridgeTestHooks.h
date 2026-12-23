@@ -27,6 +27,11 @@ expo_jsi_error validateArrayBufferSnapshotForTesting(uint8_t detached,
                                                      int32_t currentLength,
                                                      int32_t capturedLength) noexcept;
 expo_jsi_error validateArrayBufferLengthForTesting(uint64_t length) noexcept;
+#ifdef EXPO_JSI_TESTHOST
+// The conversion of a host without MutableBuffer-backed ArrayBuffers, on any engine.
+expo_jsi_value_result copyMutableBufferAsValueForTesting(expo_jsi_runtime_handle runtime,
+                                                         expo_jsi_mutable_buffer_handle handle);
+#endif
 RuntimeLongLivedCounters releaseRuntimeHandleAndGetLongLivedCounters(
   expo_jsi_runtime_handle runtime) noexcept;
 void failNextPromiseHandleAllocationForTesting() noexcept;

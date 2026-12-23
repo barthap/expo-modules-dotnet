@@ -55,4 +55,6 @@ target_include_directories(
           "${ADAPTER_ROOT}/native/packages/jsi/src"
           "${CMAKE_CURRENT_LIST_DIR}/include")
 
+target_compile_definitions(expo_jsi_testhost PRIVATE EXPO_JSI_TESTHOST)
+
 expo_configure_hermes_target(expo_jsi_testhost ROOT "${HERMES_PREBUILT_ROOT}")

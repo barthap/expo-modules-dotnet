@@ -368,11 +368,35 @@ that can run JavaScript needs the same check and its own test row.
 
 #### Scenario: Mutable storage is encoded into a runtime
 - **GIVEN** a `JavaScriptMutableBuffer` wrapper and an active access scope for
-  any live JavaScript runtime
+  any live JavaScript runtime whose host supports MutableBuffer-backed
+  ArrayBuffers
 - **WHEN** managed code calls `AsValue`
 - **THEN** native SHALL create a distinct ArrayBuffer object over the shared
   MutableBuffer storage
 - **AND** mutations through either object SHALL observe the same bytes
+
+#### Scenario: The host has no MutableBuffer-backed ArrayBuffer
+- **GIVEN** the bridge is compiled with
+  `EXPO_JSI_NO_MUTABLE_BUFFER_BACKED_ARRAY_BUFFER`, which only the
+  react-native-windows adapter sets
+- **WHEN** managed code calls `AsValue` on a `JavaScriptMutableBuffer`
+- **THEN** native SHALL create the ArrayBuffer with the global `ArrayBuffer`
+  constructor and copy the bytes into it at that time
+- **AND** each call SHALL return an independent copy: a later write in C# or in
+  JavaScript SHALL NOT be visible in the other, and disposal of the wrapper
+  SHALL NOT change the copy
+- **AND** a constructor that throws, or that returns anything other than an
+  ArrayBuffer of the same byte length, SHALL fail the call with a structured
+  error
+- **AND** when the copy comes back to C#, `TryGetMutableBuffer` SHALL report no
+  native backing
+- **AND** a testhost hook SHALL cover this conversion on every platform, and
+  only the testhost build SHALL contain the hook
+
+The JSI ABI of react-native-windows does not implement
+`jsi::Runtime::createArrayBuffer`: the call stops the process, so the bridge
+cannot detect the gap at run time. A patch of react-native-windows was rejected,
+because every app would need it.
 
 ### Requirement: Weak Object Wrapper
 

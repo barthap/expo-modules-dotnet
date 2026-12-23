@@ -489,6 +489,9 @@ the loader choice SHALL NOT change the C ABI shape passed into managed code.
   to use selected-JSI C++20 capability checks
 - **AND** neither file SHALL include `ReactNativeVersion.h`, use
   `REACT_NATIVE_VERSION_*`, or introduce a preprocessor version gate
+- **AND** `EXPO_JSI_NO_MUTABLE_BUFFER_BACKED_ARRAY_BUFFER` in
+  `ArrayBufferCreation.h` SHALL name a missing host capability, not a version,
+  and only the Windows adapter project SHALL set it
 
 #### Scenario: Desktop NativeAOT entry point uses the same registration ABI
 - **GIVEN** `apps/desktop-app` selects the `nativeaot` loader and stages a
