@@ -45,7 +45,10 @@ export function SourceScreen<A>({
       ) : (
         <SourceLabel title={source.title} source={source.source} />
       )}
-      {/* The key starts a new source with no results. */}
+      {/*
+        The key starts a new source with no results.
+        @ref docs/specs/demo-app.md "Interactive Screens Name Their Source"
+      */}
       <Body key={source.id} api={source.api} />
     </>
   );

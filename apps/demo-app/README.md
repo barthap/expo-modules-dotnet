@@ -1,21 +1,41 @@
 # Demo App
 
 One Expo app for Android, iOS, macOS, and Windows, on Expo SDK 54 and React
-Native 0.81. It is a gallery: one screen per module or package, real calls, and
-a pass or fail result for each check. [`docs/specs/demo-app.md`](../../docs/specs/demo-app.md) has the
+Native 0.81. Each module or package has one screen in each of the two tabs, and
+all screens make real calls. [`docs/specs/demo-app.md`](../../docs/specs/demo-app.md) has the
 requirements.
+
+- **Tests** has the checks, with a pass or fail result for each one. Open a
+  screen and press "Run", or press "Run all". No check runs at startup.
+- **APIs** has the interactive screens. Change the input, press a button, and
+  see the result or the error.
 
 The screens are Core, Asset, Constants, Crypto, and File system. Core has one
 section for each core feature: Functions, Records, Callbacks, Events, Shared
-objects, Buffers, and Errors. Open a screen and press "Run", or press "Run all".
-No check runs at startup.
+objects, Buffers, and Errors.
 
-When you add a core feature, add a check for it to a section of the Core screen,
-or add a section.
+## Add A Feature Or A Module
+
+When you add a core feature, add a check for it to a section of the Core checks,
+or add a section. Add its controls to `src/interactive/CoreScreen.tsx`.
+
+For a new module:
+
+1. Write its checks in `src/screens/`.
+2. Add its source files in `src/sources/`: `<module>.ts` for Android and iOS,
+   `<module>.macos.ts`, and `<module>.windows.ts`. Each one lists the
+   implementations of its platform, with the API and the checks. Import only
+   packages whose native module exists on that platform.
+3. Write its interactive screen in `src/interactive/`. `SourceScreen` shows the
+   source, and `controls.tsx` has the fields, choices, and results.
+4. Add one entry to `src/modules.ts`, with the checks and the interactive
+   screen. Both tabs read this list.
 
 ## Sources
 
-Each section on a screen says whether upstream Expo or .NET answers its calls.
+Each section of checks and each interactive screen says whether upstream Expo or
+.NET answers its calls. On macOS, the interactive screens of modules with two
+sources have a "Source" control.
 
 | Screens | Android, iOS | macOS | Windows |
 | --- | --- | --- | --- |
@@ -23,7 +43,8 @@ Each section on a screen says whether upstream Expo or .NET answers its calls.
 | Asset, Constants | upstream | upstream and `*-dotnet` | upstream import, answered by `*-dotnet` |
 | Crypto, File system | upstream | upstream and `*-dotnet` | `*-dotnet` |
 
-Platform files such as `src/sources/crypto.windows.ts` select the imports.
+Platform files such as `src/sources/crypto.windows.ts` select the imports for
+both tabs.
 
 On Windows, `metro.config.js` calls `withDotnetModules` from
 `expo-modules-dotnet/metro`. It sends the upstream `expo-asset` and
@@ -33,12 +54,48 @@ package by name.
 
 ## Results For Tools
 
-- `testID`s: `run-all`, `run-all-result`, `open-<screen>`, `run`, `back`, and
-  `check-<section>-<check>`. A `check-` ID exists only while its screen is open.
+- `testID`s of the tabs: `tab-tests` and `tab-apis`. The app starts on "Tests".
+- `testID`s of the checks: `run-all`, `run-all-result`, `open-<screen>`, `run`,
+  `back`, and `check-<section>-<check>`. A `check-` ID exists only while its
+  screen is open.
+- `testID`s of the interactive screens: `open-api-<screen>`, `back`, and
+  `api-<screen>-<control>`, such as `api-crypto-digest` for the button and
+  `api-crypto-digest-result` for its result. Most results have no element before
+  the first call.
+- An option of a choice adds its text, such as `api-crypto-algorithm-SHA-256`.
+  The text can have a space, as in `api-crypto-source-upstream Expo`. A control
+  of a file adds the file name, such as `api-file-system-open-a.txt`.
 - "Run all" logs one line when it ends:
   `[DemoApp] platform=<os> passed=<n> failed=<n> total=<n>`.
 - Before the first run, the total text is `Not run yet`. After that, it also
   shows `, <n> not run` while some checks have no result.
+
+## Dark Mode And Keyboard
+
+The [spec](../../docs/specs/demo-app.md) says what the app does. This section
+has the platform notes.
+
+On Android, prebuild prints a warning that `userInterfaceStyle` needs
+`expo-system-ui`. The warning is expected. The app follows the dark mode setting
+without that package.
+
+Current limits on macOS, with "Keyboard navigation" turned on in the system
+settings:
+
+- PageDown scrolls an open screen. End and the arrow keys do not.
+- Tab does not scroll to a row or a button that is out of view.
+- The content of an open screen is one Tab stop without a visible focus ring.
+  Escape and PageDown need it when no control has the focus.
+
+## Files On The File System Screen
+
+The interactive File system screen keeps its files in the folder
+`demo-app-files` in the app cache.
+
+- On macOS, `expo-file-system` and `expo-file-system-dotnet` use different cache
+  folders. Each source shows only its own files.
+- On a disk that ignores letter case, a rename that changes only the case, such
+  as `a.txt` to `A.txt`, says that the name exists.
 
 ## Native Folders
 

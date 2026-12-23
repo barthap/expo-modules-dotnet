@@ -17,6 +17,7 @@ export function createFileStore({ Directory, File, Paths }: InteractiveFileSyste
 
   // The target of a change. What has the name stays as it is. `File.exists` is false for a folder,
   // and `File.create` removes a folder on upstream iOS and macOS.
+  // @ref docs/specs/demo-app.md "Demo File Changes Stay In One Folder"
   function newFileAt(name: string) {
     const file = fileAt(name);
     if (file.exists || new Directory(folder().uri, name).exists) {

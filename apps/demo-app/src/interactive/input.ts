@@ -44,6 +44,7 @@ export function imageErrorText(error: unknown): string {
 }
 
 // A path in the name would let a call change a file outside the folder of the screen.
+// @ref docs/specs/demo-app.md "Demo File Changes Stay In One Folder"
 export function checkFileName(name: string): string {
   if (name.trim() === '' || name === '.' || name === '..' || /[/\\]/.test(name)) {
     throw new InputError(

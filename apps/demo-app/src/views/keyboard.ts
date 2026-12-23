@@ -82,6 +82,7 @@ export const FocusScreen = createContext(() => {});
 
 // A control that disappears while it has the focus takes the focus with it, and then no
 // view gets Escape. Spread the result on each control that can disappear.
+// @ref docs/specs/demo-app.md "Demo App Follows The System Appearance And Keyboard"
 export function useFocusFallback() {
   const focusScreen = useContext(FocusScreen);
   const focused = useRef(false);
