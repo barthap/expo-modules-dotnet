@@ -38,8 +38,9 @@ For a new module:
    API and its checks. When a platform needs other imports, add
    `<module>.macos.ts` or `<module>.windows.ts`. A platform without its own file
    uses `<module>.ts`. Import only packages whose native module exists on that
-   platform. When Windows uses the upstream import, add a check to the Windows
-   file that .NET answers, as in `asset.windows.ts`.
+   platform. When Windows uses the upstream import, it also needs its own file,
+   as in `asset.windows.ts`: the file sets the source to `.NET` and adds a check
+   that .NET answers.
 6. Write its interactive screen in `src/interactive/`. `SourceScreen` shows the
    source, and `controls.tsx` has the fields, choices, and results.
 7. Add one entry to `src/modules.ts`, with the checks and the interactive

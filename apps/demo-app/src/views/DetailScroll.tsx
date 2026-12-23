@@ -16,7 +16,7 @@ export function DetailScroll({
   title,
   children,
   ...props
-}: ScrollViewProps & { title: string }) {
+}: Omit<ScrollViewProps, 'contentContainerStyle'> & { title: string }) {
   const scrollView = useRef<ScrollView>(null);
   const content = useRef<View>(null);
   const focus = useCallback(() => {
