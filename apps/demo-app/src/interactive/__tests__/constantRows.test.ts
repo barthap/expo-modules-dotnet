@@ -12,12 +12,13 @@ describe('constantRows', () => {
     ]);
   });
 
-  it('shows a config once and names it at its other names', () => {
+  it('shows an object once and names it at its other names', () => {
+    const config = { slug: 'demo-app' };
     const rows = constantRows({
-      expoConfig: { slug: 'demo-app' },
-      manifest: { slug: 'demo-app' },
+      expoConfig: config,
+      manifest: config,
       easConfig: { projectId: 'other' },
-      expoGoConfig: { slug: 'demo-app' },
+      expoGoConfig: config,
     });
 
     expect(rows.map((row) => row.text)).toEqual([
@@ -26,6 +27,20 @@ describe('constantRows', () => {
       '{\n  "projectId": "other"\n}',
       'Same value as expoConfig',
     ]);
+  });
+
+  // Two empty objects have the same JSON text, but they are not one value.
+  it('does not call two objects with equal contents the same', () => {
+    const rows = constantRows({ a: {}, b: {} });
+
+    expect(rows.map((row) => row.text)).toEqual(['{}', '{}']);
+  });
+
+  // A long object, such as the font list of iOS, would push the simple values far down.
+  it('shows the simple values before the objects, each group in its order', () => {
+    const rows = constantRows({ fonts: ['A'], name: 'demo', config: {}, empty: null });
+
+    expect(rows.map((row) => row.name)).toEqual(['name', 'empty', 'fonts', 'config']);
   });
 
   it('repeats equal values that are not objects', () => {

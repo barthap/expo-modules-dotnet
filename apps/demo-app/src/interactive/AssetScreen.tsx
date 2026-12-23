@@ -8,7 +8,7 @@ import { Button } from '../views/Button';
 import type { Palette } from '../views/palettes';
 import { useTheme } from '../views/theme';
 import { Field, Group, Result, useAction } from './controls';
-import { errorText } from './input';
+import { imageErrorText } from './input';
 import { SourceScreen } from './SourceScreen';
 
 export function AssetScreen() {
@@ -22,8 +22,7 @@ function Download({ api }: { api: AssetApi }) {
 
   return (
     <Group title="Download">
-      {/* The sample URL is long. A single line would hide most of it. */}
-      <Field label="URL" value={uri} onChange={setUri} testID="api-asset-url" multiline />
+      <Field label="URL" value={uri} onChange={setUri} testID="api-asset-url" />
       <Field label="Type" value={type} onChange={setType} testID="api-asset-type" />
       <Button
         title="Download"
@@ -47,7 +46,7 @@ function Preview({ uri }: { uri: string }) {
       <View style={styles.frame}>
         <Image
           accessibilityLabel="Downloaded image"
-          onError={(event) => setError(errorText(event.nativeEvent.error))}
+          onError={(event) => setError(imageErrorText(event.nativeEvent.error))}
           resizeMode="contain"
           source={{ uri }}
           style={styles.image}
@@ -56,7 +55,7 @@ function Preview({ uri }: { uri: string }) {
       </View>
       {error !== null && (
         <Result
-          state={{ status: 'failed', error: `The image did not load: ${error}` }}
+          state={{ status: 'failed', error }}
           testID="api-asset-image-error"
         />
       )}

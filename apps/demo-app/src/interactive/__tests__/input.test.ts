@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { errorText, hexBytes, InputError, parseInteger, parseNumber } from '../input';
+import { errorText, hexBytes, imageErrorText, InputError, parseInteger, parseNumber } from '../input';
 
 describe('parseNumber', () => {
   it('reads a decimal number with a dot', () => {
@@ -60,5 +60,17 @@ describe('errorText', () => {
 
   it('does not throw for an object without a prototype', () => {
     expect(errorText(Object.create(null))).toBe('[object Object]');
+  });
+});
+
+describe('imageErrorText', () => {
+  it('adds the error text of the platform', () => {
+    expect(imageErrorText('Unknown image format')).toBe(
+      'The image did not load: Unknown image format'
+    );
+  });
+
+  it.each([undefined, null, ''])('ends the sentence when the platform sends %j', (error) => {
+    expect(imageErrorText(error)).toBe('The image did not load.');
   });
 });

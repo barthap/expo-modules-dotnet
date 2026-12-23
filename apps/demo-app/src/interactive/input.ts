@@ -36,3 +36,9 @@ export function errorText(error: unknown): string {
   // An error with no message would show as an empty line.
   return code ? `${message} (${code})` : message || error.name;
 }
+
+// Some platforms send no error text for an image that does not load.
+export function imageErrorText(error: unknown): string {
+  const failure = 'The image did not load';
+  return error ? `${failure}: ${errorText(error)}` : `${failure}.`;
+}

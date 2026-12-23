@@ -2,22 +2,29 @@
 
 export type ConstantRow = { name: string; text: string };
 
-// Upstream returns the same config under several names. Its JSON is in the first row only.
+// Upstream returns one config object under several names. Its JSON is in the first row only.
+// Simple values come first, so that a long object does not push them far down.
 export function constantRows(values: Record<string, unknown>): ConstantRow[] {
-  const firstNames = new Map<string, string>();
+  const firstNames = new Map<object, string>();
+  const simple: ConstantRow[] = [];
+  const objects: ConstantRow[] = [];
 
-  return Object.entries(values)
-    .filter(([, value]) => typeof value !== 'function')
-    .map(([name, value]) => {
-      if (value === null || typeof value !== 'object') {
-        return { name, text: String(value) };
-      }
-      const json = JSON.stringify(value, null, 2);
-      const first = firstNames.get(json);
-      if (first !== undefined) {
-        return { name, text: `Same value as ${first}` };
-      }
-      firstNames.set(json, name);
-      return { name, text: json };
+  for (const [name, value] of Object.entries(values)) {
+    if (typeof value === 'function') {
+      continue;
+    }
+    if (value === null || typeof value !== 'object') {
+      simple.push({ name, text: String(value) });
+      continue;
+    }
+    const first = firstNames.get(value);
+    if (first === undefined) {
+      firstNames.set(value, name);
+    }
+    objects.push({
+      name,
+      text: first === undefined ? JSON.stringify(value, null, 2) : `Same value as ${first}`,
     });
+  }
+  return [...simple, ...objects];
 }
