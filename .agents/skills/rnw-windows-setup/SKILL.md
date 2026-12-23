@@ -34,7 +34,8 @@ For this repo, expected local lane assumptions are:
 - `apps/demo-app` uses React Native / React Native Windows 0.81-era tooling.
 - VS 2026 uses MSVC toolset `v145`.
 - Some Expo Desktop dependency projects may still declare `v143`.
-- Node 24 from VS 2026 is acceptable.
+- Use Node.js 24.15 or newer. The Node.js 24.12 that VS 2026 bundles fails in
+  prebuild.
 - `apps/mobile-app` is separate; do not introduce desktop/RNW dependencies there.
 
 ## Autolinking

@@ -15,12 +15,9 @@ four native projects, and none of them SHALL be committed. It uses the React
 Native version that expo-desktop supports. `apps/mobile-app` covers the newest
 React Native version.
 
-Current limit: an SDK 54 app that is built with Xcode 27 stops at launch on an
-iOS 27 simulator, and works on an iOS 26 simulator. The SDK 54 template does not
-use the UIScene life cycle that the iOS 27 SDK requires. See Apple,
-"Transitioning to the UIKit scene-based life cycle". Also, `pnpm ios` fails with
-Xcode 27.3, because Expo CLI 54 needs `Simulator.app`. A build with Xcode or
-`xcodebuild` works.
+Current limit: the iOS app runs on an iOS 26 simulator, not on iOS 27, because
+the SDK 54 template does not use the UIScene life cycle. See the
+[iOS section of the app README](../../apps/demo-app/README.md#ios).
 
 #### Scenario: Prebuild for each platform
 - **GIVEN** a clean checkout with installed dependencies

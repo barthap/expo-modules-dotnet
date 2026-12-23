@@ -415,9 +415,10 @@ the loader choice SHALL NOT change the C ABI shape passed into managed code.
   scanning, JSON, or hot-path reflection
 
 #### Scenario: Desktop HostFXR entry point runs against React Native macOS Hermes
-- **GIVEN** `apps/demo-app` stages `ExampleModule.dll`,
-  `ExampleModule.runtimeconfig.json`, `ExampleModule.deps.json`, managed bridge
-  assemblies, and `libnethost.dylib` into the macOS app bundle
+- **GIVEN** `apps/demo-app` stages `ExpoDotnetHost.dll`,
+  `ExpoDotnetHost.runtimeconfig.json`, `ExpoDotnetHost.deps.json`, managed bridge
+  assemblies, module assemblies such as `ExampleModule.dll`, and
+  `libnethost.dylib` into the macOS app bundle
 - **WHEN** the macOS adapter selects the `hostfxr` loader
 - **THEN** native code SHALL initialize HostFXR from the staged runtime config
 - **AND** resolve the `[UnmanagedCallersOnly]` registration method using
@@ -426,9 +427,10 @@ the loader choice SHALL NOT change the C ABI shape passed into managed code.
   opaque runtime handle shape used by NativeAOT
 
 #### Scenario: Desktop HostFXR entry point runs against React Native Windows Hermes
-- **GIVEN** `apps/demo-app` stages `ExampleModule.dll`,
-  `ExampleModule.runtimeconfig.json`, `ExampleModule.deps.json`, managed bridge
-  assemblies, and `nethost.dll` into the Windows app `Managed` directory
+- **GIVEN** `apps/demo-app` stages `ExpoDotnetHost.dll`,
+  `ExpoDotnetHost.runtimeconfig.json`, `ExpoDotnetHost.deps.json`, managed bridge
+  assemblies, module assemblies such as `ExampleModule.dll`, and
+  `nethost.dll` into the Windows app `Managed` directory
 - **WHEN** the Windows adapter selects the `hostfxr` loader
 - **THEN** native code SHALL initialize HostFXR from the staged runtime config
 - **AND** resolve the `[UnmanagedCallersOnly]` registration method using
