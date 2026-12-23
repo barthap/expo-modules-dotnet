@@ -3,6 +3,7 @@
     "name": "Demo App",
     "slug": "demo-app",
     "scheme": "demoapp",
+    "userInterfaceStyle": "automatic",
     "platforms": [
       "android",
       "ios",

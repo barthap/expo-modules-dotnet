@@ -1,15 +1,17 @@
 import { useEffect, useState, useSyncExternalStore } from 'react';
-import { BackHandler, Platform, StyleSheet, View } from 'react-native';
+import { BackHandler, Platform, StatusBar, StyleSheet, View } from 'react-native';
 
 import { createGallery } from './src/checks/gallery';
 import { modules } from './src/modules';
 import { ScreenDetail } from './src/views/ScreenDetail';
 import { ScreenList } from './src/views/ScreenList';
-import { colors } from './src/views/theme';
+import type { Palette } from './src/views/palettes';
+import { useTheme } from './src/views/theme';
 
 const gallery = createGallery({ screens: modules, platform: Platform.OS, log: console.log });
 
 export default function App() {
+  const { statusBarStyle, styles } = useTheme(makeStyles);
   const snapshot = useSyncExternalStore(gallery.subscribe, gallery.getSnapshot);
   const [openScreenId, setOpenScreenId] = useState<string | null>(null);
   const openScreen = modules.find((screen) => screen.id === openScreenId);
@@ -28,6 +30,7 @@ export default function App() {
 
   return (
     <View style={styles.root}>
+      <StatusBar barStyle={statusBarStyle} />
       {openScreen ? (
         <ScreenDetail
           screen={openScreen}
@@ -48,10 +51,13 @@ export default function App() {
   );
 }
 
-const styles = StyleSheet.create({
-  root: {
-    backgroundColor: colors.background,
-    flex: 1,
-    paddingTop: Platform.select({ ios: 60, android: 48, default: 24 }),
-  },
+const makeStyles = (colors: Palette) => ({
+  statusBarStyle: colors.statusBarStyle,
+  styles: StyleSheet.create({
+    root: {
+      backgroundColor: colors.background,
+      flex: 1,
+      paddingTop: Platform.select({ ios: 60, android: 48, default: 24 }),
+    },
+  }),
 });

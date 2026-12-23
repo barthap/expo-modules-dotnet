@@ -7,7 +7,8 @@ import {
   type Screen,
 } from '../checks/gallery';
 import { Button } from './Button';
-import { colors, scrollBottomPadding } from './theme';
+import type { Palette } from './palettes';
+import { scrollBottomPadding, useTheme } from './theme';
 
 const stateWords: Record<CheckState['status'], string> = {
   idle: 'NOT RUN',
@@ -27,6 +28,8 @@ export function ScreenDetail({
   onRun: () => void;
   onBack: () => void;
 }) {
+  const styles = useTheme(makeStyles);
+
   return (
     <>
       <View style={styles.header}>
@@ -77,49 +80,50 @@ export function ScreenDetail({
   );
 }
 
-const styles = StyleSheet.create({
-  header: {
-    alignItems: 'center',
-    borderBottomWidth: 1,
-    borderColor: colors.border,
-    flexDirection: 'row',
-    gap: 12,
-    paddingBottom: 12,
-    paddingHorizontal: 24,
-  },
-  title: {
-    color: colors.title,
-    flex: 1,
-    fontSize: 20,
-    fontWeight: '700',
-  },
-  sections: {
-    paddingBottom: scrollBottomPadding,
-    paddingHorizontal: 24,
-  },
-  sectionTitle: {
-    color: colors.label,
-    fontSize: 13,
-    fontWeight: '700',
-    marginTop: 16,
-  },
-  check: {
-    borderBottomWidth: 1,
-    borderColor: colors.border,
-    paddingVertical: 12,
-  },
-  text: {
-    color: colors.text,
-    fontSize: 16,
-  },
-  state: {
-    color: colors.subtitle,
-    fontWeight: '700',
-  },
-  passed: {
-    color: colors.passed,
-  },
-  failed: {
-    color: colors.failed,
-  },
-});
+const makeStyles = (colors: Palette) =>
+  StyleSheet.create({
+    header: {
+      alignItems: 'center',
+      borderBottomWidth: 1,
+      borderColor: colors.border,
+      flexDirection: 'row',
+      gap: 12,
+      paddingBottom: 12,
+      paddingHorizontal: 24,
+    },
+    title: {
+      color: colors.title,
+      flex: 1,
+      fontSize: 20,
+      fontWeight: '700',
+    },
+    sections: {
+      paddingBottom: scrollBottomPadding,
+      paddingHorizontal: 24,
+    },
+    sectionTitle: {
+      color: colors.label,
+      fontSize: 13,
+      fontWeight: '700',
+      marginTop: 16,
+    },
+    check: {
+      borderBottomWidth: 1,
+      borderColor: colors.border,
+      paddingVertical: 12,
+    },
+    text: {
+      color: colors.text,
+      fontSize: 16,
+    },
+    state: {
+      color: colors.subtitle,
+      fontWeight: '700',
+    },
+    passed: {
+      color: colors.passed,
+    },
+    failed: {
+      color: colors.failed,
+    },
+  });

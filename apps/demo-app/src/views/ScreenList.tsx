@@ -2,7 +2,8 @@ import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { summarize, type GallerySnapshot, type Screen } from '../checks/gallery';
 import { Button } from './Button';
-import { colors, scrollBottomPadding } from './theme';
+import type { Palette } from './palettes';
+import { scrollBottomPadding, useTheme } from './theme';
 
 export function ScreenList({
   platform,
@@ -17,6 +18,7 @@ export function ScreenList({
   onRunAll: () => void;
   onOpen: (screenId: string) => void;
 }) {
+  const styles = useTheme(makeStyles);
   const total = summarize(
     screens.flatMap((screen) => screen.sections),
     snapshot
@@ -69,61 +71,62 @@ export function ScreenList({
   );
 }
 
-const styles = StyleSheet.create({
-  header: {
-    borderBottomWidth: 1,
-    borderColor: colors.border,
-    paddingBottom: 12,
-    paddingHorizontal: 24,
-  },
-  titleRow: {
-    alignItems: 'center',
-    flexDirection: 'row',
-    gap: 12,
-    justifyContent: 'space-between',
-    marginBottom: 6,
-  },
-  title: {
-    color: colors.title,
-    flexShrink: 1,
-    fontSize: 24,
-    fontWeight: '700',
-  },
-  total: {
-    color: colors.subtitle,
-    fontSize: 15,
-  },
-  list: {
-    paddingBottom: scrollBottomPadding,
-    paddingHorizontal: 24,
-  },
-  row: {
-    alignItems: 'center',
-    borderBottomWidth: 1,
-    borderColor: colors.border,
-    flexDirection: 'row',
-    paddingVertical: 14,
-  },
-  name: {
-    flex: 1,
-  },
-  screenTitle: {
-    color: colors.text,
-    fontSize: 18,
-    fontWeight: '600',
-  },
-  sources: {
-    color: colors.subtitle,
-    fontSize: 13,
-  },
-  count: {
-    color: colors.text,
-    fontSize: 16,
-    marginLeft: 12,
-  },
-  failed: {
-    color: colors.failed,
-    fontSize: 13,
-    fontWeight: '700',
-  },
-});
+const makeStyles = (colors: Palette) =>
+  StyleSheet.create({
+    header: {
+      borderBottomWidth: 1,
+      borderColor: colors.border,
+      paddingBottom: 12,
+      paddingHorizontal: 24,
+    },
+    titleRow: {
+      alignItems: 'center',
+      flexDirection: 'row',
+      gap: 12,
+      justifyContent: 'space-between',
+      marginBottom: 6,
+    },
+    title: {
+      color: colors.title,
+      flexShrink: 1,
+      fontSize: 24,
+      fontWeight: '700',
+    },
+    total: {
+      color: colors.subtitle,
+      fontSize: 15,
+    },
+    list: {
+      paddingBottom: scrollBottomPadding,
+      paddingHorizontal: 24,
+    },
+    row: {
+      alignItems: 'center',
+      borderBottomWidth: 1,
+      borderColor: colors.border,
+      flexDirection: 'row',
+      paddingVertical: 14,
+    },
+    name: {
+      flex: 1,
+    },
+    screenTitle: {
+      color: colors.text,
+      fontSize: 18,
+      fontWeight: '600',
+    },
+    sources: {
+      color: colors.subtitle,
+      fontSize: 13,
+    },
+    count: {
+      color: colors.text,
+      fontSize: 16,
+      marginLeft: 12,
+    },
+    failed: {
+      color: colors.failed,
+      fontSize: 13,
+      fontWeight: '700',
+    },
+  });
