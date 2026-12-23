@@ -15,8 +15,8 @@ four native projects, and none of them SHALL be committed. It uses the React
 Native version that expo-desktop supports. `apps/mobile-app` covers the newest
 React Native version.
 
-Current limit: the iOS app runs on an iOS 26 simulator, not on iOS 27, because
-the SDK 54 template does not use the UIScene life cycle. See the
+Current limit: an iOS app built with Xcode 27 runs on an iOS 26 simulator, not on
+iOS 27, because the SDK 54 template does not use the UIScene life cycle. See the
 [iOS section of the app README](../../apps/demo-app/README.md#ios).
 
 #### Scenario: Prebuild for each platform
@@ -36,12 +36,14 @@ check, the error text of a failed check, and the total.
 A check that blocks the JavaScript thread for the time limit or longer fails
 only after it returns.
 
-Each run of an asset download check downloads the bundled image again, for two
-reasons. Both checks pass an MD5 that matches no file. With the real MD5, the
-native module returns the cached file, and the cache stays between app starts.
-The upstream check also creates a new `Asset` from the metadata of the image. On
-Android release builds, `fromModule()` can mark its asset as already downloaded,
-and then the download makes no native call.
+In a build that loads its assets from Metro, each run of an asset download check
+downloads the image again, for two reasons. Both checks pass an MD5 that matches
+no file. With the real MD5, the native module returns the cached file, and the
+cache stays between app starts. The upstream check also creates a new `Asset`
+from the metadata of the image. On Android release builds, `fromModule()` can
+mark its asset as already downloaded, and then the download makes no native
+call. In an iOS or macOS release build, the image is a local file, and the
+native module returns its URI without a download.
 
 #### Scenario: Wrong value
 - **GIVEN** a check whose call returns a value other than the expected one
