@@ -3,7 +3,6 @@ import type { Check } from '../checks/gallery';
 
 export type FileLike<F> = {
   readonly uri: string;
-  readonly name: string;
   readonly exists: boolean;
   create(): void;
   write(content: string | Uint8Array): void | Promise<void>;
@@ -16,7 +15,6 @@ export type FileLike<F> = {
 
 export type DirectoryLike = {
   readonly uri: string;
-  readonly name: string;
   readonly exists: boolean;
   create(): void;
   list(): { readonly name: string }[];
