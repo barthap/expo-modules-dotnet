@@ -4,9 +4,17 @@
     "slug": "desktop-app",
     "scheme": "desktopapp",
     "platforms": [
+      "android",
+      "ios",
       "macos",
       "windows"
     ],
+    "ios": {
+      "bundleIdentifier": "dev.expo.modules.dotnet.desktopapp"
+    },
+    "android": {
+      "package": "dev.expo.modules.dotnet.desktopapp"
+    },
     "macos": {
       "bundleIdentifier": "dev.expo.modules.dotnet.desktopapp"
     },

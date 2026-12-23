@@ -1,6 +1,5 @@
 import { Asset } from 'expo-asset';
 import UpstreamConstants from 'expo-constants';
-import Constants from 'expo-constants-dotnet';
 import {
   add,
   addStatusListener,
@@ -13,6 +12,8 @@ import {
 } from 'example-module';
 import { useEffect, useState } from 'react';
 import { Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+
+import dotnetConstants from './src/dotnetConstants';
 
 type CapabilityKey = 'add' | 'async' | 'record' | 'callback' | 'event' | 'shared' | 'asset';
 
@@ -196,7 +197,13 @@ export default function App() {
     console.log(
       '[expo-constants] upstream sessionId',
       UpstreamConstants.sessionId,
-      UpstreamConstants.sessionId === Constants.sessionId ? 'matches .NET' : 'does not match .NET',
+      ...(dotnetConstants === null
+        ? []
+        : [
+            UpstreamConstants.sessionId === dotnetConstants.sessionId
+              ? 'matches .NET'
+              : 'does not match .NET',
+          ]),
       '| executionEnvironment',
       UpstreamConstants.executionEnvironment,
       '| expoConfig',
@@ -217,19 +224,24 @@ export default function App() {
         <Text style={styles.title}>Expo.ModulesCore {Platform.OS}</Text>
         <Text style={styles.subtitle}>ExampleModule interactive showcase</Text>
         <View style={styles.rows}>
-          <View style={styles.row}>
-            <Text style={styles.label}>Constants</Text>
-            <Text style={styles.value}>
-              {Constants.platform} · app {Constants.nativeAppVersion ?? 'null'} · build{' '}
-              {Constants.nativeBuildVersion ?? 'null'}
-            </Text>
-            <Text style={styles.value}>session {Constants.sessionId}</Text>
-          </View>
+          {dotnetConstants !== null && (
+            <View style={styles.row}>
+              <Text style={styles.label}>Constants</Text>
+              <Text style={styles.value}>
+                {dotnetConstants.platform} · app {dotnetConstants.nativeAppVersion ?? 'null'} ·
+                build {dotnetConstants.nativeBuildVersion ?? 'null'}
+              </Text>
+              <Text style={styles.value}>session {dotnetConstants.sessionId}</Text>
+            </View>
+          )}
           <View style={styles.row}>
             <Text style={styles.label}>Upstream expo-constants</Text>
             <Text style={styles.value}>
-              session {UpstreamConstants.sessionId ?? 'undefined'} (
-              {UpstreamConstants.sessionId === Constants.sessionId ? 'from .NET' : 'not from .NET'})
+              session {UpstreamConstants.sessionId ?? 'undefined'}
+              {dotnetConstants !== null &&
+                (UpstreamConstants.sessionId === dotnetConstants.sessionId
+                  ? ' (from .NET)'
+                  : ' (not from .NET)')}
             </Text>
             <Text style={styles.value}>
               {UpstreamConstants.executionEnvironment} · expoConfig{' '}
