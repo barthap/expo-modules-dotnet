@@ -73,6 +73,24 @@ public sealed partial class FileSystemModule : Module
           .OrderByDescending(root => root.Length)
           .FirstOrDefault();
 
+  /// <summary>
+  /// Returns the drive that contains <paramref name="path"/>, or null when it is not ready. Only
+  /// that drive is probed: a probe of a network drive that does not answer blocks the caller.
+  /// </summary>
+  internal static T? SelectReadyDrive<T>(
+      string path,
+      IReadOnlyList<T> drives,
+      Func<T, string> root,
+      Func<T, bool> isReady,
+      StringComparison comparison
+  )
+      where T : class
+  {
+    var selected = SelectDriveRoot(path, drives.Select(root), comparison);
+    var drive = drives.FirstOrDefault(d => string.Equals(root(d), selected, comparison));
+    return drive is not null && isReady(drive) ? drive : null;
+  }
+
   private long? ReadDrive(Func<DriveInfo, long> read)
   {
     FileSystemPlatform.EnsureSupported();
@@ -82,10 +100,13 @@ public sealed partial class FileSystemModule : Module
       var comparison = OperatingSystem.IsWindows()
           ? StringComparison.OrdinalIgnoreCase
           : StringComparison.Ordinal;
-      var drives = DriveInfo.GetDrives().Where(d => d.IsReady).ToList();
-      var root = SelectDriveRoot(path, drives.Select(d => d.RootDirectory.FullName), comparison);
-      var drive = drives.FirstOrDefault(d =>
-          string.Equals(d.RootDirectory.FullName, root, comparison));
+      var drive = SelectReadyDrive(
+          path,
+          DriveInfo.GetDrives(),
+          d => d.RootDirectory.FullName,
+          d => d.IsReady,
+          comparison
+      );
       return drive is null ? null : read(drive);
     }
     catch (Exception error) when (error is IOException or UnauthorizedAccessException
