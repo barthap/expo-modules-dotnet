@@ -6,13 +6,11 @@ import type { Palette } from './palettes';
 import { scrollBottomPadding, useTheme } from './theme';
 
 export function ScreenList({
-  platform,
   screens,
   snapshot,
   onRunAll,
   onOpen,
 }: {
-  platform: string;
   screens: Screen[];
   snapshot: GallerySnapshot;
   onRunAll: () => void;
@@ -34,14 +32,15 @@ export function ScreenList({
   return (
     <>
       <View style={styles.header}>
-        <View style={styles.titleRow}>
-          <Text style={styles.title}>Demo App · {platform}</Text>
-          <Button title="Run all" testID="run-all" disabled={snapshot.running} onPress={onRunAll} />
-        </View>
         {/* iOS drops the testID of a Text, so an accessible View carries it. */}
-        <View accessible accessibilityLabel={totalText} testID="run-all-result">
+        <View
+          accessible
+          accessibilityLabel={totalText}
+          style={styles.totalView}
+          testID="run-all-result">
           <Text style={styles.total}>{totalText}</Text>
         </View>
+        <Button title="Run all" testID="run-all" disabled={snapshot.running} onPress={onRunAll} />
       </View>
       <ScrollView contentContainerStyle={styles.list}>
         {screens.map((screen) => {
@@ -74,23 +73,16 @@ export function ScreenList({
 const makeStyles = (colors: Palette) =>
   StyleSheet.create({
     header: {
+      alignItems: 'center',
       borderBottomWidth: 1,
       borderColor: colors.border,
+      flexDirection: 'row',
+      gap: 12,
       paddingBottom: 12,
       paddingHorizontal: 24,
     },
-    titleRow: {
-      alignItems: 'center',
-      flexDirection: 'row',
-      gap: 12,
-      justifyContent: 'space-between',
-      marginBottom: 6,
-    },
-    title: {
-      color: colors.title,
-      flexShrink: 1,
-      fontSize: 24,
-      fontWeight: '700',
+    totalView: {
+      flex: 1,
     },
     total: {
       color: colors.subtitle,

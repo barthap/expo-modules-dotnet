@@ -3,8 +3,11 @@ import { BackHandler, Platform, StatusBar, StyleSheet, View } from 'react-native
 
 import { createGallery } from './src/checks/gallery';
 import { modules } from './src/modules';
+import { ApiDetail } from './src/views/ApiDetail';
+import { ApiList } from './src/views/ApiList';
 import { ScreenDetail } from './src/views/ScreenDetail';
 import { ScreenList } from './src/views/ScreenList';
+import { TabBar, type Tab } from './src/views/TabBar';
 import type { Palette } from './src/views/palettes';
 import { useTheme } from './src/views/theme';
 
@@ -13,40 +16,61 @@ const gallery = createGallery({ screens: modules, platform: Platform.OS, log: co
 export default function App() {
   const { statusBarStyle, styles } = useTheme(makeStyles);
   const snapshot = useSyncExternalStore(gallery.subscribe, gallery.getSnapshot);
-  const [openScreenId, setOpenScreenId] = useState<string | null>(null);
-  const openScreen = modules.find((screen) => screen.id === openScreenId);
+  const [tab, setTab] = useState<Tab>('tests');
+  const [openId, setOpenId] = useState<string | null>(null);
+  const openScreen = modules.find((screen) => screen.id === openId);
+  const close = () => setOpenId(null);
 
   // The Android back button closes an open screen instead of the app.
   useEffect(() => {
-    if (openScreenId === null) {
+    if (openId === null) {
       return;
     }
     const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
-      setOpenScreenId(null);
+      setOpenId(null);
       return true;
     });
     return () => subscription.remove();
-  }, [openScreenId]);
+  }, [openId]);
 
-  return (
-    <View style={styles.root}>
-      <StatusBar barStyle={statusBarStyle} />
-      {openScreen ? (
+  function content() {
+    if (openScreen) {
+      return tab === 'apis' && openScreen.Interactive ? (
+        <ApiDetail
+          title={openScreen.title}
+          Interactive={openScreen.Interactive}
+          onBack={close}
+        />
+      ) : (
         <ScreenDetail
           screen={openScreen}
           snapshot={snapshot}
           onRun={() => void gallery.run(openScreen.sections)}
-          onBack={() => setOpenScreenId(null)}
+          onBack={close}
         />
-      ) : (
-        <ScreenList
-          platform={Platform.OS}
-          screens={modules}
-          snapshot={snapshot}
-          onRunAll={() => void gallery.runAll()}
-          onOpen={setOpenScreenId}
-        />
-      )}
+      );
+    }
+    return (
+      <>
+        <TabBar platform={Platform.OS} tab={tab} onChange={setTab} />
+        {tab === 'tests' ? (
+          <ScreenList
+            screens={modules}
+            snapshot={snapshot}
+            onRunAll={() => void gallery.runAll()}
+            onOpen={setOpenId}
+          />
+        ) : (
+          <ApiList screens={modules.filter((screen) => screen.Interactive)} onOpen={setOpenId} />
+        )}
+      </>
+    );
+  }
+
+  return (
+    <View style={styles.root}>
+      <StatusBar barStyle={statusBarStyle} />
+      {content()}
     </View>
   );
 }

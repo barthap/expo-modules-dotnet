@@ -1,4 +1,7 @@
+import type { ComponentType } from 'react';
+
 import type { Screen } from './checks/gallery';
+import { CoreScreen } from './interactive/CoreScreen';
 import { coreScreen } from './screens/core';
 import { sectionsOf } from './sources/apiSource';
 import { assetSources } from './sources/asset';
@@ -6,11 +9,12 @@ import { constantsSources } from './sources/constants';
 import { cryptoSources } from './sources/crypto';
 import { fileSystemSources } from './sources/fileSystem';
 
-export type DemoModule = Screen;
+// Both tabs read this list. A module without `Interactive` has checks only.
+export type DemoModule = Screen & { Interactive?: ComponentType };
 
-// The order of the screens in the list.
+// The order of the screens in both lists.
 export const modules: DemoModule[] = [
-  coreScreen,
+  { ...coreScreen, Interactive: CoreScreen },
   { id: 'asset', title: 'Asset', sections: sectionsOf('asset', assetSources) },
   { id: 'constants', title: 'Constants', sections: sectionsOf('constants', constantsSources) },
   { id: 'crypto', title: 'Crypto', sections: sectionsOf('crypto', cryptoSources) },

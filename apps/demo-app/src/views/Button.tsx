@@ -7,11 +7,14 @@ export function Button({
   title,
   onPress,
   disabled = false,
+  compact = false,
   testID,
 }: {
   title: string;
   onPress: () => void;
   disabled?: boolean;
+  // Leaves more room for a title next to the button.
+  compact?: boolean;
   testID?: string;
 }) {
   const styles = useTheme(makeStyles);
@@ -25,6 +28,7 @@ export function Button({
       onPress={onPress}
       style={({ pressed }) => [
         styles.button,
+        compact && styles.compact,
         pressed && styles.pressed,
         disabled && styles.disabled,
       ]}
@@ -45,6 +49,9 @@ const makeStyles = (colors: Palette) =>
       minHeight: 36,
       minWidth: 96,
       paddingHorizontal: 14,
+    },
+    compact: {
+      minWidth: 72,
     },
     pressed: {
       backgroundColor: colors.buttonPressed,

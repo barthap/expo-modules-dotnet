@@ -7,6 +7,7 @@ import {
   type Screen,
 } from '../checks/gallery';
 import { Button } from './Button';
+import { DetailHeader } from './DetailHeader';
 import type { Palette } from './palettes';
 import { scrollBottomPadding, useTheme } from './theme';
 
@@ -32,11 +33,15 @@ export function ScreenDetail({
 
   return (
     <>
-      <View style={styles.header}>
-        <Button title="Back" testID="back" onPress={onBack} />
-        <Text style={styles.title}>{screen.title}</Text>
-        <Button title="Run" testID="run" disabled={snapshot.running} onPress={onRun} />
-      </View>
+      <DetailHeader title={screen.title} onBack={onBack}>
+        <Button
+          title="Run"
+          testID="run"
+          compact
+          disabled={snapshot.running}
+          onPress={onRun}
+        />
+      </DetailHeader>
       <ScrollView contentContainerStyle={styles.sections}>
         {screen.sections.map((section) => (
           <View key={section.id}>
@@ -82,21 +87,6 @@ export function ScreenDetail({
 
 const makeStyles = (colors: Palette) =>
   StyleSheet.create({
-    header: {
-      alignItems: 'center',
-      borderBottomWidth: 1,
-      borderColor: colors.border,
-      flexDirection: 'row',
-      gap: 12,
-      paddingBottom: 12,
-      paddingHorizontal: 24,
-    },
-    title: {
-      color: colors.title,
-      flex: 1,
-      fontSize: 20,
-      fontWeight: '700',
-    },
     sections: {
       paddingBottom: scrollBottomPadding,
       paddingHorizontal: 24,
