@@ -57,6 +57,10 @@ and then the download makes no native call.
 
 ### Requirement: Demo Sections Name Their Source
 
+The list SHALL have one entry for each module or package. The features of the
+core SHALL be sections of the Core entry, so that the list shows at one level
+what the app covers.
+
 Each section SHALL say whether upstream Expo or .NET answers its calls. A
 platform file SHALL import only packages whose native module exists on that
 platform. On macOS, asset, constants, crypto, and file system SHALL have one

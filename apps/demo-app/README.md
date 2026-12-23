@@ -1,15 +1,17 @@
 # Demo App
 
 One Expo app for Android, iOS, macOS, and Windows, on Expo SDK 54 and React
-Native 0.81. It is a gallery: one screen per feature, real calls, and a pass or
-fail result for each check. [`docs/specs/demo-app.md`](../../docs/specs/demo-app.md) has the
+Native 0.81. It is a gallery: one screen per module or package, real calls, and
+a pass or fail result for each check. [`docs/specs/demo-app.md`](../../docs/specs/demo-app.md) has the
 requirements.
 
-The screens are Functions, Records, Callbacks, Events, Shared objects, Buffers,
-Errors, Asset, Constants, Crypto, and File system. Open a screen and press "Run",
-or press "Run all". No check runs at startup.
+The screens are Core, Asset, Constants, Crypto, and File system. Core has one
+section for each core feature: Functions, Records, Callbacks, Events, Shared
+objects, Buffers, and Errors. Open a screen and press "Run", or press "Run all".
+No check runs at startup.
 
-When you add a core feature, add a check to this app.
+When you add a core feature, add a check for it to a section of the Core screen,
+or add a section.
 
 ## Sources
 
@@ -17,7 +19,7 @@ Each section on a screen says whether upstream Expo or .NET answers its calls.
 
 | Screens | Android, iOS | macOS | Windows |
 | --- | --- | --- | --- |
-| Functions to Errors | `example-module` | `example-module` | `example-module` |
+| Core | `example-module` | `example-module` | `example-module` |
 | Asset, Constants | upstream | upstream and `*-dotnet` | upstream import, answered by `*-dotnet` |
 | Crypto, File system | upstream | upstream and `*-dotnet` | `*-dotnet` |
 
