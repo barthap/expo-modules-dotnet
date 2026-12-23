@@ -2,17 +2,17 @@ import { useEffect, useState, useSyncExternalStore } from 'react';
 import { BackHandler, Platform, StyleSheet, View } from 'react-native';
 
 import { createGallery } from './src/checks/gallery';
-import { screens } from './src/screens';
+import { modules } from './src/modules';
 import { ScreenDetail } from './src/views/ScreenDetail';
 import { ScreenList } from './src/views/ScreenList';
 import { colors } from './src/views/theme';
 
-const gallery = createGallery({ screens, platform: Platform.OS, log: console.log });
+const gallery = createGallery({ screens: modules, platform: Platform.OS, log: console.log });
 
 export default function App() {
   const snapshot = useSyncExternalStore(gallery.subscribe, gallery.getSnapshot);
   const [openScreenId, setOpenScreenId] = useState<string | null>(null);
-  const openScreen = screens.find((screen) => screen.id === openScreenId);
+  const openScreen = modules.find((screen) => screen.id === openScreenId);
 
   // The Android back button closes an open screen instead of the app.
   useEffect(() => {
@@ -38,7 +38,7 @@ export default function App() {
       ) : (
         <ScreenList
           platform={Platform.OS}
-          screens={screens}
+          screens={modules}
           snapshot={snapshot}
           onRunAll={() => void gallery.runAll()}
           onOpen={setOpenScreenId}

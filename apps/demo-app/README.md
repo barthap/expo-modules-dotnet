@@ -23,7 +23,7 @@ Each section on a screen says whether upstream Expo or .NET answers its calls.
 | Asset, Constants | upstream | upstream and `*-dotnet` | upstream import, answered by `*-dotnet` |
 | Crypto, File system | upstream | upstream and `*-dotnet` | `*-dotnet` |
 
-Platform files such as `src/screens/crypto.windows.ts` select the imports.
+Platform files such as `src/sources/crypto.windows.ts` select the imports.
 
 On Windows, `metro.config.js` calls `withDotnetModules` from
 `expo-modules-dotnet/metro`. It sends the upstream `expo-asset` and
