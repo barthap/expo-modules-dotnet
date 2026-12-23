@@ -43,8 +43,12 @@ declare class ExampleModuleType extends DotnetModule<ExampleModuleEvents> {
   echoCounter(counter: ExampleCounter): ExampleCounter;
   makeCounter(start: number): ExampleCounter;
   describeUser(user: ExampleUser): ExampleUserSummary;
+  divide(dividend: number, divisor: number): number;
+  divideAsync(dividend: number, divisor: number): Promise<number>;
   emitStatusAsync(label: string): Promise<void>;
   getMessageAsync(): Promise<string>;
+  invertBytes(target: Uint8Array): void;
+  joinBytes(first: Uint8Array, second: Uint8Array): ArrayBuffer;
   readonly ready: boolean;
   transformWithCallback(value: string, callback: (value: string) => string): string;
 }
@@ -95,4 +99,29 @@ export function makeCounter(start: number): ExampleCounter {
 
 export function echoCounter(counter: ExampleCounter): ExampleCounter {
   return nativeModule.echoCounter(counter);
+}
+
+/** Inverts every byte of `target` in place. */
+export function invertBytes(target: Uint8Array): void {
+  nativeModule.invertBytes(target);
+}
+
+/** Returns a new buffer with the bytes of `first`, then the bytes of `second`. */
+export function joinBytes(first: Uint8Array, second: Uint8Array): ArrayBuffer {
+  return nativeModule.joinBytes(first, second);
+}
+
+/** Throws an error with code `ERR_DIVISION_BY_ZERO` when `divisor` is zero. */
+export function divide(dividend: number, divisor: number): number {
+  return nativeModule.divide(dividend, divisor);
+}
+
+/** Rejects with an error with code `ERR_DIVISION_BY_ZERO` when `divisor` is zero. */
+export function divideAsync(dividend: number, divisor: number): Promise<number> {
+  return nativeModule.divideAsync(dividend, divisor);
+}
+
+/** Reads the `ready` constant. */
+export function isReady(): boolean {
+  return nativeModule.ready;
 }

@@ -291,8 +291,12 @@ declare class ExampleModuleType extends DotnetModule<ExampleModuleEvents> {
   echoCounter(counter: ExampleCounter): ExampleCounter;
   makeCounter(start: number): ExampleCounter;
   describeUser(user: ExampleUser): ExampleUserSummary;
+  divide(dividend: number, divisor: number): number;
+  divideAsync(dividend: number, divisor: number): Promise<number>;
   emitStatusAsync(label: string): Promise<void>;
   getMessageAsync(): Promise<string>;
+  invertBytes(target: Uint8Array): void;
+  joinBytes(first: Uint8Array, second: Uint8Array): ArrayBuffer;
   readonly ready: boolean;
   transformWithCallback(value: string, callback: (value: string) => string): string;
 }
@@ -1221,6 +1225,22 @@ copies, and `Retain` gives a second owner. `Allocate` and `CopyFrom` create a
 view in C#, for example to return one. There is no indexer: every access to
 JavaScript-backed bytes is one bridge call on the JavaScript thread.
 
+`Uint8Array` has one byte per element, so `WithBytes` is enough to change it in
+place:
+
+```csharp
+// packages/example-module/dotnet/ExampleModule/ExampleMathModule.cs
+  [JS]
+  public void InvertBytes(Uint8Array target) =>
+      target.WithBytes(bytes =>
+      {
+        for (var index = 0; index < bytes.Length; index++)
+        {
+          bytes[index] = (byte)~bytes[index];
+        }
+      });
+```
+
 Rules for a borrowed span:
 
 - The span is valid only inside the callback. To keep the data, call
@@ -1437,6 +1457,25 @@ try {
 Showcase.failWithCodeAsync('blank').catch((error) => {
   console.log(error.code); // 'ERR_INVALID_LABEL'
 });
+```
+
+The example module rejects a zero divisor the same way. `divide` throws, and
+`divideAsync`, which calls `Divide` after an `await`, rejects with code
+`ERR_DIVISION_BY_ZERO`:
+
+```csharp
+// packages/example-module/dotnet/ExampleModule/ExampleMathModule.cs
+  [JS]
+  public double Divide(double dividend, double divisor)
+  {
+    if (divisor == 0)
+    {
+      throw new DivisionByZeroException();
+    }
+    return dividend / divisor;
+  }
+// ...
+public sealed class DivisionByZeroException() : CodedException("Cannot divide by zero.");
 ```
 
 ### Codes
