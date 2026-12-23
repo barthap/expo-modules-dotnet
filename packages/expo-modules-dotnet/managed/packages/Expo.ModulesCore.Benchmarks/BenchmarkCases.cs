@@ -36,7 +36,7 @@ internal static class BenchmarkCases
     }
   }
 
-  private static List<BenchmarkCase> Build()
+  internal static List<BenchmarkCase> Build()
   {
     var cases = new List<BenchmarkCase>
     {
@@ -131,7 +131,7 @@ internal static class BenchmarkCases
           $"m.resetReceived(); var a = {value};",
           $"m.{take}(a)",
           $"{Native}.{control}(a)",
-          $"m.receivedCount() === {expectedCount} && m.receivedChecksum() === {expectedChecksum}"));
+          ReceivedVerify(expectedCount, expectedChecksum)));
 
   private static BenchmarkCase RoundTrip(string name, string call, string expected) =>
       new(name, BenchmarkDirection.RoundTrip, "", $"m.{call}", $"{Native}.{call}", $"m.{call} === {expected}");
@@ -166,7 +166,7 @@ internal static class BenchmarkCases
         $"m.resetReceived(); var a = {Native}.{make};",
         $"m.take{shape}(a)",
         $"{Native}.take{shape}(a)",
-        $"m.receivedCount() === {expectedCount} && m.receivedChecksum() === {expectedChecksum}"));
+        ReceivedVerify(expectedCount, expectedChecksum)));
     cases.Add(new BenchmarkCase(
         name,
         BenchmarkDirection.Return,
@@ -175,6 +175,10 @@ internal static class BenchmarkCases
         $"{Native}.{make}",
         ReturnVerify(shape, make)));
   }
+
+  // JavaScript needs a decimal point. The current culture can write a comma instead.
+  private static string ReceivedVerify(int count, double checksum) =>
+      FormattableString.Invariant($"m.receivedCount() === {count} && m.receivedChecksum() === {checksum}");
 
   private static string ReturnVerify(string shape, string make) => shape switch
   {
