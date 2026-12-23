@@ -27,6 +27,11 @@ const pairs: [keyof Palette, keyof Palette][] = [
 ];
 
 describe.each(Object.entries(palettes))('%s palette', (_name, colors) => {
+  it('has a status bar style that shows on the background', () => {
+    const light = luminance(colors.background) > 0.5;
+    expect(colors.statusBarStyle).toBe(light ? 'dark-content' : 'light-content');
+  });
+
   it.each(pairs)('%s is readable on %s', (text, surface) => {
     expect(contrast(colors[text], colors[surface])).toBeGreaterThanOrEqual(4.5);
   });

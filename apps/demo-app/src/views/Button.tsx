@@ -44,7 +44,6 @@ const makeStyles = (colors: Palette) =>
       alignItems: 'center',
       backgroundColor: colors.button,
       borderRadius: 6,
-      flexShrink: 0,
       justifyContent: 'center',
       minHeight: 36,
       minWidth: 96,
