@@ -21,15 +21,34 @@ or add a section. Add its controls to `src/interactive/CoreScreen.tsx`.
 
 For a new module:
 
-1. Write its checks in `src/screens/`.
-2. Add its source files in `src/sources/`: `<module>.ts` for Android and iOS,
-   `<module>.macos.ts`, and `<module>.windows.ts`. Each one lists the
-   implementations of its platform, with the API and the checks. Import only
-   packages whose native module exists on that platform.
-3. Write its interactive screen in `src/interactive/`. `SourceScreen` shows the
+1. Add its packages to `package.json`: the upstream package in the version for
+   Expo SDK 54, and the `*-dotnet` package as `workspace:*`. Run `pnpm install`
+   at the repo root.
+2. When Windows uses the upstream import, add the name of the upstream package
+   to the `substitute` list in `metro.config.js`. The `*-dotnet` package must
+   declare that name in `dotnet.substitutions` of its
+   `expo-module.config.json`, or Metro stops with an error. When Windows imports
+   the `*-dotnet` package by name, change nothing here.
+3. Write its checks in `src/screens/`.
+4. Write the type of the API that the interactive screen calls. When the checks
+   take the API as a parameter, put the type in their file, as in
+   `cryptoChecks.ts`. When the checks import the package themselves, put the
+   type in `src/sources/apiSource.ts`, as for `AssetApi`.
+5. Add `src/sources/<module>.ts` with the list of implementations, each with its
+   API and its checks. When a platform needs other imports, add
+   `<module>.macos.ts` or `<module>.windows.ts`. A platform without its own file
+   uses `<module>.ts`. Import only packages whose native module exists on that
+   platform. When Windows uses the upstream import, add a check to the Windows
+   file that .NET answers, as in `asset.windows.ts`.
+6. Write its interactive screen in `src/interactive/`. `SourceScreen` shows the
    source, and `controls.tsx` has the fields, choices, and results.
-4. Add one entry to `src/modules.ts`, with the checks and the interactive
-   screen. Both tabs read this list.
+7. Add one entry to `src/modules.ts`, with the checks and the interactive
+   screen. Both tabs read this list. Use the same screen ID in three places: the
+   `id` of the entry, its `sectionsOf` call, and the `screenId` of
+   `SourceScreen`.
+8. Build the native app again for each platform, because the native folders are
+   generated. Run `pnpm prebuild --platform <platform> --clean` and then the run
+   script of the platform. See [Common Commands](#common-commands).
 
 ## Sources
 
@@ -78,6 +97,9 @@ has the platform notes.
 On Android, prebuild prints a warning that `userInterfaceStyle` needs
 `expo-system-ui`. The warning is expected. The app follows the dark mode setting
 without that package.
+
+On Android, after a change of the mode while the app runs, the icons of the
+status bar can keep the old color for some seconds.
 
 Current limits on macOS, with "Keyboard navigation" turned on in the system
 settings:
