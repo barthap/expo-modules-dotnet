@@ -39,9 +39,12 @@ check, the error text of a failed check, and the total.
 A check that blocks the JavaScript thread for the time limit or longer fails
 only after it returns.
 
-Each run of the upstream asset check creates a new `Asset` from the metadata of
-the bundled image. On Android release builds, `fromModule()` can mark the asset
-as already downloaded, and then the download makes no native call.
+Each run of an asset download check downloads the bundled image again, for two
+reasons. Both checks pass an MD5 that matches no file. With the real MD5, the
+native module returns the cached file, and the cache stays between app starts.
+The upstream check also creates a new `Asset` from the metadata of the image. On
+Android release builds, `fromModule()` can mark its asset as already downloaded,
+and then the download makes no native call.
 
 #### Scenario: Wrong value
 - **GIVEN** a check whose call returns a value other than the expected one
