@@ -5,12 +5,11 @@
   "main": "index.ts",
   "expo": {
     "autolinking": {
-      "android": {
-        "exclude": [
-          "@expo/dom-webview",
-          "@expo/log-box"
-        ]
-      }
+      "exclude": [
+        "@expo/dom-webview",
+        "@expo/log-box",
+        "expo-modules-jsi"
+      ]
     }
   },
   "scripts": {
