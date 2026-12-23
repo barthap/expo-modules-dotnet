@@ -148,6 +148,16 @@ public sealed class ExampleModuleShowcaseTests
   }
 
   [Fact]
+  public void JoinBytesReadsOnlyTheViews()
+  {
+    var result = Evaluate(
+        "const backing = new Uint8Array([9, 1, 2, 9]); " +
+        "new Uint8Array(module.joinBytes(backing.subarray(1, 3), new Uint8Array([3]))).join()"
+    );
+    Assert.Equal("1,2,3", result);
+  }
+
+  [Fact]
   public void JoinBytesAcceptsTheSameArrayTwice()
   {
     var result = Evaluate(

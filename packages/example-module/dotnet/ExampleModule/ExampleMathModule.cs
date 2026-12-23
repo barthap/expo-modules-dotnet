@@ -68,8 +68,8 @@ public sealed partial class ExampleMathModule : Module
         }
       });
 
-  // Copies one input at a time, so two borrows of JavaScript bytes never overlap. Both arguments
-  // can be views of the same bytes.
+  // A lambda cannot capture a span, so each input is copied to an array first. Both arguments can
+  // be views of the same bytes.
   [JS]
   public ArrayBuffer JoinBytes(Uint8Array first, Uint8Array second)
   {
