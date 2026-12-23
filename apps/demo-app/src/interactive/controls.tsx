@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 
+import { useFocusFallback } from '../views/keyboard';
 import type { Palette } from '../views/palettes';
 import { useTheme } from '../views/theme';
 import { runAction, type ActionState } from './action';
@@ -34,11 +35,13 @@ export function Field({
   multiline?: boolean;
 }) {
   const styles = useTheme(makeStyles);
+  const focusFallback = useFocusFallback();
 
   return (
     <View style={styles.row}>
       <Text style={styles.label}>{label}</Text>
       <TextInput
+        {...focusFallback}
         accessibilityLabel={accessibilityLabel}
         autoCapitalize="none"
         autoCorrect={false}
@@ -66,11 +69,12 @@ export function Choice<T extends string>({
   testID: string;
 }) {
   const styles = useTheme(makeStyles);
+  const focusFallback = useFocusFallback();
 
   return (
     <View style={styles.row}>
       <Text style={styles.label}>{label}</Text>
-      <View style={styles.options}>
+      <View {...focusFallback} style={styles.options}>
         {options.map((option) => {
           const selected = option === value;
           return (

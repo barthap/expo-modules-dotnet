@@ -1,20 +1,29 @@
+import type { RefObject } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text } from 'react-native';
 
 import { sourcesOf, type Screen } from '../checks/gallery';
+import { focusView, useKeptPosition } from './keyboard';
 import type { Palette } from './palettes';
 import { scrollBottomPadding, useTheme } from './theme';
 
 export function ApiList({
   screens,
+  focusedId,
+  position,
   onOpen,
 }: {
   screens: Screen[];
+  // The row that gets the focus when the list appears.
+  focusedId: string | null;
+  // The scroll position. It outlives the list, which is gone while a screen is open.
+  position: RefObject<number>;
   onOpen: (screenId: string) => void;
 }) {
   const styles = useTheme(makeStyles);
+  const keptPosition = useKeptPosition(position);
 
   return (
-    <ScrollView contentContainerStyle={styles.list}>
+    <ScrollView {...keptPosition} contentContainerStyle={styles.list}>
       {screens.map((screen) => {
         const sources = sourcesOf(screen);
         return (
@@ -23,6 +32,7 @@ export function ApiList({
             accessibilityLabel={[screen.title, ...sources].join(', ')}
             accessibilityRole="button"
             onPress={() => onOpen(screen.id)}
+            ref={screen.id === focusedId ? focusView : undefined}
             style={styles.row}
             testID={`open-api-${screen.id}`}>
             <Text style={styles.screenTitle}>{screen.title}</Text>

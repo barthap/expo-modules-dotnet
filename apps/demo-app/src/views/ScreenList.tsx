@@ -1,3 +1,4 @@
+import type { RefObject } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import {
@@ -7,21 +8,29 @@ import {
   type Screen,
 } from '../checks/gallery';
 import { Button } from './Button';
+import { focusView, useKeptPosition } from './keyboard';
 import type { Palette } from './palettes';
 import { scrollBottomPadding, useTheme } from './theme';
 
 export function ScreenList({
   screens,
+  focusedId,
+  position,
   snapshot,
   onRunAll,
   onOpen,
 }: {
   screens: Screen[];
+  // The row that gets the focus when the list appears.
+  focusedId: string | null;
+  // The scroll position. It outlives the list, which is gone while a screen is open.
+  position: RefObject<number>;
   snapshot: GallerySnapshot;
   onRunAll: () => void;
   onOpen: (screenId: string) => void;
 }) {
   const styles = useTheme(makeStyles);
+  const keptPosition = useKeptPosition(position);
   const total = summarize(
     screens.flatMap((screen) => screen.sections),
     snapshot
@@ -47,7 +56,7 @@ export function ScreenList({
         </View>
         <Button title="Run all" testID="run-all" disabled={snapshot.running} onPress={onRunAll} />
       </View>
-      <ScrollView contentContainerStyle={styles.list}>
+      <ScrollView {...keptPosition} contentContainerStyle={styles.list}>
         {screens.map((screen) => {
           const summary = summarize(screen.sections, snapshot);
           const sources = sourcesOf(screen);
@@ -59,6 +68,7 @@ export function ScreenList({
               accessibilityLabel={[screen.title, count, failed].filter(Boolean).join(', ')}
               accessibilityRole="button"
               onPress={() => onOpen(screen.id)}
+              ref={screen.id === focusedId ? focusView : undefined}
               style={styles.row}
               testID={`open-${screen.id}`}>
               <View style={styles.name}>

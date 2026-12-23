@@ -1,5 +1,6 @@
 import { Pressable, StyleSheet, Text } from 'react-native';
 
+import { useFocusFallback } from './keyboard';
 import type { Palette } from './palettes';
 import { useTheme } from './theme';
 
@@ -21,9 +22,11 @@ export function Button({
   testID?: string;
 }) {
   const styles = useTheme(makeStyles);
+  const focusFallback = useFocusFallback();
 
   return (
     <Pressable
+      {...focusFallback}
       accessibilityLabel={label}
       accessibilityRole="button"
       accessibilityState={{ disabled }}

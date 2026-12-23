@@ -1,10 +1,11 @@
-import { useEffect, useState, useSyncExternalStore } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { BackHandler, Platform, StatusBar, StyleSheet, View } from 'react-native';
 
 import { createGallery } from './src/checks/gallery';
 import { modules } from './src/modules';
 import { ApiDetail } from './src/views/ApiDetail';
 import { ApiList } from './src/views/ApiList';
+import { escapeProps } from './src/views/keyboard';
 import { ScreenDetail } from './src/views/ScreenDetail';
 import { ScreenList } from './src/views/ScreenList';
 import { TabBar, type Tab } from './src/views/TabBar';
@@ -18,8 +19,20 @@ export default function App() {
   const snapshot = useSyncExternalStore(gallery.subscribe, gallery.getSnapshot);
   const [tab, setTab] = useState<Tab>('tests');
   const [openId, setOpenId] = useState<string | null>(null);
+  const [closedId, setClosedId] = useState<string | null>(null);
+  const listPosition = useRef(0);
   const openScreen = modules.find((screen) => screen.id === openId);
-  const close = () => setOpenId(null);
+  const close = () => {
+    setClosedId(openId);
+    setOpenId(null);
+  };
+  const changeTab = (next: Tab) => {
+    if (next !== tab) {
+      setClosedId(null);
+      listPosition.current = 0;
+      setTab(next);
+    }
+  };
 
   // The Android back button closes an open screen instead of the app.
   useEffect(() => {
@@ -52,23 +65,30 @@ export default function App() {
     }
     return (
       <>
-        <TabBar platform={Platform.OS} tab={tab} onChange={setTab} />
+        <TabBar platform={Platform.OS} tab={tab} onChange={changeTab} />
         {tab === 'tests' ? (
           <ScreenList
             screens={modules}
+            focusedId={closedId}
+            position={listPosition}
             snapshot={snapshot}
             onRunAll={() => void gallery.runAll()}
             onOpen={setOpenId}
           />
         ) : (
-          <ApiList screens={modules} onOpen={setOpenId} />
+          <ApiList
+            screens={modules}
+            focusedId={closedId}
+            position={listPosition}
+            onOpen={setOpenId}
+          />
         )}
       </>
     );
   }
 
   return (
-    <View style={styles.root}>
+    <View {...(openScreen && escapeProps(close))} style={styles.root}>
       <StatusBar barStyle={statusBarStyle} />
       {content()}
     </View>

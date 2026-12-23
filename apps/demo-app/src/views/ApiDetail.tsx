@@ -3,11 +3,11 @@ import {
   Keyboard,
   KeyboardAvoidingView,
   Platform,
-  ScrollView,
   StyleSheet,
 } from 'react-native';
 
 import { DetailHeader } from './DetailHeader';
+import { DetailScroll } from './DetailScroll';
 import { scrollBottomPadding } from './theme';
 
 export function ApiDetail({
@@ -30,12 +30,13 @@ export function ApiDetail({
       <KeyboardAvoidingView
         behavior={Platform.OS === 'android' && keyboardOpen ? 'padding' : undefined}
         style={styles.body}>
-        <ScrollView
+        <DetailScroll
+          title={title}
           automaticallyAdjustKeyboardInsets
           contentContainerStyle={styles.content}
           keyboardShouldPersistTaps="handled">
           <Interactive />
-        </ScrollView>
+        </DetailScroll>
       </KeyboardAvoidingView>
     </>
   );

@@ -1,4 +1,4 @@
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
 
 import {
   checkTestId,
@@ -8,6 +8,7 @@ import {
 } from '../checks/gallery';
 import { Button } from './Button';
 import { DetailHeader } from './DetailHeader';
+import { DetailScroll } from './DetailScroll';
 import type { Palette } from './palettes';
 import { scrollBottomPadding, useTheme } from './theme';
 
@@ -42,7 +43,7 @@ export function ScreenDetail({
           onPress={onRun}
         />
       </DetailHeader>
-      <ScrollView contentContainerStyle={styles.sections}>
+      <DetailScroll title={screen.title} contentContainerStyle={styles.sections}>
         {screen.sections.map((section) => (
           <View key={section.id}>
             <Text style={styles.sectionTitle}>
@@ -80,7 +81,7 @@ export function ScreenDetail({
             })}
           </View>
         ))}
-      </ScrollView>
+      </DetailScroll>
     </>
   );
 }
