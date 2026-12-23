@@ -70,9 +70,10 @@ export function createGallery({
     listeners.forEach((listener) => listener());
   }
 
-  async function run(sections: Section[]): Promise<boolean> {
+  // Resolves to the results of this run, or to nothing when another run is active.
+  async function run(sections: Section[]): Promise<Summary | undefined> {
     if (snapshot.running) {
-      return false;
+      return undefined;
     }
     try {
       update(
@@ -86,10 +87,11 @@ export function createGallery({
           update(true, { [id]: await runCheck(check, timeLimitMs) });
         }
       }
+      // Read the results now: a listener of the last update can start the next run.
+      return summarize(sections, snapshot);
     } finally {
       update(false);
     }
-    return true;
   }
 
   return {
@@ -104,8 +106,9 @@ export function createGallery({
       await run(sections);
     },
     async runAll() {
-      if (await run(allSections)) {
-        const { passed, failed, total } = summarize(allSections, snapshot);
+      const summary = await run(allSections);
+      if (summary) {
+        const { passed, failed, total } = summary;
         log(`[DemoApp] platform=${platform} passed=${passed} failed=${failed} total=${total}`);
       }
     },
@@ -120,22 +123,22 @@ function testIds(sections: Section[]): string[] {
 
 function runCheck(check: Check, timeLimitMs: number): Promise<CheckState> {
   return new Promise((resolve) => {
+    const timedOut: CheckState = {
+      status: 'failed',
+      error: `no result after ${timeLimitMs / 1000} s`,
+    };
+    const start = Date.now();
     // Only the first call of resolve counts, so a late result changes nothing.
-    const fail = (error: unknown) => resolve({ status: 'failed', error: errorText(error) });
-    const timer = setTimeout(
-      () => fail(new Error(`no result after ${timeLimitMs / 1000} s`)),
-      timeLimitMs
-    );
+    const timer = setTimeout(() => resolve(timedOut), timeLimitMs);
+    // The timer cannot fire while a check blocks the JS thread, so measure the time too.
+    const settle = (state: CheckState) => {
+      clearTimeout(timer);
+      resolve(Date.now() - start >= timeLimitMs ? timedOut : state);
+    };
     // The executor turns a sync throw into a rejection.
     new Promise<void>((done) => done(check.run())).then(
-      () => {
-        clearTimeout(timer);
-        resolve({ status: 'passed' });
-      },
-      (error) => {
-        clearTimeout(timer);
-        fail(error);
-      }
+      () => settle({ status: 'passed' }),
+      (error) => settle({ status: 'failed', error: errorText(error) })
     );
   });
 }

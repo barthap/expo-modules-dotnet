@@ -125,6 +125,30 @@ describe('time limit', () => {
     expect(state('stuck')).toEqual({ status: 'failed', error: 'no result after 2 s' });
   });
 
+  // While a check blocks the JS thread, the timer cannot fire. setSystemTime moves the clock
+  // and runs no timer, as a blocking call does.
+  const block = () => {
+    vi.setSystemTime(Date.now() + 15_000);
+  };
+
+  it.each<[string, Check['run']]>([
+    ['synchronous', block],
+    ['asynchronous', async () => block()],
+    [
+      'throwing',
+      () => {
+        block();
+        throw new Error('broken');
+      },
+    ],
+  ])('fails a %s check that blocks past its limit', async (_, run) => {
+    const { gallery, sections, state } = setup([check('blocking', run), check('next')]);
+    await gallery.run(sections);
+
+    expect(state('blocking')).toEqual({ status: 'failed', error: 'no result after 15 s' });
+    expect(state('next')).toEqual({ status: 'passed' });
+  });
+
   it.each(['resolve', 'reject'] as const)('ignores a late %s', async (outcome) => {
     const unhandled = vi.fn();
     process.on('unhandledRejection', unhandled);
@@ -205,6 +229,37 @@ describe('runs', () => {
 
     await gallery.runAll();
     expect(log.mock.calls).toEqual([['[DemoApp] platform=macos passed=1 failed=1 total=2']]);
+  });
+
+  it('logs the results of its run when a listener starts the next one', async () => {
+    const { gallery, log } = setup([check('ok'), check('bad', fail(new Error('x')))]);
+    let next: Promise<void> | undefined;
+    gallery.subscribe(() => {
+      if (!gallery.getSnapshot().running) {
+        next ??= gallery.runAll();
+      }
+    });
+    await gallery.runAll();
+    await next;
+
+    const line = '[DemoApp] platform=macos passed=1 failed=1 total=2';
+    expect(log.mock.calls).toEqual([[line], [line]]);
+  });
+
+  it('can run again after a subscriber throws', async () => {
+    const run = vi.fn();
+    const { gallery, sections, state } = setup([check('ok', run)]);
+    const unsubscribe = gallery.subscribe(() => {
+      unsubscribe();
+      throw new Error('subscriber');
+    });
+
+    await expect(gallery.run(sections)).rejects.toThrow('subscriber');
+    expect(gallery.getSnapshot().running).toBe(false);
+
+    await gallery.run(sections);
+    expect(run).toHaveBeenCalledTimes(1);
+    expect(state('ok')).toEqual({ status: 'passed' });
   });
 });
 
