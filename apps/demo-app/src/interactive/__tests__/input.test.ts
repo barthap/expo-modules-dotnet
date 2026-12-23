@@ -72,6 +72,11 @@ describe('errorText', () => {
     expect(errorText(new TypeError())).toBe('TypeError');
   });
 
+  it('shows the name and the code of an error that has no message', () => {
+    const error = Object.assign(new Error(), { code: 'ERR_UNEXPECTED' });
+    expect(errorText(error)).toBe('Error (ERR_UNEXPECTED)');
+  });
+
   it('shows a thrown string as it is', () => {
     expect(errorText('Broken')).toBe('Broken');
   });

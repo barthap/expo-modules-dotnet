@@ -119,6 +119,46 @@ describe('createFileStore', () => {
     await expect(store.read('b.txt')).resolves.toBe('two');
   });
 
+  // On upstream iOS and macOS, `File.create` removes a folder that has the name, with its files.
+  it.each([
+    ['create', (store: ReturnType<typeof createFileStore>) => store.create('b.txt')],
+    ['copy', (store: ReturnType<typeof createFileStore>) => store.copy('a.txt', 'b.txt')],
+    ['rename', (store: ReturnType<typeof createFileStore>) => store.rename('a.txt', 'b.txt')],
+  ])('does not let %s take the name of a folder', async (_, change) => {
+    const { api, store, files } = await storeWith({ 'a.txt': 'one' });
+    new api.Directory(folder, 'b.txt').create();
+
+    await expect(change(store)).rejects.toThrow('A file or folder with the name "b.txt" exists.');
+
+    expect([...files.keys()]).toEqual([`${folder}a.txt`]);
+  });
+
+  it('does not write a file that was removed, and says that it is gone', async () => {
+    const { api, store, files } = await storeWith({ 'a.txt': 'one' });
+    new api.File(folder, 'a.txt').delete();
+
+    await expect(store.save('a.txt', 'two')).rejects.toThrow(
+      new InputError('The file "a.txt" is gone. It was not saved.')
+    );
+
+    expect([...files.keys()]).toEqual([]);
+  });
+
+  // A file can disappear between the list call and the size read.
+  it('lists a file that has no size', async () => {
+    const { api } = await storeWith({ 'a.txt': 'one' });
+    class StaleDirectory extends api.Directory {
+      list() {
+        return [...super.list(), { name: 'gone.txt' }];
+      }
+    }
+
+    expect(createFileStore({ ...api, Directory: StaleDirectory }).list()).toEqual([
+      { name: 'a.txt', size: 3 },
+      { name: 'gone.txt', size: null },
+    ]);
+  });
+
   it('rejects the read of a missing file', async () => {
     const { store } = await storeWith({ 'a.txt': 'one' });
 

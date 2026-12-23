@@ -15,11 +15,12 @@ export function createFileStore({ Directory, File, Paths }: InteractiveFileSyste
     return new File(folder().uri, name);
   }
 
-  // The target of a change. An existing file stays as it is.
+  // The target of a change. What has the name stays as it is. `File.exists` is false for a folder,
+  // and `File.create` removes a folder on upstream iOS and macOS.
   function newFileAt(name: string) {
     const file = fileAt(name);
-    if (file.exists) {
-      throw new InputError(`A file with the name "${name}" exists.`);
+    if (file.exists || new Directory(folder().uri, name).exists) {
+      throw new InputError(`A file or folder with the name "${name}" exists.`);
     }
     return file;
   }
@@ -47,7 +48,12 @@ export function createFileStore({ Directory, File, Paths }: InteractiveFileSyste
       return fileAt(name).text();
     },
     async save(name: string, text: string) {
-      await fileAt(name).write(text);
+      const file = fileAt(name);
+      // `write` would create the file again.
+      if (!file.exists) {
+        throw new InputError(`The file "${name}" is gone. It was not saved.`);
+      }
+      await file.write(text);
     },
     async copy(name: string, newName: string) {
       checkFileName(name);

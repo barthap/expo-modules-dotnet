@@ -32,9 +32,9 @@ export function errorText(error: unknown): string {
     return checkErrorText(error);
   }
   const { code } = error as Error & { code?: string };
-  const message = checkErrorText(error);
   // An error with no message would show as an empty line.
-  return code ? `${message} (${code})` : message || error.name;
+  const message = checkErrorText(error) || error.name;
+  return code ? `${message} (${code})` : message;
 }
 
 // Some platforms send no error text for an image that does not load.
