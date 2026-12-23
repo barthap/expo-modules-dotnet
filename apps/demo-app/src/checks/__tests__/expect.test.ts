@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { expectEqual, expectError, expectMatch } from '../expect';
+import { expectEqual, expectError, expectMatch, expectThrow } from '../expect';
 
 describe('expectEqual', () => {
   it.each([
@@ -98,5 +98,27 @@ describe('expectError', () => {
     ['resolves', () => Promise.resolve()],
   ])('fails for an action that %s', async (_, action) => {
     await expect(expectError(action)).rejects.toThrow(new Error('expected an error, got none'));
+  });
+});
+
+describe('expectThrow', () => {
+  it('returns the thrown value', () => {
+    const error = new Error('boom');
+    const thrown = expectThrow(() => {
+      throw error;
+    });
+    expect(thrown).toBe(error);
+  });
+
+  it('fails when nothing is thrown', () => {
+    expect(() => expectThrow(() => 1)).toThrow('expected a synchronous error, got none');
+  });
+
+  // Vitest fails the run when the rejection stays unhandled.
+  it('fails for a rejected promise', async () => {
+    expect(() => expectThrow(() => Promise.reject(new Error('late')))).toThrow(
+      'expected a synchronous error, got none'
+    );
+    await new Promise((resolve) => setTimeout(resolve, 0));
   });
 });

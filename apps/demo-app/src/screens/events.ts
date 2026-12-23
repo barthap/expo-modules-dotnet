@@ -33,15 +33,18 @@ export const eventsScreen: Screen = {
             const removedPayloads: string[] = [];
             const keptPayloads: string[] = [];
             const removed = addStatusListener((payload) => removedPayloads.push(payload));
-            const kept = addStatusListener((payload) => keptPayloads.push(payload));
             try {
-              removed.remove();
-              await emitStatusAsync('gallery');
-              expectEqual(removedPayloads, []);
-              expectEqual(keptPayloads.length, 1);
+              const kept = addStatusListener((payload) => keptPayloads.push(payload));
+              try {
+                removed.remove();
+                await emitStatusAsync('gallery');
+                expectEqual(removedPayloads, []);
+                expectEqual(keptPayloads.length, 1);
+              } finally {
+                kept.remove();
+              }
             } finally {
               removed.remove();
-              kept.remove();
             }
           },
         },

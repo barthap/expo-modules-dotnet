@@ -23,6 +23,20 @@ export async function expectError(action: () => unknown): Promise<unknown> {
   throw new Error('expected an error, got none');
 }
 
+/**
+ * Returns the value that the action throws before it returns. A rejected promise
+ * does not count.
+ */
+export function expectThrow(action: () => unknown): unknown {
+  try {
+    // Handles a rejection, so that a returned promise does not leave an unhandled one.
+    Promise.resolve(action()).catch(() => {});
+  } catch (error) {
+    return error;
+  }
+  throw new Error('expected a synchronous error, got none');
+}
+
 function mismatch(expected: string, actual: unknown): Error {
   return new Error(`expected ${expected}, got ${format(actual)}`);
 }

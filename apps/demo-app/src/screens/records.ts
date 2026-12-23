@@ -27,7 +27,9 @@ export const recordsScreen: Screen = {
           title: 'The result is not the input object',
           run: () => {
             const input = { name: 'Ada', age: 37 };
-            expectEqual(describeUser(input) === input, false);
+            const result = describeUser(input);
+            expectEqual(result.name, 'Ada');
+            expectEqual(result === input, false);
           },
         },
       ],

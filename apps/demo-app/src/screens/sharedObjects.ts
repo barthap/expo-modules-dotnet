@@ -6,7 +6,7 @@ import {
   type ExampleCounter,
 } from 'example-module';
 
-import { expectEqual, expectError, expectMatch } from '../checks/expect';
+import { expectEqual, expectMatch, expectThrow } from '../checks/expect';
 import type { Screen } from '../checks/gallery';
 
 async function withCounter(
@@ -69,10 +69,10 @@ export const sharedObjectsScreen: Screen = {
         {
           id: 'released',
           title: 'A released counter throws',
-          run: async () => {
+          run: () => {
             const counter = createCounter(0);
             counter.release();
-            const error = await expectError(() => counter.increment(1));
+            const error = expectThrow(() => counter.increment(1));
             expectMatch((error as Error).message, /not an active shared object/);
           },
         },

@@ -2,7 +2,7 @@ import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { summarize, type GallerySnapshot, type Screen } from '../checks/gallery';
 import { Button } from './Button';
-import { colors } from './theme';
+import { colors, scrollBottomPadding } from './theme';
 
 export function ScreenList({
   platform,
@@ -22,10 +22,12 @@ export function ScreenList({
     snapshot
   );
 
+  const notRun = total.total - total.passed - total.failed;
   const totalText =
-    total.passed + total.failed === 0
+    notRun === total.total
       ? 'Not run yet'
-      : `All checks: ${total.passed} passed, ${total.failed} failed`;
+      : `All checks: ${total.passed} passed, ${total.failed} failed` +
+        (notRun > 0 ? `, ${notRun} not run` : '');
 
   return (
     <>
@@ -43,20 +45,22 @@ export function ScreenList({
         {screens.map((screen) => {
           const summary = summarize(screen.sections, snapshot);
           const sources = [...new Set(screen.sections.map((section) => section.source))];
+          const count = `${summary.passed}/${summary.total}`;
+          const failed = summary.failed > 0 ? 'FAILED' : '';
           return (
             <Pressable
               key={screen.id}
+              accessibilityLabel={[screen.title, count, failed].filter(Boolean).join(', ')}
               accessibilityRole="button"
               onPress={() => onOpen(screen.id)}
-              style={styles.row}>
+              style={styles.row}
+              testID={`open-${screen.id}`}>
               <View style={styles.name}>
                 <Text style={styles.screenTitle}>{screen.title}</Text>
                 <Text style={styles.sources}>{sources.join(' · ')}</Text>
               </View>
-              <Text style={styles.count}>
-                {summary.passed}/{summary.total}
-              </Text>
-              <Text style={styles.failed}>{summary.failed > 0 ? 'FAILED' : ''}</Text>
+              <Text style={styles.count}>{count}</Text>
+              <Text style={styles.failed}>{failed}</Text>
             </Pressable>
           );
         })}
@@ -75,11 +79,13 @@ const styles = StyleSheet.create({
   titleRow: {
     alignItems: 'center',
     flexDirection: 'row',
+    gap: 12,
     justifyContent: 'space-between',
     marginBottom: 6,
   },
   title: {
     color: colors.title,
+    flexShrink: 1,
     fontSize: 24,
     fontWeight: '700',
   },
@@ -88,7 +94,7 @@ const styles = StyleSheet.create({
     fontSize: 15,
   },
   list: {
-    paddingBottom: 24,
+    paddingBottom: scrollBottomPadding,
     paddingHorizontal: 24,
   },
   row: {

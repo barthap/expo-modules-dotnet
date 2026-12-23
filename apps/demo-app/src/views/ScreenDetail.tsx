@@ -7,7 +7,7 @@ import {
   type Screen,
 } from '../checks/gallery';
 import { Button } from './Button';
-import { colors } from './theme';
+import { colors, scrollBottomPadding } from './theme';
 
 const stateWords: Record<CheckState['status'], string> = {
   idle: 'NOT RUN',
@@ -30,9 +30,9 @@ export function ScreenDetail({
   return (
     <>
       <View style={styles.header}>
-        <Button title="Back" onPress={onBack} />
+        <Button title="Back" testID="back" onPress={onBack} />
         <Text style={styles.title}>{screen.title}</Text>
-        <Button title="Run" disabled={snapshot.running} onPress={onRun} />
+        <Button title="Run" testID="run" disabled={snapshot.running} onPress={onRun} />
       </View>
       <ScrollView contentContainerStyle={styles.sections}>
         {screen.sections.map((section) => (
@@ -94,7 +94,7 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   sections: {
-    paddingBottom: 24,
+    paddingBottom: scrollBottomPadding,
     paddingHorizontal: 24,
   },
   sectionTitle: {
