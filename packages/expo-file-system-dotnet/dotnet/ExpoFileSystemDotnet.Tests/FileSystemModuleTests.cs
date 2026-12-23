@@ -132,4 +132,41 @@ public sealed class FileSystemModuleTests
         FileSystemModule.SelectDriveRoot(@"C:\x", [@"C:\", @"D:\"], StringComparison.OrdinalIgnoreCase)
     );
   }
+
+  [Theory]
+  [InlineData(true, @"C:\")]
+  [InlineData(false, null)]
+  public void OnlyTheDriveOfThePathIsProbed(bool ready, string? expected)
+  {
+    var probed = new List<string>();
+
+    var drive = FileSystemModule.SelectReadyDrive(
+        @"C:\x",
+        [@"C:\", @"Z:\"],
+        root => root,
+        root =>
+        {
+          probed.Add(root);
+          return ready;
+        },
+        StringComparison.OrdinalIgnoreCase
+    );
+
+    Assert.Equal(expected, drive);
+    Assert.Equal([@"C:\"], probed);
+  }
+
+  [Fact]
+  public void AShorterRootDoesNotReplaceADriveThatIsNotReady()
+  {
+    var drive = FileSystemModule.SelectReadyDrive(
+        "/Volumes/Data/x",
+        ["/", "/Volumes/Data"],
+        root => root,
+        root => root == "/",
+        StringComparison.Ordinal
+    );
+
+    Assert.Null(drive);
+  }
 }
