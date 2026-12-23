@@ -1,6 +1,11 @@
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
-import { summarize, type GallerySnapshot, type Screen } from '../checks/gallery';
+import {
+  sourcesOf,
+  summarize,
+  type GallerySnapshot,
+  type Screen,
+} from '../checks/gallery';
 import { Button } from './Button';
 import type { Palette } from './palettes';
 import { scrollBottomPadding, useTheme } from './theme';
@@ -45,7 +50,7 @@ export function ScreenList({
       <ScrollView contentContainerStyle={styles.list}>
         {screens.map((screen) => {
           const summary = summarize(screen.sections, snapshot);
-          const sources = [...new Set(screen.sections.map((section) => section.source))];
+          const sources = sourcesOf(screen);
           const count = `${summary.passed}/${summary.total}`;
           const failed = summary.failed > 0 ? 'FAILED' : '';
           return (

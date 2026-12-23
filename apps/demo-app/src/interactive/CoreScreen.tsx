@@ -286,7 +286,6 @@ function Errors() {
   const [divisor, setDivisor] = useState('0');
   const [quotient, run] = useAction<number>();
   const [asyncQuotient, runAsync] = useAction<number>();
-  const styles = useTheme(makeStyles);
   const numbers = () =>
     [parseNumber(dividend, 'Dividend'), parseNumber(divisor, 'Divisor')] as const;
 
@@ -294,21 +293,20 @@ function Errors() {
     <Group title="Errors">
       <Field label="Dividend" value={dividend} onChange={setDividend} testID="api-core-dividend" />
       <Field label="Divisor" value={divisor} onChange={setDivisor} testID="api-core-divisor" />
-      <View style={styles.actions}>
-        <Button
-          title="Divide"
-          testID="api-core-divide"
-          disabled={quotient.status === 'running'}
-          onPress={() => run(() => divide(...numbers()))}
-        />
-        <Button
-          title="Divide async"
-          testID="api-core-divide-async"
-          disabled={asyncQuotient.status === 'running'}
-          onPress={() => runAsync(() => divideAsync(...numbers()))}
-        />
-      </View>
+      {/* Each result is under its button: both calls give the same text. */}
+      <Button
+        title="Divide"
+        testID="api-core-divide"
+        disabled={quotient.status === 'running'}
+        onPress={() => run(() => divide(...numbers()))}
+      />
       <Result state={quotient} testID="api-core-divide-result" />
+      <Button
+        title="Divide async"
+        testID="api-core-divide-async"
+        disabled={asyncQuotient.status === 'running'}
+        onPress={() => runAsync(() => divideAsync(...numbers()))}
+      />
       <Result state={asyncQuotient} testID="api-core-divide-async-result" />
     </Group>
   );

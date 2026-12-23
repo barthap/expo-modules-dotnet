@@ -49,6 +49,11 @@ describe('errorText', () => {
     expect(errorText(new Error('Broken'))).toBe('Broken');
   });
 
+  // An empty line looks like a button that does nothing.
+  it('shows the name of an error that has no message and no code', () => {
+    expect(errorText(new TypeError())).toBe('TypeError');
+  });
+
   it('shows a thrown string as it is', () => {
     expect(errorText('Broken')).toBe('Broken');
   });

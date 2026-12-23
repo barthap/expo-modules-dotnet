@@ -1,4 +1,5 @@
 // No `react-native` import here: the unit tests load this file.
+import { errorText as checkErrorText } from '../checks/gallery';
 
 // Its message is for the user. A screen shows it and makes no native call.
 export class InputError extends Error {}
@@ -25,15 +26,13 @@ export function hexBytes(bytes: Uint8Array): string {
   return Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join(' ');
 }
 
+// The text of a check error, with the code that the user needs to look it up.
 export function errorText(error: unknown): string {
-  if (error instanceof Error) {
-    const { code } = error as Error & { code?: string };
-    return code ? `${error.message} (${code})` : error.message;
+  if (!(error instanceof Error)) {
+    return checkErrorText(error);
   }
-  try {
-    return String(error);
-  } catch {
-    // An object without a prototype cannot become a string.
-    return Object.prototype.toString.call(error);
-  }
+  const { code } = error as Error & { code?: string };
+  const message = checkErrorText(error);
+  // An error with no message would show as an empty line.
+  return code ? `${message} (${code})` : message || error.name;
 }

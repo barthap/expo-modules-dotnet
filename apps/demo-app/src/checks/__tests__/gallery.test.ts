@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { checkTestId, createGallery, summarize } from '../gallery';
+import { checkTestId, createGallery, sourcesOf, summarize } from '../gallery';
 import type { Check, Screen, Section } from '../gallery';
 
 function check(id: string, run: Check['run'] = () => {}): Check {
@@ -19,6 +19,21 @@ function setup(checks: Check[], timeLimitMs?: number) {
   const state = (id: string) => gallery.getSnapshot().states[checkTestId('s', id)];
   return { gallery, sections, log, state };
 }
+
+describe('sourcesOf', () => {
+  it('names each source of a screen once, in the order of the sections', () => {
+    const sections: Section[] = [
+      { ...section('a', []), source: 'upstream Expo' },
+      section('b', []),
+      section('c', []),
+    ];
+
+    expect(sourcesOf({ id: 'screen', title: 'Screen', sections })).toEqual([
+      'upstream Expo',
+      '.NET',
+    ]);
+  });
+});
 
 function deferred() {
   let resolve!: () => void;

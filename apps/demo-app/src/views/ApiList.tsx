@@ -1,6 +1,6 @@
 import { Pressable, ScrollView, StyleSheet, Text } from 'react-native';
 
-import type { Screen } from '../checks/gallery';
+import { sourcesOf, type Screen } from '../checks/gallery';
 import type { Palette } from './palettes';
 import { scrollBottomPadding, useTheme } from './theme';
 
@@ -16,7 +16,7 @@ export function ApiList({
   return (
     <ScrollView contentContainerStyle={styles.list}>
       {screens.map((screen) => {
-        const sources = [...new Set(screen.sections.map((section) => section.source))];
+        const sources = sourcesOf(screen);
         return (
           <Pressable
             key={screen.id}
