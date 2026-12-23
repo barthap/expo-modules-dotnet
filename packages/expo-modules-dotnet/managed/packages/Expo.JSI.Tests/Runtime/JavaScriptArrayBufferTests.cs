@@ -155,10 +155,10 @@ public sealed class JavaScriptArrayBufferTests
   }
 
   [Theory]
-  [InlineData("function () { throw new RangeError('out of memory'); }", "out of memory")]
-  [InlineData("function () { return {}; }", "did not return an ArrayBuffer")]
-  [InlineData("function () { return new Original(1); }", "a buffer of another length")]
-  public void FailedCopyIsAStructuredError(string constructor, string expectedMessage)
+  [InlineData("function () { throw new RangeError('out of memory'); }", "out of memory", typeof(JavaScriptException))]
+  [InlineData("function () { return {}; }", "did not return an ArrayBuffer", typeof(InvalidOperationException))]
+  [InlineData("function () { return new Original(1); }", "a buffer of another length", typeof(InvalidOperationException))]
+  public void FailedCopyIsAStructuredError(string constructor, string expectedMessage, Type expectedType)
   {
     using var fixture = HermesRuntimeFixture.Create();
     fixture.CopyMutableBuffersForTesting();
@@ -170,13 +170,58 @@ public sealed class JavaScriptArrayBufferTests
           $"globalThis.Original = ArrayBuffer; globalThis.ArrayBuffer = {constructor}; true",
           "replace-constructor.js"
       );
-      var error = Assert.ThrowsAny<Exception>(() => storage.AsValue(runtime));
+      var error = Assert.Throws(expectedType, () => storage.AsValue(runtime));
       Assert.Contains(expectedMessage, error.Message);
 
       using var restored = fixture.Evaluate("globalThis.ArrayBuffer = Original; true", "restore.js");
       using var value = storage.AsValue(runtime);
       using var copy = value.Ref.AsArrayBuffer().Retain();
       Assert.Equal(2, copy.ByteLength);
+      return true;
+    });
+  }
+
+  [Fact]
+  public void CopySurvivesDisposalOfTheWrapperInsideTheConstructor()
+  {
+    using var fixture = HermesRuntimeFixture.Create();
+    fixture.CopyMutableBuffersForTesting();
+    var storage = JavaScriptMutableBuffer.CopyFrom([6, 7, 8]);
+    var trackedBefore = 0u;
+
+    fixture.Runtime.Execute(runtime =>
+    {
+      using var global = runtime.Global();
+      using var dispose = runtime.CreateHostFunction(
+          "disposeStorage",
+          0,
+          static (callbackRuntime, _, _, state) =>
+          {
+            ((JavaScriptMutableBuffer)state).Dispose();
+            return callbackRuntime.CreateUndefined();
+          },
+          storage
+      );
+      using var disposeValue = dispose.AsValue();
+      global.SetProperty("disposeStorage", disposeValue);
+      using var replaced = fixture.Evaluate(
+          "globalThis.Original = ArrayBuffer; " +
+          "globalThis.ArrayBuffer = function (length) { disposeStorage(); return new Original(length); }; true",
+          "dispose-in-constructor.js"
+      );
+
+      trackedBefore = fixture.Counters.OwnedValuesTracked;
+      var linkedBefore = fixture.Counters.OwnedValuesCreatedLinked;
+      using (var value = storage.AsValue(runtime))
+      {
+        Assert.Equal(linkedBefore + 1, fixture.Counters.OwnedValuesCreatedLinked);
+        Assert.Equal(trackedBefore + 1, fixture.Counters.OwnedValuesTracked);
+        global.SetProperty("copiedBuffer", value);
+      }
+
+      Assert.Equal(trackedBefore, fixture.Counters.OwnedValuesTracked);
+      Assert.Throws<ObjectDisposedException>(() => _ = storage.ByteLength);
+      Assert.Equal("6,7,8", ReadBytes(fixture, "copiedBuffer"));
       return true;
     });
   }

@@ -313,7 +313,10 @@ runtime teardown.
 
 The guard is a check at each `Expo.JSI` call site of a bridge entry that can run
 JavaScript, matched by runtime on the borrowing thread. A new wrapper operation
-that can run JavaScript needs the same check and its own test row.
+that can run JavaScript needs the same check and its own test row. The one
+exception is `JavaScriptMutableBuffer.AsValue` in a host without
+MutableBuffer-backed ArrayBuffers (see `#### Scenario: The host has no
+MutableBuffer-backed ArrayBuffer`).
 
 #### Scenario: A byte callback blocks JavaScript on its runtime
 - **GIVEN** a retained JavaScript-backed `JavaScriptArrayBuffer` and a
@@ -390,6 +393,9 @@ that can run JavaScript needs the same check and its own test row.
   error
 - **AND** when the copy comes back to C#, `TryGetMutableBuffer` SHALL report no
   native backing
+- **AND** the conversion SHALL stay allowed while a byte callback of a
+  JavaScript-backed buffer runs, although a global `ArrayBuffer` constructor
+  that a script replaced would then run JavaScript
 - **AND** a testhost hook SHALL cover this conversion on every platform, and
   only the testhost build SHALL contain the hook
 
@@ -397,6 +403,14 @@ The JSI ABI of react-native-windows does not implement
 `jsi::Runtime::createArrayBuffer`: the call stops the process, so the bridge
 cannot detect the gap at run time. A patch of react-native-windows was rejected,
 because every app would need it.
+
+The conversion has no borrow guard, because a generated method with a span
+parameter and a span return encodes its result inside the borrow, and a guard
+would break it. This is safe: the bytes are in native storage before the
+constructor runs, and the borrowed span is not read again. The built-in
+constructor runs no script. Module code that borrows bytes itself SHOULD convert
+buffers after the callback, because its span is not protected from a replaced
+constructor.
 
 ### Requirement: Weak Object Wrapper
 

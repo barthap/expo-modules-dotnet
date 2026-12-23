@@ -1179,7 +1179,9 @@ families, and `Dispose`. A JavaScript-backed view SHALL check, each time it
 fetches its bytes, that the buffer is attached where the engine can tell and
 that its length did not change. While a callback borrows JavaScript-backed
 storage, no JavaScript SHALL run on that runtime (see `### Requirement:
-Low-Level ArrayBuffer Wrappers` in `managed-jsi-wrappers.md`). No reflection
+Low-Level ArrayBuffer Wrappers` in `managed-jsi-wrappers.md`, whose `####
+Scenario: The host has no MutableBuffer-backed ArrayBuffer` is the one
+exception). No reflection
 SHALL be used to create a view.
 
 Element access is a callback that lends a span, not an indexer as on upstream

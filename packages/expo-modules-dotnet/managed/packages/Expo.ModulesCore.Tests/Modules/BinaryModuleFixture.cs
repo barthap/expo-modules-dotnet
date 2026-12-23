@@ -32,6 +32,9 @@ public sealed class GeneratedBinaryModule
   public ReadOnlySpan<byte> ReturnView() => returnedBytes;
 
   [JS]
+  public ReadOnlySpan<byte> SkipFirst(ReadOnlySpan<byte> bytes) => bytes[1..];
+
+  [JS]
   public Memory<byte> MutableSlice(Memory<byte> value)
   {
     value.Span[1] = 42;
