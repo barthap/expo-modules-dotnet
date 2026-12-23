@@ -1,6 +1,8 @@
 import type { Screen } from '../checks/gallery';
+import { assetScreen } from './asset';
 import { buffersScreen } from './buffers';
 import { callbacksScreen } from './callbacks';
+import { constantsScreen } from './constants';
 import { errorsScreen } from './errors';
 import { eventsScreen } from './events';
 import { functionsScreen } from './functions';
@@ -16,4 +18,6 @@ export const screens: Screen[] = [
   sharedObjectsScreen,
   buffersScreen,
   errorsScreen,
+  assetScreen,
+  constantsScreen,
 ];
