@@ -15,7 +15,8 @@ export const assetUpstreamChecks: Check[] = [
     title: 'downloadAsync() returns a local file URI',
     run: async () => {
       const { name, type, hash, uri, width, height } = sampleAsset();
-      // fromModule() caches its asset, so a new one makes every run download again.
+      // On Android release builds, fromModule() can mark its asset as already downloaded.
+      // A new asset makes every run download.
       const asset = new Asset({ name, type, hash, uri, width, height });
       await asset.downloadAsync();
       expectMatch(asset.localUri as string, localFileUri);
