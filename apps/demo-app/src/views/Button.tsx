@@ -5,12 +5,15 @@ import { useTheme } from './theme';
 
 export function Button({
   title,
+  label = title,
   onPress,
   disabled = false,
   compact = false,
   testID,
 }: {
   title: string;
+  // The name for screen readers, when the title alone does not say what it acts on.
+  label?: string;
   onPress: () => void;
   disabled?: boolean;
   // Leaves more room for a title next to the button.
@@ -21,7 +24,7 @@ export function Button({
 
   return (
     <Pressable
-      accessibilityLabel={title}
+      accessibilityLabel={label}
       accessibilityRole="button"
       accessibilityState={{ disabled }}
       disabled={disabled}

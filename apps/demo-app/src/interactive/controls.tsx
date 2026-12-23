@@ -20,12 +20,14 @@ export function Group({ title, children }: { title: string; children: ReactNode 
 
 export function Field({
   label,
+  accessibilityLabel = label,
   value,
   onChange,
   testID,
   multiline = false,
 }: {
   label: string;
+  accessibilityLabel?: string;
   value: string;
   onChange: (value: string) => void;
   testID: string;
@@ -37,7 +39,7 @@ export function Field({
     <View style={styles.row}>
       <Text style={styles.label}>{label}</Text>
       <TextInput
-        accessibilityLabel={label}
+        accessibilityLabel={accessibilityLabel}
         autoCapitalize="none"
         autoCorrect={false}
         multiline={multiline}

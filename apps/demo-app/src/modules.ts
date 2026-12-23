@@ -5,6 +5,7 @@ import { AssetScreen } from './interactive/AssetScreen';
 import { ConstantsScreen } from './interactive/ConstantsScreen';
 import { CoreScreen } from './interactive/CoreScreen';
 import { CryptoScreen } from './interactive/CryptoScreen';
+import { FileSystemScreen } from './interactive/FileSystemScreen';
 import { coreScreen } from './screens/core';
 import { sectionsOf } from './sources/apiSource';
 import { assetSources } from './sources/asset';
@@ -12,8 +13,8 @@ import { constantsSources } from './sources/constants';
 import { cryptoSources } from './sources/crypto';
 import { fileSystemSources } from './sources/fileSystem';
 
-// Both tabs read this list. A module without `Interactive` has checks only.
-export type DemoModule = Screen & { Interactive?: ComponentType };
+// Both tabs read this list.
+export type DemoModule = Screen & { Interactive: ComponentType };
 
 // The order of the screens in both lists.
 export const modules: DemoModule[] = [
@@ -40,5 +41,6 @@ export const modules: DemoModule[] = [
     id: 'file-system',
     title: 'File system',
     sections: sectionsOf('file-system', fileSystemSources),
+    Interactive: FileSystemScreen,
   },
 ];

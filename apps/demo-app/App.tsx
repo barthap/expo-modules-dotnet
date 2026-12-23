@@ -35,7 +35,7 @@ export default function App() {
 
   function content() {
     if (openScreen) {
-      return tab === 'apis' && openScreen.Interactive ? (
+      return tab === 'apis' ? (
         <ApiDetail
           title={openScreen.title}
           Interactive={openScreen.Interactive}
@@ -61,7 +61,7 @@ export default function App() {
             onOpen={setOpenId}
           />
         ) : (
-          <ApiList screens={modules.filter((screen) => screen.Interactive)} onOpen={setOpenId} />
+          <ApiList screens={modules} onOpen={setOpenId} />
         )}
       </>
     );

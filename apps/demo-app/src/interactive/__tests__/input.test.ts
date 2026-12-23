@@ -1,6 +1,14 @@
 import { describe, expect, it } from 'vitest';
 
-import { errorText, hexBytes, imageErrorText, InputError, parseInteger, parseNumber } from '../input';
+import {
+  checkFileName,
+  errorText,
+  hexBytes,
+  imageErrorText,
+  InputError,
+  parseInteger,
+  parseNumber,
+} from '../input';
 
 describe('parseNumber', () => {
   it('reads a decimal number with a dot', () => {
@@ -28,6 +36,16 @@ describe('parseInteger', () => {
   it.each(['1.5', '-1', '1025', ''])('rejects %j and names the field', (text) => {
     expect(() => parseInteger(text, 'Count', 0, 1024)).toThrow(InputError);
     expect(() => parseInteger(text, 'Count', 0, 1024)).toThrow(/Count/);
+  });
+});
+
+describe('checkFileName', () => {
+  it.each(['a.txt', 'zażółć.txt'])('accepts %j', (name) => {
+    expect(checkFileName(name)).toBe(name);
+  });
+
+  it.each(['', '  ', '.', '..', '../a.txt', 'a/b', 'a\\b'])('rejects %j', (name) => {
+    expect(() => checkFileName(name)).toThrow(InputError);
   });
 });
 

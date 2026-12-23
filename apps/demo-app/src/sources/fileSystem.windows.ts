@@ -7,12 +7,14 @@ import {
 import { fileSystemChecks, type InteractiveFileSystemApi } from '../screens/fileSystemChecks';
 import type { ApiSource } from './apiSource';
 
+const dotnet = { Directory: DotnetDirectory, File: DotnetFile, Paths: DotnetPaths };
+
 export const fileSystemSources: ApiSource<InteractiveFileSystemApi>[] = [
   {
     id: 'dotnet',
     title: 'expo-file-system-dotnet',
     source: '.NET',
-    api: { Directory: DotnetDirectory, File: DotnetFile, Paths: DotnetPaths },
-    checks: fileSystemChecks({ Directory: DotnetDirectory, File: DotnetFile, Paths: DotnetPaths }),
+    api: dotnet,
+    checks: fileSystemChecks(dotnet),
   },
 ];

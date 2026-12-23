@@ -42,3 +42,13 @@ export function imageErrorText(error: unknown): string {
   const failure = 'The image did not load';
   return error ? `${failure}: ${errorText(error)}` : `${failure}.`;
 }
+
+// A path in the name would let a call change a file outside the folder of the screen.
+export function checkFileName(name: string): string {
+  if (name.trim() === '' || name === '.' || name === '..' || /[/\\]/.test(name)) {
+    throw new InputError(
+      'A file name cannot be empty, ".", or "..", and cannot contain "/" or "\\".'
+    );
+  }
+  return name;
+}
