@@ -18,7 +18,9 @@ React Native version.
 Current limit: an SDK 54 app that is built with Xcode 27 stops at launch on an
 iOS 27 simulator, and works on an iOS 26 simulator. The SDK 54 template does not
 use the UIScene life cycle that the iOS 27 SDK requires. See Apple,
-"Transitioning to the UIKit scene-based life cycle".
+"Transitioning to the UIKit scene-based life cycle". Also, `pnpm ios` fails with
+Xcode 27.3, because Expo CLI 54 needs `Simulator.app`. A build with Xcode or
+`xcodebuild` works.
 
 #### Scenario: Prebuild for each platform
 - **GIVEN** a clean checkout with installed dependencies
@@ -30,14 +32,15 @@ use the UIScene life cycle that the iOS 27 SDK requires. See Apple,
 
 Each demo check SHALL compare the result of a real call with an expected value.
 A check SHALL fail when it throws, when a value differs, or when it does not
-finish in its time limit. A second run of a check SHALL make the call again. A call
-that only returns is not a pass. The gallery
-SHALL show the state of each check, the error text of a failed check, and the
-total.
+finish in its time limit. A second run of a check SHALL make the call again. A
+call that only returns is not a pass. The gallery SHALL show the state of each
+check, the error text of a failed check, and the total.
+
+A check that blocks the JavaScript thread fails only after it returns.
 
 Each run of the upstream asset check creates a new `Asset` from the metadata of
-the bundled image. Upstream keeps a downloaded instance and then makes no native
-call.
+the bundled image. On Android release builds, `fromModule()` can mark the asset
+as already downloaded, and then the download makes no native call.
 
 #### Scenario: Wrong value
 - **GIVEN** a check whose call returns a value other than the expected one

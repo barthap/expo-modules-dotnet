@@ -9,7 +9,7 @@ The screens are Functions, Records, Callbacks, Events, Shared objects, Buffers,
 Errors, Asset, Constants, Crypto, and File system. Open a screen and press "Run",
 or press "Run all". No check runs at startup.
 
-A new core feature adds a check to this app.
+When you add a core feature, add a check to this app.
 
 ## Sources
 
@@ -32,10 +32,11 @@ package by name.
 ## Results For Tools
 
 - `testID`s: `run-all`, `run-all-result`, `open-<screen>`, `run`, `back`, and
-  `check-<section>-<check>`.
+  `check-<section>-<check>`. A `check-` ID exists only while its screen is open.
 - "Run all" logs one line when it ends:
   `[DemoApp] platform=<os> passed=<n> failed=<n> total=<n>`.
-- The total text also shows `, <n> not run` while some checks have no result.
+- Before the first run, the total text is `Not run yet`. After that, it also
+  shows `, <n> not run` while some checks have no result.
 
 ## Native Folders
 
@@ -44,6 +45,18 @@ The `android/`, `ios/`, `macos/`, and `windows/` folders are not committed.
 from the SDK 54 template (`expo-desktop-template-bare-minimum`, pinned as a dev
 dependency), and the config plugins in `app.json` add everything else. Do not
 edit the generated folders by hand: change a plugin and run prebuild again.
+
+## Prerequisites
+
+All platforms need the .NET 10 SDK, Node.js, and pnpm. Run `pnpm install` at the
+repo root first.
+
+- macOS and iOS: a Mac with Xcode and CocoaPods.
+- Android: the Android SDK and the NDK. Set `ANDROID_HOME` or
+  `ANDROID_SDK_ROOT`. The link step uses the newest NDK under `ndk/` in the SDK,
+  or the one in `ANDROID_NDK_HOME`. Without an NDK it stops with
+  `Android NDK not found`.
+- Windows: see [Windows](#windows).
 
 ## Common Commands
 
@@ -80,24 +93,12 @@ workspace. Two settings keep these copies out of this SDK 54 app:
 
 ## Android
 
-The app loads the modules with NativeAOT. Install the .NET Android workload and
-set `ANDROID_HOME` or `ANDROID_SDK_ROOT`:
-
-```sh
-dotnet workload install android
-```
-
-The build publishes the .NET library for `arm64-v8a` only, so use an
-`arm64-v8a` emulator or device.
+The app loads the modules with NativeAOT. The build publishes the .NET library
+for `arm64-v8a` only, so use an `arm64-v8a` emulator or device.
 
 ## iOS
 
-The app loads the modules with NativeAOT. You need macOS, Xcode, CocoaPods, and
-the .NET iOS workload:
-
-```sh
-dotnet workload install ios
-```
+The app loads the modules with NativeAOT.
 
 Current limits:
 
@@ -117,8 +118,8 @@ same way as for [macOS](#macos).
 - `expo-modules-dotnet` adds the .NET wiring: the Podfile hook on iOS and
   macOS, the loader build setting and `Info.plist` key on macOS, and the MSBuild
   imports, generated props, and managed solution projects on Windows. On Android,
-  the Gradle project of the package needs no plugin edit. Its options select the
-  loader per desktop platform:
+  the Gradle project of the package needs no plugin edit. The plugin options
+  select the loader per desktop platform:
 
   ```json
   ["expo-modules-dotnet", {
@@ -129,8 +130,7 @@ same way as for [macOS](#macos).
 
   Each loader is `hostfxr` (the default) or `nativeaot`. To use NativeAOT, set
   for example `["expo-modules-dotnet", { "macos": { "loader": "nativeaot" } }]`
-  in `app.json` (or `windows`) and run prebuild. Run prebuild again after you
-  change an option.
+  in `app.json` (or `windows`). Run prebuild after you change an option.
 - `./plugins/withDemoAppFixes` holds fixes that are not .NET work:
   - the macOS Podfile resolves `react-native-macos` through Node, because the
     template path does not exist in the pnpm layout;
@@ -167,9 +167,6 @@ Use Visual Studio 2026 with:
 
 - MSVC x64/x86 platform toolset `v145`.
 - Windows SDK `10.0.22621.0` or newer.
-- Node 26 or newer. `expo-desktop` is an ES module that imports the CommonJS
-  `@expo/config-plugins`, and on Node 24 (such as the Node bundled with VS 2026)
-  prebuild fails with `does not provide an export named 'AndroidConfig'`.
 - pnpm 11.
 - Windows PowerShell for RNW Appx deployment.
 
@@ -192,5 +189,8 @@ builds and stages the managed artifacts for each platform. It runs as an
 Xcode script phase on macOS and as an MSBuild target on Windows, and stages into
 `macos/Managed` or `windows/Managed`. On Android, Gradle runs it and stages into
 `android/app/src/main/jniLibs`. On iOS, an Xcode script phase runs it and stages
-into `ios/Managed`. `EXPO_DOTNET_LOADER` and `EXPO_JSI_DOTNET_LOADER` stay
-available as local runtime overrides.
+into `ios/Managed`.
+
+On macOS and Windows, `EXPO_DOTNET_LOADER` and `EXPO_JSI_DOTNET_LOADER` override
+the loader at run time. On Android and iOS, `EXPO_DOTNET_LOADER` only sets the
+build mode.

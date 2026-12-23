@@ -686,7 +686,7 @@ rebuild or regenerate the managed artifacts.
 #### Scenario: Mobile example app runtime
 - **GIVEN** the iOS and Android app builds run through their autolinking hooks
 - **WHEN** JavaScript calls the example module
-- **THEN** Metro SHALL log `[ExampleModule] C# add(20, 22) returned 42`
+- **THEN** Metro SHALL log `[ExampleModule] C# add(22, 20) returned 42`
 
 ## Output Directory Migration Note
 
