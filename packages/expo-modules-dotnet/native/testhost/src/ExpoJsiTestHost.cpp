@@ -24,8 +24,9 @@
 // Test-only deterministic gate for blocking a single promise or task call
 // mid-flight so managed tests can race Dispose or a teardown against it without
 // timing sleeps. Guards `countedPromiseAsValue`/`countedPromiseSettle`, the
-// deferred-release special case in `countedReleasePromise`, and each task call
-// between the point where it takes the executor and the point where it uses it.
+// deferred-release special case in `countedReleasePromise`, each task call
+// between the point where it takes the executor and the point where it uses it,
+// and the start of an asynchronous call of the fake React Native host.
 struct BridgeCallGate {
   std::mutex mutex;
   std::condition_variable condition;
@@ -306,6 +307,7 @@ enum class BridgeCallOperation : int32_t {
   ScheduleTask = 4,
   CanExecuteSync = 5,
   ExecuteSync = 6,
+  HostInvokeAsync = 7,
 };
 
 // The task call that runs on this thread. The bridge has one hook for all task
@@ -314,7 +316,8 @@ enum class BridgeCallOperation : int32_t {
 thread_local BridgeCallOperation currentTaskCall = BridgeCallOperation::ScheduleTask;
 
 // RAII guard entered immediately before forwarding to the inner promise API, or
-// from the task-call hook of the bridge, which has no promise handle.
+// from the task-call hook of the bridge or the fake React Native host, which have
+// no promise handle.
 // It blocks exactly one matching call until resumed, then always clears the
 // gate's blocked/armed state and forwards any release the gate deferred for
 // the same handle, on every exit path (success, inner-API error, or C++
@@ -923,6 +926,9 @@ void createReactNativeConnector(expo_jsi_testhost_runtime_t &testhost)
   scheduler->executeSync([&runtime](jsi::Runtime &borrowed) { runtime = &borrowed; });
 
   auto host = std::make_shared<FakeReactNativeHost>();
+  host->asyncCallHook = [&testhost] {
+    BridgeCallGateGuard guard(testhost, BridgeCallOperation::HostInvokeAsync, nullptr);
+  };
   testhost.reactNativeConnector = std::make_unique<expo::dotnet::ReactNativeRuntimeConnector>(
     *runtime, std::make_shared<FakeCallInvoker>(scheduler, host));
   host->connectorExecutor = testhost.reactNativeConnector->runtimeExecutor();

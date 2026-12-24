@@ -56,6 +56,7 @@ internal static unsafe class NativeTestHost
     ScheduleTask = 4,
     CanExecuteSync = 5,
     ExecuteSync = 6,
+    HostInvokeAsync = 7,
   }
   private static delegate* unmanaged[Cdecl]<nint, byte, int, int, ExpoJsiError>
       validateArrayBufferSnapshot;

@@ -366,6 +366,11 @@ its JavaScript queue: it drops new work without an answer. An asynchronous call
 returns, and a synchronous call blocks until the testhost is released. The
 testhost SHALL count the synchronous calls that reach the fake host.
 
+A gate SHALL pause one asynchronous call at the start of the fake call invoker.
+The release of a long-lived entry holds the lock of the runtime state during that
+call, so only this gate can prove that the end of a record waits for a release
+that still uses the connector.
+
 An end control SHALL end the record of a React Native runtime with the shared
 teardown function of the adapters, a managed context, and a teardown function
 from the test. After it, the testhost SHALL hold no runtime handle and no React
@@ -399,6 +404,13 @@ the runtime, as React Native does next.
 - **THEN** the call SHALL return without use of freed memory
 - **AND** the counters SHALL report one released task context for each scheduled
   or synchronous task
+
+#### Scenario: The record ends while a release uses the connector
+- **GIVEN** the release of a weak-object entry waits at the gate of the fake call
+  invoker, and another thread already invalidated the runtime state
+- **WHEN** the test ends the record of the React Native runtime
+- **THEN** the end SHALL NOT return before the test opens the gate
+- **AND** after that the release, the invalidation, and the end SHALL all return
 
 #### Scenario: The React Native host drops or refuses synchronous work
 - **GIVEN** a synchronous task call waits in the queue of the fake React Native

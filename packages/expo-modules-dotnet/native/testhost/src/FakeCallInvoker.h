@@ -4,6 +4,7 @@
 #include <chrono>
 #include <condition_variable>
 #include <cstdint>
+#include <functional>
 #include <future>
 #include <memory>
 #include <mutex>
@@ -22,6 +23,8 @@ struct FakeReactNativeHost {
   std::atomic<uint32_t> syncCalls{0};
   // The executor of the connector that owns the call invoker.
   std::weak_ptr<expo::dotnet::JsiRuntimeExecutor> connectorExecutor;
+  // Runs at the start of each asynchronous call, so a test can pause the call there.
+  std::function<void()> asyncCallHook;
 
   // React Native gives no answer for work that a stopped queue drops, so a
   // synchronous call blocks until the test releases the host.
@@ -99,6 +102,7 @@ public:
 
   void invokeAsync(facebook::react::CallFunc &&func) noexcept override
   {
+    host_->asyncCallHook();
     if (host_->isQueueStopped()) {
       return;
     }

@@ -73,12 +73,16 @@ public sealed class ReactNativeTeardownTests
   public async Task CallsFromTheManagedTeardownFail()
   {
     using var fixture = HermesRuntimeFixture.CreateReactNative();
-    var (number, value) = fixture.Runtime.Execute(runtime =>
-        (runtime.CreateNumber(42), runtime.CreateObject()));
+    var (number, value, text) = fixture.Runtime.Execute(runtime =>
+        (runtime.CreateNumber(42), runtime.CreateObject(), runtime.CreateString("retained")));
+    using var retained = text;
     var taskCalls = Task.CompletedTask;
 
     fixture.EndReactNativeRuntime(() =>
     {
+      // The preparation comes first, so the cleanup code cannot reach a live value. The number is
+      // not an owned JSI value.
+      Assert.Equal(2u, fixture.Counters.OwnedValuesAbandoned);
       JavaScriptValueTeardownTests.AssertValueCallsFail(fixture.Runtime, number, value);
       taskCalls = JavaScriptValueTeardownTests.AssertTaskCallsFail(fixture.Runtime);
       number.Dispose();
@@ -88,10 +92,60 @@ public sealed class ReactNativeTeardownTests
     await taskCalls;
   }
 
-  // The rounds let the end meet the calls at any point. The runtime is destroyed
-  // while the calls still run, as in an app, so the end must wait for each call
-  // that uses the runtime or the connector at that moment. Each thread disposes
-  // one kind of wrapper, because the kinds wait for different locks.
+  // Another thread can invalidate the runtime state while a release still uses the
+  // connector. The end must wait for that release although the state is already
+  // invalid, because it destroys the connector next.
+  [Fact]
+  public async Task EndWaitsForAReleaseThatUsesTheConnector()
+  {
+    using var fixture = HermesRuntimeFixture.CreateReactNative();
+    var (value, weak) = fixture.Runtime.Execute(runtime =>
+    {
+      var target = runtime.CreateObject();
+      return (target, target.CreateWeak());
+    });
+    using var retained = value;
+    var threads = new List<Task>();
+    fixture.PauseNextBridgeCall(NativeTestHost.BridgeCallOperation.HostInvokeAsync);
+    try
+    {
+      Start(weak.Dispose);
+      Assert.True(fixture.WaitUntilBridgeCallBlocked());
+
+      Start(fixture.InvalidateBridgeRuntimeStateWithoutDeletingHandle);
+      Assert.True(SpinWait.SpinUntil(() => fixture.Counters.OwnedValuesAbandoned == 1, Limit));
+
+      var end = Start(() => fixture.EndReactNativeRuntime());
+      await Assert.ThrowsAsync<TimeoutException>(() => end.WaitAsync(
+          TimeSpan.FromSeconds(1), TestContext.Current.CancellationToken));
+    }
+    finally
+    {
+      // Also after a failure, because the threads use the fixture.
+      fixture.ResumeBridgeCall();
+      await Task.WhenAll(threads).WaitAsync(Limit, TestContext.Current.CancellationToken);
+    }
+
+    Assert.Equal(1u, fixture.Counters.LongLivedWeakObjectsAbandoned);
+    Assert.Equal(0u, fixture.Counters.LongLivedObjectsRemaining);
+    await JavaScriptValueTeardownTests.AssertTaskCallsFail(fixture.Runtime);
+
+    Task Start(Action action)
+    {
+      var thread = Task.Factory.StartNew(
+          action,
+          TestContext.Current.CancellationToken,
+          TaskCreationOptions.LongRunning,
+          TaskScheduler.Default);
+      threads.Add(thread);
+      return thread;
+    }
+  }
+
+  // The rounds let the end meet the calls at any point, and the runtime is
+  // destroyed while the calls still run, as in an app. They find a crash only when
+  // the timing is right, so the test above proves separately that the end waits.
+  // Each thread disposes one kind of wrapper, because the kinds use different locks.
   [Fact]
   public async Task BackgroundCallsSurviveTheEndAndTheDestructionOfTheRuntime()
   {
