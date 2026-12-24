@@ -347,6 +347,9 @@ short for a test that only repeats the teardown, so the gate and the control
 together prove that the call keeps the executor alive. The gate SHALL NOT be
 compiled into apps.
 
+A wait for a queued task or for a call at a gate SHALL end with an error after a
+limit, so a call that fails too early fails its test instead of blocking the run.
+
 #### Scenario: A queued release is dropped
 - **GIVEN** the executor is paused and a release task is observed in its queue
 - **WHEN** the test drops that task without invoking it

@@ -1192,7 +1192,7 @@ extern "C" expo_jsi_error expo_jsi_testhost_wait_until_runtime_task_queued(
   }
   if (!expo::dotnet::HermesConsoleRuntimeTestControl::waitUntilTaskQueued(*testhost->connector,
                                                                           *taskPriority)) {
-    return makeError(13, "Runtime executor stopped before the task was queued.");
+    return makeError(13, "No runtime task was queued before the time limit or the executor stop.");
   }
   return makeOk();
 }
@@ -1207,7 +1207,8 @@ extern "C" expo_jsi_error expo_jsi_testhost_wait_until_runtime_tasks_queued(
   }
   if (!expo::dotnet::HermesConsoleRuntimeTestControl::waitUntilTaskCount(
         *testhost->connector, *taskPriority, static_cast<size_t>(count))) {
-    return makeError(19, "Runtime executor stopped before enough tasks were queued.");
+    return makeError(
+      19, "Too few runtime tasks were queued before the time limit or the executor stop.");
   }
   return makeOk();
 }

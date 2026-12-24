@@ -3,12 +3,21 @@
 #include "HermesConsoleRuntimeTestControl.h"
 
 #include <algorithm>
+#include <chrono>
 #include <cstddef>
 #include <stdexcept>
 #include <thread>
 #include <utility>
 
 namespace expo::dotnet {
+
+namespace {
+
+// A call that fails before it reaches the queue never adds the task that a test
+// waits for. Then the test must fail instead of blocking the run.
+constexpr std::chrono::seconds kQueueWaitLimitForTesting{30};
+
+} // namespace
 
 HermesConsoleRuntimeExecutor::HermesConsoleRuntimeExecutor()
 {
@@ -157,7 +166,7 @@ void HermesConsoleRuntimeExecutor::dropNextTaskForTesting(JsiRuntimeTaskPriority
 bool HermesConsoleRuntimeExecutor::waitUntilTaskQueuedForTesting(JsiRuntimeTaskPriority priority)
 {
   std::unique_lock<std::mutex> lock(mutex_);
-  queueChanged_.wait(lock, [this, priority]() {
+  queueChanged_.wait_for(lock, kQueueWaitLimitForTesting, [this, priority]() {
     if (state_ == State::Stopped) {
       return true;
     }
@@ -180,7 +189,7 @@ bool HermesConsoleRuntimeExecutor::waitUntilTaskCountForTesting(JsiRuntimeTaskPr
         return task.priority == priority;
       }));
   };
-  queueChanged_.wait(lock, [this, count, &countTasks]() {
+  queueChanged_.wait_for(lock, kQueueWaitLimitForTesting, [this, count, &countTasks]() {
     return state_ == State::Stopped || countTasks() >= count;
   });
   return countTasks() >= count;
