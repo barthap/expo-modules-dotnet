@@ -48,8 +48,9 @@ delegate codec, because a bare `ValueTuple` is a tuple value.
 A delegate has no early release. It stays retained until context teardown, and
 the author cannot dispose it. A method that JavaScript calls in a loop with a
 delegate adds one retained entry per call; use `JavaScriptCallback` and
-`Dispose` for such a method. A finalizer or weak sweep is forbidden, so
-releasing a delegate when it is collected was rejected.
+`Dispose` for such a method, because `Dispose` removes the retained entry. A
+finalizer or weak sweep is forbidden, so releasing a delegate when it is
+collected was rejected.
 
 #### Scenario: Delegate returns the JavaScript result
 

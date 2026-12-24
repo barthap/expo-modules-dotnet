@@ -266,6 +266,24 @@ public sealed partial class GeneratedCallbacksModule
   public string CallNoArgs(JavaScriptCallback<string> callback) =>
       callback.Invoke();
 
+  [JS("callAndDispose")]
+  public int CallAndDispose(JavaScriptCallback<int> callback)
+  {
+    using (callback)
+    {
+      return callback.Invoke();
+    }
+  }
+
+  [JS("callAndDisposeAsync")]
+  public async Task<int> CallAndDisposeAsync(JavaScriptCallback<int> callback)
+  {
+    using (callback)
+    {
+      return await callback.InvokeAndAwaitAsync();
+    }
+  }
+
   [JS("store")]
   public void Store(JavaScriptCallback<ValueTuple<string>, string> callback) => stored = callback;
 

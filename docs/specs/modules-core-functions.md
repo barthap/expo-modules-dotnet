@@ -157,6 +157,55 @@ directly, and encode return values through typed helpers.
   of replacing the `expo.modules` property
 - **AND** generated `[JS]` functions SHALL be defined on that existing object
 
+### Requirement: Disposing A Callback Ends Its Retention
+
+`JavaScriptCallback.Dispose` SHALL release the JavaScript function and SHALL
+remove the callback from the retained collection of its context, without waiting
+for context teardown. It SHALL be safe on any thread, and while a call or an
+await of the same callback is queued, running, or pending. The callback SHALL
+check that it is not disposed and register the call in one atomic step. A
+running call SHALL keep the function until it returns. A pending await SHALL
+keep only the context entry, so a later context teardown still faults it. Queued
+work that has not started SHALL keep neither. A second `Dispose` SHALL do
+nothing. The context SHALL NOT keep storage for retained callbacks after its
+teardown.
+
+The check and the registration are one step because a `Dispose` between them
+could free the native function handle that the call is about to read. Running
+calls and pending awaits have separate counts. One count for both would keep the
+function, with everything that it captures, alive until a thenable settles,
+although no call needs it. Removing the entry in `Dispose` without a count was
+rejected because teardown could then not fault a pending await of a disposed
+callback. A pending await ends before the task of the author completes, so a
+`Dispose` in the continuation of that task removes the entry at once. Queued
+work holds nothing, so `Dispose` stops a call that has not started, and work that
+the host drops needs no release path.
+
+#### Scenario: Callback is disposed in each call
+- **WHEN** JavaScript calls a `[JS]` method many times, and each call uses its
+  `JavaScriptCallback` parameter and disposes it
+- **THEN** the retained callback count SHALL equal its value before the calls
+
+#### Scenario: Callback is disposed while its call runs
+- **GIVEN** `InvokeAndAwaitAsync` or `InvokeAsync` was called without runtime
+  access, and the call has started on the JavaScript thread
+- **WHEN** another thread calls `Dispose`
+- **THEN** the call SHALL complete with its result, and the function SHALL be
+  released once, after the call returns
+
+#### Scenario: Callback is disposed before its queued call starts
+- **WHEN** authored code calls `Dispose` while an `InvokeAndAwaitAsync` or
+  `InvokeAsync` call from another thread is still queued
+- **THEN** the entry SHALL be gone from the context, and the JavaScript function
+  SHALL NOT run
+- **AND** the task SHALL fault with `ObjectDisposedException`
+
+#### Scenario: Pending await ends after dispose
+- **GIVEN** a disposed callback with one pending await
+- **WHEN** the thenable settles
+- **THEN** the task SHALL complete with that settlement, and the entry SHALL
+  leave the context
+
 ### Requirement: Async Function Generation Returns Promises
 
 Generated async function glue SHALL expose authored `[JS]` methods returning
