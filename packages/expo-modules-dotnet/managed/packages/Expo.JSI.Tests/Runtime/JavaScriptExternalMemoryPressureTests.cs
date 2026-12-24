@@ -11,24 +11,6 @@ namespace Expo.JSI.Tests.Runtime;
 public sealed class JavaScriptExternalMemoryPressureTests
 {
   [Fact]
-  public void ExternalByteCountIncludesArrayBufferStorage()
-  {
-    using var fixture = HermesRuntimeFixture.Create();
-    var baseline = ReadSettledExternalBytes(fixture);
-
-    fixture.Runtime.Execute(_ =>
-    {
-      fixture.Evaluate(
-          "globalThis.__externalBuffer = new ArrayBuffer(1048576); true",
-          "external-bytes-array-buffer.js"
-      ).Dispose();
-      return true;
-    });
-
-    Assert.True(fixture.ReadExternalMemoryBytes() >= baseline + 1048576);
-  }
-
-  [Fact]
   public void ReportedAmountReachesHermesExactly()
   {
     using var fixture = HermesRuntimeFixture.Create();

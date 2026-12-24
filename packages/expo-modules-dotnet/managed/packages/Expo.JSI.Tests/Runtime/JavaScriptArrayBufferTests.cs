@@ -13,8 +13,9 @@ public sealed class JavaScriptArrayBufferTests
     using var buffer = JavaScriptMutableBuffer.Allocate(4);
 
     Assert.Equal(4, buffer.ByteLength);
+    buffer.WithReadOnlyBytes(bytes => Assert.Equal(new byte[4], bytes.ToArray()));
     buffer.WithBytes(bytes => bytes[1] = 42);
-    buffer.WithReadOnlyBytes(bytes => Assert.Equal(42, bytes[1]));
+    buffer.WithReadOnlyBytes(bytes => Assert.Equal(new byte[] { 0, 42, 0, 0 }, bytes.ToArray()));
   }
 
   [Fact]
@@ -457,6 +458,32 @@ public sealed class JavaScriptArrayBufferTests
     Assert.Equal(0u, fixture.Counters.LongLivedArrayBuffersAbandoned);
   }
 
+  [Theory]
+  [InlineData(false)]
+  [InlineData(true)]
+  public async Task AsyncAccessReadsBytesAfterTheCallerDisposesItsHandle(bool readOnly)
+  {
+    using var fixture = HermesRuntimeFixture.Create();
+    var buffer = fixture.Runtime.Execute(_ =>
+    {
+      using var value = fixture.Evaluate("new Uint8Array([4, 5]).buffer", "async-lease.js");
+      return value.Ref.AsArrayBuffer().Retain();
+    });
+    var cancellationToken = TestContext.Current.CancellationToken;
+
+    fixture.PauseRuntimeExecutor();
+    var read = readOnly
+        ? buffer.WithReadOnlyBytesAsync(bytes => bytes.ToArray(), cancellationToken)
+        : buffer.WithBytesAsync(bytes => bytes.ToArray(), cancellationToken);
+    buffer.Dispose();
+    fixture.ResumeRuntimeExecutor();
+
+    Assert.Equal(new byte[] { 4, 5 }, await read);
+    fixture.WaitUntilIdle();
+    Assert.Equal(1u, fixture.Counters.LongLivedArrayBuffersReleased);
+    Assert.Equal(0u, fixture.Counters.LongLivedObjectsRemaining);
+  }
+
   [Fact]
   public async Task LateTeardownOfPendingAsyncAccessAbandonsWithoutCallback()
   {
@@ -479,7 +506,7 @@ public sealed class JavaScriptArrayBufferTests
     fixture.ResumeRuntimeExecutor();
     fixture.WaitUntilIdle();
 
-    await Assert.ThrowsAnyAsync<Exception>(async () => await task);
+    await Assert.ThrowsAsync<ObjectDisposedException>(async () => await task);
     Assert.False(callbackInvoked);
     Assert.Equal(0u, fixture.Counters.LongLivedArrayBuffersReleased);
     Assert.Equal(1u, fixture.Counters.LongLivedArrayBuffersAbandoned);

@@ -10,22 +10,26 @@ public sealed class CallbackContextRegistryTests
   {
     var registry = new CallbackContextRegistry<object>();
     var context = new object();
-    var token = registry.Add(context);
+    const int rounds = 1000;
+    var tokens = Enumerable.Range(0, rounds).Select(_ => registry.Add(context)).ToArray();
     var removals = 0;
     using var start = new Barrier(16);
 
     var threads = Enumerable.Range(0, 16).Select(_ => new Thread(() =>
     {
-      start.SignalAndWait();
-      if (registry.TryRemove(token, out var removed) && ReferenceEquals(context, removed))
+      foreach (var token in tokens)
       {
-        Interlocked.Increment(ref removals);
+        start.SignalAndWait();
+        if (registry.TryRemove(token, out var removed) && ReferenceEquals(context, removed))
+        {
+          Interlocked.Increment(ref removals);
+        }
       }
     })).ToArray();
     Array.ForEach(threads, thread => thread.Start());
     Array.ForEach(threads, thread => thread.Join());
 
-    Assert.Equal(1, removals);
+    Assert.Equal(rounds, removals);
     Assert.Equal(0, registry.Count);
   }
 

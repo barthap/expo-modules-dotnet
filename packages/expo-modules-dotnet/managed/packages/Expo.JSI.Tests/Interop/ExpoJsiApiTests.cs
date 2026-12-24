@@ -18,8 +18,12 @@ public sealed class ExpoJsiApiTests
       Version = ExpoJsiApi.ExpectedVersion,
     };
     var truncatedPointer = (nint)(&truncated);
-    Assert.Throws<InvalidOperationException>(() =>
+    var error = Assert.Throws<InvalidOperationException>(() =>
       JavaScriptRuntime.FromNative(truncatedPointer, 1)
+    );
+    Assert.Equal(
+      $"Expo JSI API table is too small. Expected at least {ExpoJsiApi.ExpectedSize}, got {truncated.Size}.",
+      error.Message
     );
   }
 

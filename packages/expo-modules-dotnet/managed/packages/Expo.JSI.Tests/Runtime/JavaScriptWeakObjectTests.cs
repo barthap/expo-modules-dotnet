@@ -13,8 +13,11 @@ public sealed class JavaScriptWeakObjectTests
     using var strong = fixture.Runtime.Execute(runtime => runtime.CreateObject());
     using var weak = fixture.Runtime.Execute(_ => strong.CreateWeak());
 
-    Assert.Throws<InvalidOperationException>(() => { strong.CreateWeak(); });
-    Assert.Throws<InvalidOperationException>(() => { weak.Lock(); });
+    const string expected = "Scoped JavaScript refs require active runtime access.";
+    var createError = Assert.Throws<InvalidOperationException>(() => { strong.CreateWeak(); });
+    Assert.Equal(expected, createError.Message);
+    var lockError = Assert.Throws<InvalidOperationException>(() => { weak.Lock(); });
+    Assert.Equal(expected, lockError.Message);
   }
 
   [Fact]
@@ -58,8 +61,8 @@ public sealed class JavaScriptWeakObjectTests
 
     Assert.False(createResult.IsOk);
     Assert.False(lockResult.IsOk);
-    Assert.NotEmpty(createResult.Error.GetMessageAndRelease());
-    Assert.NotEmpty(lockResult.Error.GetMessageAndRelease());
+    Assert.Equal("Runtime connector is invalid.", createResult.Error.GetMessageAndRelease());
+    Assert.Equal("Runtime connector is invalid.", lockResult.Error.GetMessageAndRelease());
     weak.Dispose();
     fixture.ReleaseBridgeRuntimeHandle();
   }
@@ -155,32 +158,31 @@ public sealed class JavaScriptWeakObjectTests
   {
     using var fixture = HermesRuntimeFixture.Create();
     using var strong = fixture.Runtime.Execute(runtime => runtime.CreateObject());
-    var weak = fixture.Runtime.Execute(_ => strong.CreateWeak());
-    var barrier = new Barrier(3);
     var cancellationToken = TestContext.Current.CancellationToken;
 
-    var lockTask = Task.Run(() =>
+    for (var round = 0; round < 2000; round++)
     {
-      barrier.SignalAndWait(cancellationToken);
-      try
+      var weak = fixture.Runtime.Execute(_ => strong.CreateWeak());
+      using var both = new Barrier(2);
+      var disposeTask = Task.Run(() =>
       {
-        fixture.Runtime.Execute(_ =>
+        both.SignalAndWait(cancellationToken);
+        weak.Dispose();
+      }, cancellationToken);
+      fixture.Runtime.Execute(_ =>
+      {
+        both.SignalAndWait(cancellationToken);
+        try
         {
           weak.Lock()?.Dispose();
-          return true;
-        });
-      }
-      catch (ObjectDisposedException)
-      {
-      }
-    }, cancellationToken);
-    var disposeTask = Task.Run(() =>
-    {
-      barrier.SignalAndWait(cancellationToken);
-      weak.Dispose();
-    }, cancellationToken);
-    barrier.SignalAndWait(cancellationToken);
-    await Task.WhenAll(lockTask, disposeTask).WaitAsync(cancellationToken);
+        }
+        catch (ObjectDisposedException)
+        {
+        }
+        return true;
+      });
+      await disposeTask;
+    }
   }
 
   [Fact]
