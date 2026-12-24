@@ -647,7 +647,9 @@ public sealed partial class ExpoModulesGeneratorTests
       "public sealed record Nullables(string? A, int? B); " +
       "public enum Quoted { [" + EM + "(Value = \"SHA-1\")] Sha1, [" + EM + "(Value = \"a\\\"b\")] Quote } " +
       "public enum Nothing { } " +
-      "[JSEnum(EnumRepresentation.Number)] public enum Levels { Low = 1, Lowest = 1, Below = -1 } ";
+      "[JSEnum(EnumRepresentation.Number)] public enum Levels { Low = 1, Lowest = 1, Below = -1 } " +
+      "[JSEnum(EnumRepresentation.Number)] public enum Huge : long { Min = long.MinValue, One = 1 } " +
+      "[JSEnum(EnumRepresentation.Number)] public enum Wide : ulong { Zero = 0, Max = ulong.MaxValue } ";
 
   private const string Probe = "global::Expo.ModulesCore.Codecs.UnionCaseProbe";
   private const string Text = "(__expoText ??= value.AsString())";
@@ -659,6 +661,7 @@ public sealed partial class ExpoModulesGeneratorTests
   [InlineData("public sealed record A(Point Value) : Choice; public sealed record B(Entry Value) : Choice;", Probe + ".HasProperties(value, \"x\", \"y\")")]
   [InlineData("public sealed record A(Note Value) : Choice; public sealed record B(Entry Value) : Choice;", Probe + ".HasProperties(value, \"title\")")]
   [InlineData("public sealed record A((int X, int Y) Value) : Choice; public sealed record B(Entry Value) : Choice;", Probe + ".HasProperties(value, \"x\", \"y\")")]
+  [InlineData("public sealed record A((int X, int? Y) Value) : Choice; public sealed record B(Entry Value) : Choice;", Probe + ".HasProperties(value, \"x\")")]
   [InlineData("public sealed record A((int, int) Value) : Choice; public sealed record B(IReadOnlyList<int> Value) : Choice;", Probe + ".IsArray(value, runtime, context)")]
   [InlineData("public sealed record A(IReadOnlyList<int> Value) : Choice; public sealed record B(Entry Value) : Choice;", Probe + ".IsArray(value, runtime, context)")]
   [InlineData("public sealed record A(Float32Array Value) : Choice; public sealed record B(Entry Value) : Choice;", Probe + ".IsTypedArray(value, runtime, context, global::Expo.ModulesCore.TypedArrayKind.Float32Array)")]
@@ -670,6 +673,8 @@ public sealed partial class ExpoModulesGeneratorTests
   [InlineData("public sealed record A(TimeSpan Value) : Choice; public sealed record B(string Value) : Choice;", "global::System.TimeSpan.TryParse(" + Text + ", global::System.Globalization.CultureInfo.InvariantCulture, out _)")]
   [InlineData("public sealed record A(Quoted Value) : Choice; public sealed record B(string Value) : Choice;", Text + " is \"SHA-1\" or \"a\\\"b\"")]
   [InlineData("public sealed record A(Levels Value) : Choice; public sealed record B(double Value) : Choice;", "__expoNumber is 1d or -1d")]
+  [InlineData("public sealed record A(Huge Value) : Choice; public sealed record B(double Value) : Choice;", "__expoNumber is -9.223372036854776E+18d or 1d")]
+  [InlineData("public sealed record A(Wide Value) : Choice; public sealed record B(double Value) : Choice;", "__expoNumber is 0d or 1.8446744073709552E+19d")]
   public void GeneratorTestsACaseBeforeALaterCaseOfTheSameKind(string cases, string test)
   {
     var result = GeneratorTestHost.Run(ModuleSource(

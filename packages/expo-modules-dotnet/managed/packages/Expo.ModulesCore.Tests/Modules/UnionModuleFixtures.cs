@@ -154,6 +154,44 @@ public abstract record ShapeOrNamed
   public sealed record Named(UnionEntry Value) : ShapeOrNamed;
 }
 
+// Two members of UnionHuge and UnionWide sit at the edges of their types, so the test of each
+// converts the values without a narrowing to int.
+[JSEnum(EnumRepresentation.Number)]
+public enum UnionHuge : long
+{
+  Min = long.MinValue,
+  One = 1,
+}
+
+[JSEnum(EnumRepresentation.Number)]
+public enum UnionWide : ulong
+{
+  Zero = 0,
+  Max = ulong.MaxValue,
+}
+
+[Union]
+public abstract record HugeOrNumber
+{
+  public sealed record Huge(UnionHuge Value) : HugeOrNumber;
+  public sealed record Number(double Value) : HugeOrNumber;
+}
+
+[Union]
+public abstract record WideOrNumber
+{
+  public sealed record Wide(UnionWide Value) : WideOrNumber;
+  public sealed record Number(double Value) : WideOrNumber;
+}
+
+// The Y element is nullable, so the codec accepts a value with no y.
+[Union]
+public abstract record PairOrNamed
+{
+  public sealed record Pair((int X, int? Y) Value) : PairOrNamed;
+  public sealed record Named(UnionEntry Value) : PairOrNamed;
+}
+
 public sealed record UnionSourceOptions(string Path);
 
 [Union]
@@ -362,6 +400,30 @@ public sealed partial class UnionScenariosModule
     ShapeOrNamed.In(UnionShape.Dot(var point)) =>
         $"in:dot:{point.X.ToString(CultureInfo.InvariantCulture)},{point.Y.ToString(CultureInfo.InvariantCulture)}",
     ShapeOrNamed.Named(var entry) => $"named:{entry.Name}",
+    _ => throw new ArgumentOutOfRangeException(nameof(value)),
+  };
+
+  [JS]
+  public string DescribeHuge(HugeOrNumber value) => value switch
+  {
+    HugeOrNumber.Huge(var huge) => $"huge:{huge}",
+    HugeOrNumber.Number => "number",
+    _ => throw new ArgumentOutOfRangeException(nameof(value)),
+  };
+
+  [JS]
+  public string DescribeWide(WideOrNumber value) => value switch
+  {
+    WideOrNumber.Wide(var wide) => $"wide:{wide}",
+    WideOrNumber.Number => "number",
+    _ => throw new ArgumentOutOfRangeException(nameof(value)),
+  };
+
+  [JS]
+  public string DescribePair(PairOrNamed value) => value switch
+  {
+    PairOrNamed.Pair(var pair) => $"pair:{pair.X},{(pair.Y is { } y ? y.ToString(CultureInfo.InvariantCulture) : "null")}",
+    PairOrNamed.Named => "named",
     _ => throw new ArgumentOutOfRangeException(nameof(value)),
   };
 
