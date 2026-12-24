@@ -13,7 +13,6 @@ internal sealed class CallbackContextRegistry<TContext>
     where TContext : class
 {
   private readonly ConcurrentDictionary<nint, TContext> activeContexts = new();
-  private long nextToken;
 
   internal int Count => activeContexts.Count;
 
@@ -23,7 +22,7 @@ internal sealed class CallbackContextRegistry<TContext>
     // In a 32-bit process the counter can wrap, so zero and every active token are skipped.
     while (true)
     {
-      var token = unchecked((nint)Interlocked.Increment(ref nextToken));
+      var token = CallbackContextTokens.Next();
       if (token != 0 && activeContexts.TryAdd(token, context))
       {
         return token;
@@ -43,4 +42,12 @@ internal sealed class CallbackContextRegistry<TContext>
   /// </summary>
   public bool TryRemove(nint token, [NotNullWhen(true)] out TContext? context) =>
       activeContexts.TryRemove(token, out context);
+}
+
+// All registries share one counter, so a token of one registry is unknown in every other one.
+internal static class CallbackContextTokens
+{
+  private static long last;
+
+  internal static nint Next() => unchecked((nint)Interlocked.Increment(ref last));
 }

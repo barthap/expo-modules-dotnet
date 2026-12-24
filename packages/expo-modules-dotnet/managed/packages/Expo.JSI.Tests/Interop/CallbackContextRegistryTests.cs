@@ -36,6 +36,7 @@ public sealed class CallbackContextRegistryTests
     var second = new CallbackContextRegistry<string>();
     var context = new object();
     var token = first.Add(context);
+    second.Add("other");
 
     Assert.NotEqual(0, token);
     Assert.Throws<ObjectDisposedException>(() => second.Get(token));

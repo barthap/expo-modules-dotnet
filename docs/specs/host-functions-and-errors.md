@@ -55,7 +55,8 @@ ownership, and managed code cannot see which case occurred.
 #### Scenario: Callback uses a released token
 - **GIVEN** a callback context reached terminal release
 - **WHEN** a callback runs with its token
-- **THEN** the callback SHALL report a structured error
+- **THEN** the callback SHALL report a failure through its ok flag or a nonzero
+  error code
 - **AND** it SHALL NOT read the released context
 
 #### Scenario: Host function is released
