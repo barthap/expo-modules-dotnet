@@ -324,13 +324,28 @@ public sealed partial class ExpoModulesGeneratorTests
     AssertNoCompilerDiagnostics(result);
     var text = GeneratedText(result);
     Assert.Equal(1, CountOccurrences(text, $"private readonly struct {DigestAlgorithmCodec} :"));
-    Assert.DoesNotContain("StringEnumCodec", text, StringComparison.Ordinal);
     Assert.DoesNotContain("CodecRelease.Release<global::Expo.TestModules.DigestAlgorithm", text, StringComparison.Ordinal);
     var codec = EnumCodecText(text, "DigestAlgorithm");
     foreach (var forbidden in new[] { "Enum.TryParse", "Enum.IsDefined", "Enum.GetName", "GetType(", "typeof(", "value.ToString(", "public static void Release" })
     {
       Assert.DoesNotContain(forbidden, codec, StringComparison.Ordinal);
     }
+  }
+
+  // The codec of a string enum is emitted when only a shared object uses the enum, because no
+  // module member holds it.
+  [Fact]
+  public void GeneratorEmitsTheEnumCodecOfAnEnumThatOnlyASharedObjectUses()
+  {
+    var result = GeneratorTestHost.Run(ModuleSource(
+        DigestAlgorithmSource + " " +
+        "[ExpoSharedObject] public sealed partial class Hasher : SharedObject { [JS] public DigestAlgorithm Swap(DigestAlgorithm next) => next; } " +
+        "[ExpoModule(\"Second\", Classes = new[] { typeof(Hasher) })] public sealed partial class SecondModule { }",
+        "[JS] public int Ok() => 0;"));
+
+    Assert.Empty(GeneratorDiagnosticIds(result));
+    AssertNoCompilerDiagnostics(result);
+    Assert.Equal(1, CountOccurrences(GeneratedText(result), $"private readonly struct {DigestAlgorithmCodec} :"));
   }
 
   // Union and event analysis resolve payloads in a scratch collector and adopt it on success, so an

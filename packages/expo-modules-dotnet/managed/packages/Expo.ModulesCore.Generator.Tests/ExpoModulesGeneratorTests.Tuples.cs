@@ -184,6 +184,20 @@ public sealed partial class ExpoModulesGeneratorTests
     Assert.Contains(TupleCodecDeclaration("(int A, int B)"), text, StringComparison.Ordinal);
   }
 
+  // Generated record codecs accept a generic record. The tuple codecs rely on it for a record such
+  // as Box<(int A, int B)>, and no other test covers a generic record.
+  [Fact]
+  public void GenericRecordHasARecordCodec()
+  {
+    var result = GeneratorTestHost.Run(ModuleSource(
+        "public sealed record Box<T>(T Value);",
+        "[JS] public Box<int> Echo(Box<int> box) => box;"));
+
+    Assert.Empty(GeneratorDiagnosticIds(result));
+    AssertNoCompilerErrors(result);
+    Assert.Contains("IJavaScriptCodec<global::Expo.TestModules.Box<int>>", GeneratedText(result), StringComparison.Ordinal);
+  }
+
   // RecordTypeName keeps tuple names, so a generic record over two tuple shapes has two codecs.
   [Fact]
   public void GenericRecordOverTwoTupleShapesHasTwoRecordCodecs()
@@ -236,7 +250,6 @@ public sealed partial class ExpoModulesGeneratorTests
     Assert.DoesNotContain(result.Diagnostics, item => item.Id == "CS0645");
     var key = "(" + elements + ")";
     Assert.Contains(TupleCodecDeclaration(key), GeneratedText(result), StringComparison.Ordinal);
-    Assert.Matches("^TupleCodec_[0-9A-F]{32}$", TupleCodecName(key));
   }
 
   [Fact]

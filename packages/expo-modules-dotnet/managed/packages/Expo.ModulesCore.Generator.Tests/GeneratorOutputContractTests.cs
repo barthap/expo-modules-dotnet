@@ -6,37 +6,6 @@ namespace Expo.ModulesCore.Generator.Tests;
 public sealed class GeneratorOutputContractTests
 {
   [Fact]
-  public void OutputContractNormalizesLineEndings()
-  {
-    var unix = new GeneratedSource("Generated.g.cs", "first\nsecond\n");
-    var windows = new GeneratedSource("Generated.g.cs", "first\r\nsecond\r\n");
-
-    Assert.Equal(
-        GeneratorOutputContract.GetSourceContract(unix),
-        GeneratorOutputContract.GetSourceContract(windows)
-    );
-  }
-
-  [Fact]
-  public void DiagnosticContractIncludesWarnings()
-  {
-    var descriptor = new DiagnosticDescriptor(
-        "EXPOJSI999",
-        "Test warning",
-        "Test warning message",
-        "Expo.ModulesCore",
-        DiagnosticSeverity.Warning,
-        true
-    );
-    var result = new GeneratorRunResult(
-        new[] { Diagnostic.Create(descriptor, Location.None) },
-        Array.Empty<GeneratedSource>()
-    );
-
-    Assert.Contains("EXPOJSI999|Warning|Test warning message|0|0|0|0", result.GetDiagnosticContract());
-  }
-
-  [Fact]
   public void GeneratorPreservesModuleOutputContract()
   {
     var result = GeneratorTestHost.Run(

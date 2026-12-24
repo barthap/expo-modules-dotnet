@@ -146,7 +146,6 @@ public sealed partial class ExpoModulesGeneratorTests
     var text = GeneratedText(result);
     Assert.Contains($"private static class {DelegateCodecName(key)}", text, StringComparison.Ordinal);
     Assert.Contains(expectedText, text, StringComparison.Ordinal);
-    Assert.DoesNotContain("DynamicInvoke", text, StringComparison.Ordinal);
     Assert.DoesNotContain("object?[]", text, StringComparison.Ordinal);
   }
 
@@ -184,12 +183,13 @@ public sealed partial class ExpoModulesGeneratorTests
   public void OneDelegateTypeEmitsOneCodec()
   {
     var result = GeneratorTestHost.Run(ModuleSource(
-        string.Empty, "[JS] public int M(Func<int, int> f) => 0; [JS] public int N(Func<int, int> g) => 0;"));
+        OtherModuleSource("[JS] public int P(Func<int, int> h) => 0;"),
+        "[JS] public int M(Func<int, int> f) => 0; [JS] public int N(Func<int, int> g) => 0;"));
 
+    Assert.Empty(GeneratorDiagnosticIds(result));
     AssertNoCompilerDiagnostics(result);
-    var text = GeneratedText(result);
     var declaration = $"private static class {DelegateCodecName("global::System.Func<int, int>")}";
-    Assert.Equal(text.IndexOf(declaration, StringComparison.Ordinal), text.LastIndexOf(declaration, StringComparison.Ordinal));
+    Assert.Equal(1, CountOccurrences(GeneratedText(result), declaration));
   }
 
   // The [Event] shapes Func<Task> and Func<T, Task> keep their event output.

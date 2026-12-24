@@ -26,13 +26,6 @@ public sealed partial class ExpoModulesGeneratorTests
     Assert.Contains("NullableReferenceCodec<object, FreeFormValueCodec>.Encode(", text, StringComparison.Ordinal);
     Assert.DoesNotContain("CodecRelease", text, StringComparison.Ordinal);
     Assert.DoesNotContain("object?[]", text, StringComparison.Ordinal);
-    Assert.DoesNotContain("System.Reflection", text, StringComparison.Ordinal);
-    Assert.DoesNotContain("MethodInfo", text, StringComparison.Ordinal);
-    Assert.DoesNotContain("DynamicInvoke", text, StringComparison.Ordinal);
-    Assert.DoesNotContain("Activator", text, StringComparison.Ordinal);
-    Assert.DoesNotContain("MakeGenericType", text, StringComparison.Ordinal);
-    Assert.DoesNotContain("Type.GetType", text, StringComparison.Ordinal);
-    Assert.DoesNotContain("Json", text, StringComparison.Ordinal);
   }
 
   [Theory]

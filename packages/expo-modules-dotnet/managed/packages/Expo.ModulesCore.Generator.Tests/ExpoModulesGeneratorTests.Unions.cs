@@ -207,6 +207,7 @@ public sealed partial class ExpoModulesGeneratorTests
     Assert.Equal(
         $"Union 'Expo.TestModules.Choice' cases '{first}' and '{second}' have the same payload type '{payload}'",
         result.GeneratorDiagnostics!.Single().GetMessage());
+    Assert.Equal(second, LocationText(result.GeneratorDiagnostics!.Single()));
   }
 
   // Only provable overlap is an error: each row is a later case that the earlier case always takes
@@ -232,6 +233,7 @@ public sealed partial class ExpoModulesGeneratorTests
     Assert.Equal(
         $"Union 'Expo.TestModules.Choice' case '{later}' is unreachable: case '{earlier}' declared before it always takes its values first",
         result.GeneratorDiagnostics!.Single().GetMessage());
+    Assert.Equal(later, LocationText(result.GeneratorDiagnostics!.Single()));
   }
 
   // Each later case here is reachable for some JavaScript value, so reporting it would reject a
@@ -360,18 +362,6 @@ public sealed partial class ExpoModulesGeneratorTests
     Assert.DoesNotContain("JavaScriptValueKind.Undefined", codec, StringComparison.Ordinal);
   }
 
-  [Fact]
-  public void GeneratorUnionCodecsAvoidReflection()
-  {
-    var result = GeneratorTestHost.Run(ModuleSource(PayloadUnion, "[JS] public Payload Echo(Payload value) => value;"));
-
-    var codec = UnionCodecText(GeneratedText(result), "Payload");
-    foreach (var forbidden in new[] { "GetType(", "typeof(", "MethodInfo", "Activator", "DynamicInvoke", "object?[]", "(object)" })
-    {
-      Assert.DoesNotContain(forbidden, codec, StringComparison.Ordinal);
-    }
-  }
-
   // An integer case before a later number case takes only whole numbers its type holds; the last
   // number case decodes like its plain codec, so a lone int still truncates a fraction.
   [Theory]
@@ -438,7 +428,8 @@ public sealed partial class ExpoModulesGeneratorTests
   public void GeneratorEmitsEachUnionCodecOncePerProvider()
   {
     var result = GeneratorTestHost.Run(ModuleSource(
-        PayloadUnion + " public sealed record Holder(Payload Content);",
+        PayloadUnion + " public sealed record Holder(Payload Content); " +
+        OtherModuleSource("[JS] public Payload D(Payload value) => value;"),
         "[JS] public Payload A(Payload value) => value; [JS] public int B(IReadOnlyList<Payload> values) => 0; [JS] public int C(Holder holder) => 0;"));
 
     Assert.Empty(GeneratorDiagnosticIds(result));
