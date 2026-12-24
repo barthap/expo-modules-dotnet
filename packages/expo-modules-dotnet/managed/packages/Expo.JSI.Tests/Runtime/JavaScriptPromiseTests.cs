@@ -912,6 +912,83 @@ public sealed class JavaScriptPromiseTests
     Assert.Equal(0u, fixture.Counters.LongLivedObjectsRemaining);
   }
 
+  // The settlement cannot run after the host released the runtime handle. The
+  // error must reach the scheduler, because only its exit path abandons the
+  // value that the result owns.
+  [Fact]
+  public async Task OwnedResultAfterHandleReleaseIsAbandoned()
+  {
+    using var fixture = HermesRuntimeFixture.Create();
+    var settled = false;
+    var (promise, retained) = fixture.Runtime.Execute(runtime =>
+        (runtime.CreatePromise(), runtime.CreateObject()));
+    var probe = new DisposableProbe(retained.Dispose);
+    var operation = new TaskCompletionSource<JavaScriptPromiseResult>(
+        TaskCreationOptions.RunContinuationsAsynchronously
+    );
+    var settlement = JavaScriptPromiseScheduler.SettleAsync(
+        fixture.Runtime, promise, _ => operation.Task, null, CancellationToken.None);
+
+    ReleaseInProductionOrder(fixture);
+    operation.SetResult(JavaScriptPromiseResult.ResolveOwned(
+        probe,
+        (runtime, _) =>
+        {
+          settled = true;
+          return runtime.CreateUndefined();
+        },
+        static state => state.Dispose()
+    ));
+
+    await AssertSettlementFails(settlement);
+    Assert.False(settled);
+    Assert.Equal(1, probe.DisposeCount);
+    promise.Dispose();
+  }
+
+  [Fact]
+  public async Task OperationFailureAfterHandleReleaseDoesNotReject()
+  {
+    using var fixture = HermesRuntimeFixture.Create();
+    var rejected = false;
+    var promise = fixture.Runtime.Execute(runtime => runtime.CreatePromise());
+    var operation = new TaskCompletionSource<JavaScriptPromiseResult>(
+        TaskCreationOptions.RunContinuationsAsynchronously
+    );
+    var settlement = JavaScriptPromiseScheduler.SettleAsync(
+        fixture.Runtime,
+        promise,
+        _ => operation.Task,
+        (runtime, _) =>
+        {
+          rejected = true;
+          return runtime.CreateUndefined();
+        },
+        CancellationToken.None);
+
+    ReleaseInProductionOrder(fixture);
+    operation.SetException(new InvalidOperationException("operation failed"));
+
+    await AssertSettlementFails(settlement);
+    Assert.False(rejected);
+    promise.Dispose();
+  }
+
+  private static void ReleaseInProductionOrder(HermesRuntimeFixture fixture)
+  {
+    fixture.PrepareRuntimeForInvalidation();
+    fixture.InvalidateRuntime();
+    fixture.ReleaseBridgeRuntimeHandle();
+  }
+
+  private static async Task AssertSettlementFails(Task settlement)
+  {
+    var error = await Assert.ThrowsAsync<InvalidOperationException>(
+        () => settlement.WaitAsync(
+            TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken));
+    Assert.Contains("Runtime connector is invalid", error.Message);
+  }
+
   private sealed class DisposableProbe : IDisposable
   {
     private readonly Action? onDispose;

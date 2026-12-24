@@ -131,6 +131,115 @@ public sealed class JavaScriptValueTeardownTests
     retained.Dispose();
   }
 
+  // Wrappers copy the runtime handle pointer and cannot learn that the host
+  // released the handle. Each later call must give the invalid error.
+  [Fact]
+  public async Task CallsAfterHandleReleaseFailWithError()
+  {
+    using var fixture = HermesRuntimeFixture.Create();
+    var (number, value) = fixture.Runtime.Execute(runtime =>
+        (runtime.CreateNumber(42), runtime.CreateObject()));
+
+    fixture.PrepareRuntimeForInvalidation();
+    fixture.InvalidateRuntime();
+    fixture.ReleaseBridgeRuntimeHandle();
+
+    AssertValueCallsFail(fixture.Runtime, number, value);
+    await AssertTaskCallsFail(fixture.Runtime);
+    number.Dispose();
+    value.Dispose();
+  }
+
+  // Without preparation, only the release itself can make the handle invalid.
+  // The value calls run on the runtime thread of a connector that is still
+  // valid, so they would succeed if the released handle stayed usable.
+  [Fact]
+  public async Task CallsAfterHandleReleaseWithoutPreparationFailWithError()
+  {
+    using var fixture = HermesRuntimeFixture.Create();
+    var (number, value, promise) = fixture.Runtime.Execute(runtime =>
+        (runtime.CreateNumber(42), runtime.CreateObject(), runtime.CreatePromise()));
+
+    fixture.Runtime.Execute(runtime =>
+    {
+      fixture.ReleaseBridgeRuntimeHandle();
+      AssertValueCallsFail(runtime, number, value);
+      return true;
+    });
+
+    await AssertTaskCallsFail(fixture.Runtime);
+    // The native handle outlives the release, so it must not hold the promise
+    // entry or the object.
+    Assert.Equal(0u, fixture.Counters.LongLivedObjectsRemaining);
+    Assert.Equal(0u, fixture.Counters.OwnedValuesTracked);
+    number.Dispose();
+    value.Dispose();
+    promise.Dispose();
+  }
+
+  // The allocator gives the address of a freed handle to a later runtime. An
+  // old wrapper would then create its value in that runtime.
+  [Fact]
+  public void ReleasedHandleNeverReachesANewRuntime()
+  {
+    for (var round = 0; round < 200; round++)
+    {
+      // Keep the old fixture until the end of the round: it owns the API table
+      // that the old wrapper calls.
+      using var released = HermesRuntimeFixture.Create();
+      released.ReleaseBridgeRuntimeHandle();
+      using var next = HermesRuntimeFixture.Create();
+
+      // On the runtime thread of the new runtime, a call that reaches it works.
+      next.Runtime.Execute(_ =>
+      {
+        var error = Assert.Throws<InvalidOperationException>(
+            () => released.Runtime.CreateNumber(round));
+        Assert.Contains("Runtime connector is invalid", error.Message);
+        return true;
+      });
+    }
+  }
+
+  private static void AssertValueCallsFail(
+      JavaScriptRuntime runtime,
+      JavaScriptValue number,
+      JavaScriptObject value)
+  {
+    var readError = Assert.Throws<InvalidOperationException>(() => number.AsDouble());
+    Assert.Contains("Runtime connector is invalid", readError.Message);
+    var propertyError = Assert.Throws<InvalidOperationException>(() => value.GetProperty("payload"));
+    Assert.Contains("Runtime handle is invalid", propertyError.Message);
+    var createError = Assert.Throws<InvalidOperationException>(() => runtime.CreateNumber(1));
+    Assert.Contains("Runtime connector is invalid", createError.Message);
+  }
+
+  private static async Task AssertTaskCallsFail(JavaScriptRuntime runtime)
+  {
+    var ran = false;
+    var error = await Assert.ThrowsAsync<InvalidOperationException>(
+        () => runtime.ScheduleAsync(
+            _ => ran = true,
+            cancellationToken: TestContext.Current.CancellationToken));
+    Assert.Contains("Runtime connector is invalid", error.Message);
+    Assert.False(runtime.CanExecuteSync);
+    Assert.Throws<NotSupportedException>(() => runtime.Execute(_ => ran = true));
+    Assert.False(ran);
+  }
+
+  // The connector can become invalid while the handle is still active. The
+  // capability check has no error output, so it must answer false.
+  [Fact]
+  public void CanExecuteSyncIsFalseAfterConnectorInvalidation()
+  {
+    using var fixture = HermesRuntimeFixture.Create();
+    Assert.True(fixture.Runtime.CanExecuteSync);
+
+    fixture.InvalidateRuntime();
+
+    Assert.False(fixture.Runtime.CanExecuteSync);
+  }
+
   // A host function's callback state can own a retained value. When the
   // connector is invalidated without preparation, Hermes releases that state
   // while it destroys the runtime. The release must abandon the value and must

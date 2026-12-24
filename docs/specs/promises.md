@@ -97,6 +97,14 @@ operation.
 - **AND** the Promise capability entry SHALL still reach one terminal release
   or abandonment through runtime teardown
 
+#### Scenario: Async operation finishes after the runtime handle is released
+- **GIVEN** the managed operation is still running when the host releases the
+  runtime handle
+- **WHEN** the operation completes with a result or an exception
+- **THEN** the scheduler SHALL NOT access JSI
+- **AND** the owned result, if any, SHALL be abandoned as for dropped settlement
+  work
+
 ### Requirement: Promise Detection
 
 `JavaScriptValue` SHALL expose promise detection before wrapping a value as a

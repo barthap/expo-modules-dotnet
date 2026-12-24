@@ -32,6 +32,11 @@ namespace expo::dotnet {
 
 // Opaque ABI owner of shared RuntimeState. The host owns the connector and its
 // JSI runtime; RuntimeState only borrows that connector until invalidation.
+//
+// A handle is never freed. Managed wrappers copy its pointer and cannot report
+// when the last copy is gone, so a freed handle would leave them with a stale
+// pointer, or with the address of a newer runtime.
+// @ref docs/specs/runtime-and-abi.md "Native runtime lifetime ownership"
 class RuntimeHandle final {
 public:
   explicit RuntimeHandle(JsiRuntimeConnector &connector)
@@ -79,8 +84,26 @@ public:
     return *state_;
   }
 
+  // Invalidates the handle and keeps it readable for the life of the process.
+  // The released handles form a list, so leak checkers still see them as
+  // reachable. The link is inside the handle because this must not allocate.
+  // Two runtimes can be released on different threads, so the push is atomic.
+  void releaseAndKeep() noexcept
+  {
+    invalidateWithoutRuntime();
+    nextReleased_ = releasedHandles_.load(std::memory_order_relaxed);
+    while (!releasedHandles_.compare_exchange_weak(
+      nextReleased_, this, std::memory_order_release, std::memory_order_relaxed)) {
+    }
+  }
+
 private:
+  ~RuntimeHandle() = default;
+
+  static inline std::atomic<RuntimeHandle *> releasedHandles_{nullptr};
+
   std::shared_ptr<RuntimeState> state_;
+  RuntimeHandle *nextReleased_ = nullptr;
 };
 
 class ArgumentsHandle final {
@@ -2880,12 +2903,16 @@ expo_jsi_error scheduleTask(expo_jsi_runtime_handle runtime,
 
 uint8_t canExecuteSync(expo_jsi_runtime_handle runtime)
 {
-  expo_jsi_error error{};
-  auto *runtimeHandle = tryRuntimeHandleWithoutAccess(runtime, &error);
-  if (runtimeHandle == nullptr) {
+  // This entry has no error output, so every failure is a plain "no". The
+  // handle check gets no error to fill: nothing here would release its message.
+  // The connector can become invalid after that check, and then the executor
+  // accessor throws. No exception may leave the C ABI.
+  try {
+    auto *runtimeHandle = tryRuntimeHandleWithoutAccess(runtime, nullptr);
+    return runtimeHandle != nullptr && runtimeHandle->runtimeExecutor().canExecuteSync() ? 1 : 0;
+  } catch (...) {
     return 0;
   }
-  return runtimeHandle->runtimeExecutor().canExecuteSync() ? 1 : 0;
 }
 
 expo_jsi_error executeSync(expo_jsi_runtime_handle runtime,
@@ -3122,10 +3149,8 @@ RuntimeLongLivedCounters releaseRuntimeHandleAndGetLongLivedCounters(
   if (runtime == nullptr) {
     return {};
   }
-  runtime->invalidateWithoutRuntime();
-  auto counters = getRuntimeLongLivedCounters(runtime);
-  delete runtime;
-  return counters;
+  runtime->releaseAndKeep();
+  return getRuntimeLongLivedCounters(runtime);
 }
 
 void releaseRuntimeHandle(expo_jsi_runtime_handle runtime)
