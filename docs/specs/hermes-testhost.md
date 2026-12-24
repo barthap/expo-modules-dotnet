@@ -356,7 +356,11 @@ Native connector. The connector compiles against a stub
 test compiles it. A fake call invoker SHALL act as React Native does: it runs
 synchronous work on the calling thread while the runtime thread waits, and it
 catches an exception that leaves a callable, counts one fatal error, and returns
-normally. The queue controls SHALL act on the queue behind the fake call invoker.
+normally. When the queue drops synchronous work, the fake call returns. React
+Native returns only when its scheduler is already gone, and otherwise its call
+never returns, so these tests do not prove that a call ends when React Native
+stops its JavaScript queue.
+The queue controls SHALL act on the queue behind the fake call invoker.
 The connector controls SHALL act on the React Native connector.
 
 #### Scenario: A queued release is dropped

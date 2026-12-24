@@ -143,7 +143,9 @@ public sealed class ReactNativeRuntimeConnectorTests
   // The rounds let the invalidation meet the calls at any point, because the
   // calls read the runtime and the call invoker that the invalidation clears. An
   // unguarded read passes most of the time in a plain build. AddressSanitizer
-  // reports it in most runs.
+  // reports it in most runs. Each caller gets its own thread, because the callers
+  // wait for each other and the thread pool of a small machine cannot hold all of
+  // them.
   [Fact]
   public async Task CallsSurviveInvalidationOnAnotherThread()
   {
@@ -152,14 +154,14 @@ public sealed class ReactNativeRuntimeConnectorTests
     {
       using var fixture = HermesRuntimeFixture.CreateReactNative();
       using var calling = new CountdownEvent(4);
-      var callers = Enumerable.Range(0, calling.InitialCount).Select(_ => Task.Run(() =>
+      var callers = Enumerable.Range(0, calling.InitialCount).Select(_ => Task.Factory.StartNew(() =>
       {
         Assert.True(fixture.Runtime.CanExecuteSync);
         calling.Signal();
         while (fixture.Runtime.CanExecuteSync)
         {
         }
-      }, testCancellation)).ToArray();
+      }, testCancellation, TaskCreationOptions.LongRunning, TaskScheduler.Default)).ToArray();
 
       Assert.True(calling.Wait(Limit, testCancellation));
       fixture.InvalidateRuntime();

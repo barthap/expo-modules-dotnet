@@ -27,6 +27,9 @@ struct FakeReactNativeHost {
 // - The scheduler catches an exception of the work, reports it as a fatal
 //   JavaScript error, and returns normally.
 // - Work that the scheduler drops never runs, and the call returns normally.
+//   React Native returns only when the scheduler is already gone. When its
+//   JavaScript queue drops the work later, its call never returns. A test cannot
+//   wait for that, so here the call returns in both cases.
 class FakeCallInvoker final : public facebook::react::CallInvoker {
 public:
   FakeCallInvoker(std::weak_ptr<expo::dotnet::JsiRuntimeExecutor> scheduler,
