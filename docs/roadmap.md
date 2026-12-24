@@ -20,10 +20,10 @@ Milestone order:
    crypto. They exist to replace the expo-desktop native stubs on Windows.
    They register only into `_expoDotnet.modules`.
 3. **expo-desktop integration** (in progress): expo-desktop 1.0 prebuild
-   now generates the desktop app. Next, let a Windows app opt in to
-   `*-dotnet` modules in place of the expo-desktop stubs. Windows only:
-   on macOS, upstream `expo-modules-core` and the upstream Expo packages
-   already work, which is why our packages are named `expo-*-dotnet`.
+   generates the desktop app, and a Windows app can opt in to `*-dotnet`
+   modules in place of the expo-desktop stubs. Windows only: on macOS,
+   upstream `expo-modules-core` and the upstream Expo packages already work,
+   which is why our packages are named `expo-*-dotnet`.
 4. **Production hardening**: mobile NativeAOT trimming and export audits,
    and desktop packaging.
 
@@ -47,14 +47,20 @@ matches it, even if existing C# modules must change.
 - Shared objects (`SharedObject`, `SharedRef<T>`), also as nullable and
   abstract-base parameters
 - Codecs for records (with optional fields that have defaults), lists,
-  dictionaries, nullable types, named unions, string enums, `ArrayBuffer`,
-  typed arrays, `DataView`, `JavaScriptObject`, and free-form values
+  dictionaries, tuples, nullable types, named unions, string enums,
+  `ArrayBuffer`, typed arrays, `DataView`, `JavaScriptObject`, and free-form
+  values
+- Constants: `[Constant]` properties that read their getter once
 - Coded JavaScript errors, as upstream Expo modules have
 - Upstream event naming, without the `On` prefix
 - A module authoring guide that maps C# to the upstream Swift and Kotlin
   syntax, with a feature support table
 - Autolinking of .NET modules on all four platforms
-- expo-desktop 1.0 prebuild for the desktop example app, on macOS and Windows
+- expo-desktop 1.0 prebuild for the desktop app, on macOS and Windows
+- Opt-in for Windows apps to `*-dotnet` modules in place of the expo-desktop
+  stubs
+- A demo app for Android, iOS, macOS, and Windows that uses upstream Expo,
+  expo-desktop, and .NET modules
 - `expo-asset-dotnet`, `expo-constants-dotnet`, `expo-crypto-dotnet` (digests,
   random values, and UUIDs), and `expo-file-system-dotnet` (local files: read,
   write, bytes, copy, and move)
@@ -62,12 +68,7 @@ matches it, even if existing C# modules must change.
 ## Planned
 
 - `expo-crypto-dotnet`: AES-GCM encryption
-- Windows apps can opt in to `*-dotnet` modules in place of the expo-desktop
-  stubs
-- A demo app that uses upstream Expo, expo-desktop, and .NET modules on all
-  four platforms
-- Authoring API parity with upstream Expo Modules v2: constants, more typed
-  arrays, tuples, and upstream naming for modules
+- More authoring API parity with upstream Expo Modules v2
 - TypeScript types generated with the upstream `typegen` tool
 - Desktop packaging for macOS (HostFXR and NativeAOT)
 - Mobile NativeAOT hardening
