@@ -22,7 +22,7 @@ public sealed partial class ExpoModulesGeneratorTests
     AssertNoCompilerDiagnostics(result);
     var text = GeneratedText(result);
     Assert.Contains($"{EnumCodecName("TypeMode", "global::Expo.TestModules.TypeMode")}.Decode(arguments.GetValue(0), runtime, __expoRuntimeContext)", text, StringComparison.Ordinal);
-    Assert.Contains("NumberEnumCodec<global::Expo.TestModules.TypeMode>.Decode(modeValue, runtime, context)", text, StringComparison.Ordinal);
+    Assert.Contains("NumberEnumCodec<global::Expo.TestModules.TypeMode>.Decode(__expoField0Value, runtime, context)", text, StringComparison.Ordinal);
     Assert.Contains("NullableCodec<global::Expo.TestModules.PlainMode, NumberEnumCodec<global::Expo.TestModules.PlainMode>>.Decode(arguments.GetValue(0), runtime, __expoRuntimeContext)", text, StringComparison.Ordinal);
     Assert.Contains("NullableCodec<global::Expo.TestModules.PlainMode, NumberEnumCodec<global::Expo.TestModules.PlainMode>>.Encode(", text, StringComparison.Ordinal);
   }

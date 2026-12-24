@@ -69,7 +69,6 @@ public sealed partial class ExpoModulesGenerator
 
       var number = (index + 1).ToString(CultureInfo.InvariantCulture);
       elements.Add(new ExpoGeneratedRecordFieldModel(
-          $"item{number}",
           $"Item{number}",
           names is null ? string.Empty : LowerCamel(names[index]),
           GetCodecTypeArgumentName(elementType),
