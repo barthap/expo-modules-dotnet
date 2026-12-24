@@ -56,6 +56,7 @@ public sealed partial class ExpoModulesGenerator
   private static UnionPayloadWalk WalkUnionPayload(
       ITypeSymbol typeSymbol,
       INamedTypeSymbol union,
+      IAssemblySymbol assembly,
       HashSet<ITypeSymbol> path)
   {
     if (SymbolEqualityComparer.Default.Equals(typeSymbol.OriginalDefinition, union))
@@ -75,9 +76,9 @@ public sealed partial class ExpoModulesGenerator
 
     try
     {
-      foreach (var child in GetPayloadChildTypes(namedType))
+      foreach (var child in GetPayloadChildTypes(namedType, assembly))
       {
-        var result = WalkUnionPayload(child, union, path);
+        var result = WalkUnionPayload(child, union, assembly, path);
         if (result != UnionPayloadWalk.None)
         {
           return result;
@@ -110,7 +111,8 @@ public sealed partial class ExpoModulesGenerator
 
   // True when `typeSymbol` is `record`, or any type that its codec decodes is. A type nested deeper
   // than the limit counts: a growing generic record holds a copy of itself that is never equal.
-  private static bool ContainsRecord(ITypeSymbol typeSymbol, INamedTypeSymbol record, HashSet<ITypeSymbol> visited)
+  private static bool ContainsRecord(
+      ITypeSymbol typeSymbol, INamedTypeSymbol record, IAssemblySymbol assembly, HashSet<ITypeSymbol> visited)
   {
     if (SymbolEqualityComparer.Default.Equals(typeSymbol, record))
     {
@@ -124,14 +126,14 @@ public sealed partial class ExpoModulesGenerator
 
     return GetTypeNesting(namedType) > MaxTypeNesting ||
         (visited.Add(namedType) &&
-         GetPayloadChildTypes(namedType).Any(child => ContainsRecord(child, record, visited)));
+         GetPayloadChildTypes(namedType, assembly).Any(child => ContainsRecord(child, record, assembly, visited)));
   }
 
   // The types that the codec of `namedType` decodes: a Nullable<T> inner type, a list element, a
   // dictionary value, record constructor parameters, the payloads of a nested union's cases, the
   // type arguments of a callback, and the elements of a ValueTuple. These are the type positions
   // that GetCodec and the TryGet*Codec helpers it calls resolve into.
-  private static IEnumerable<ITypeSymbol> GetPayloadChildTypes(INamedTypeSymbol namedType)
+  private static IEnumerable<ITypeSymbol> GetPayloadChildTypes(INamedTypeSymbol namedType, IAssemblySymbol assembly)
   {
     if (IsJavaScriptCallbackType(namedType))
     {
@@ -159,11 +161,11 @@ public sealed partial class ExpoModulesGenerator
     if (IsUnionType(namedType))
     {
       return GetUnionCaseCandidates(namedType)
-          .SelectMany(candidate => GetRecordCodecConstructor(candidate)?.Parameters.Select(parameter => parameter.Type) ??
+          .SelectMany(candidate => GetRecordCodecConstructor(candidate, assembly)?.Parameters.Select(parameter => parameter.Type) ??
               Enumerable.Empty<ITypeSymbol>());
     }
 
-    if (namedType.IsRecord && GetRecordCodecConstructor(namedType) is { } constructor)
+    if (namedType.IsRecord && GetRecordCodecConstructor(namedType, assembly) is { } constructor)
     {
       return constructor.Parameters.Select(parameter => parameter.Type);
     }
@@ -231,7 +233,7 @@ public sealed partial class ExpoModulesGenerator
   private static ExpoUnionAnalysis AnalyzeUnionCases(INamedTypeSymbol union, ExpoCodecCollector codecs)
   {
     var analysis = new ExpoUnionAnalysis();
-    var declarationRejection = GetUnionDeclarationRejection(union, out var candidates);
+    var declarationRejection = GetUnionDeclarationRejection(union, codecs.Assembly, out var candidates);
     if (declarationRejection is not null)
     {
       analysis.Diagnostics.Add(new ExpoDiagnosticModel(
@@ -714,7 +716,7 @@ public sealed partial class ExpoModulesGenerator
       return $"its payload type binds to the case '{payloadType.Name}' of this union; rename that case or qualify the payload type";
     }
 
-    if (WalkUnionPayload(payloadType, union, new HashSet<ITypeSymbol>(SymbolEqualityComparer.Default)) ==
+    if (WalkUnionPayload(payloadType, union, scratch.Assembly, new HashSet<ITypeSymbol>(SymbolEqualityComparer.Default)) ==
         UnionPayloadWalk.Cycle)
     {
       return $"its payload type '{payloadType.ToDisplayString()}' contains itself, which generated codecs do not support";
@@ -800,6 +802,7 @@ public sealed partial class ExpoModulesGenerator
 
   private static string? GetUnionDeclarationRejection(
       INamedTypeSymbol union,
+      IAssemblySymbol assembly,
       out IReadOnlyList<INamedTypeSymbol> candidates)
   {
     candidates = Array.Empty<INamedTypeSymbol>();
@@ -848,7 +851,7 @@ public sealed partial class ExpoModulesGenerator
     {
       var parameters = GetPositionalParameters(candidate);
       if (parameters.Count == 1 &&
-          WalkUnionPayload(parameters[0].Type, union, new HashSet<ITypeSymbol>(SymbolEqualityComparer.Default)) ==
+          WalkUnionPayload(parameters[0].Type, union, assembly, new HashSet<ITypeSymbol>(SymbolEqualityComparer.Default)) ==
           UnionPayloadWalk.ReachesUnion)
       {
         return $"it contains itself through case '{candidate.Name}'";

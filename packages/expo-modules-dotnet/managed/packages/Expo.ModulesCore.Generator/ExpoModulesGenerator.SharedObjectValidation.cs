@@ -155,7 +155,7 @@ public sealed partial class ExpoModulesGenerator
 
   private static bool HasExpoSharedObjectAttribute(ITypeSymbol typeSymbol) => typeSymbol.GetAttributes().Any(attribute => attribute.AttributeClass?.ToDisplayString() == ExpoSharedObjectAttributeMetadataName);
 
-  private static bool TryAnalyzeSharedObjectBoundaryType(ITypeSymbol typeSymbol, string memberName, string positionDescription, bool isParameter, Location? location, List<ExpoDiagnosticModel> diagnostics, out ExpoCodecDescriptor? codec)
+  private static bool TryAnalyzeSharedObjectBoundaryType(ITypeSymbol typeSymbol, string memberName, string positionDescription, bool isParameter, Location? location, List<ExpoDiagnosticModel> diagnostics, IAssemblySymbol assembly, out ExpoCodecDescriptor? codec)
   {
     codec = null;
     if (IsSharedObjectRelatedType(typeSymbol))
@@ -176,7 +176,7 @@ public sealed partial class ExpoModulesGenerator
     }
     // A valid concrete class inside a composed type resolves through GetCodec like any other child.
     // Only a type that cannot be a composite child is reported here.
-    if (!TryFindNestedSharedObjectType(typeSymbol, out var nestedSharedObjectType)) return false;
+    if (!TryFindNestedSharedObjectType(typeSymbol, assembly, out var nestedSharedObjectType)) return false;
     var nestedIssue = GetDirectSharedObjectBoundaryIssue(nestedSharedObjectType, isParameter: false) ?? "which is not a valid shared-object class";
     diagnostics.Add(CreateUnsupportedSharedObjectUsage(memberName, $"{positionDescription} uses shared-object type '{GetDiagnosticTypeName(nestedSharedObjectType)}' inside a composed codec, {nestedIssue}", location));
     return true;
@@ -198,24 +198,24 @@ public sealed partial class ExpoModulesGenerator
   // Finds the first shared-object type inside a composed type that cannot be a composite child.
   // With includeValidClasses, a valid concrete class is found too, so a caller can ask whether a type
   // is or contains any shared object. A union case cannot hold one, so the walk skips unions.
-  private static bool TryFindNestedSharedObjectType(ITypeSymbol typeSymbol, out ITypeSymbol sharedObjectType) => TryFindNestedSharedObjectType(typeSymbol, includeValidClasses: false, out sharedObjectType);
+  private static bool TryFindNestedSharedObjectType(ITypeSymbol typeSymbol, IAssemblySymbol assembly, out ITypeSymbol sharedObjectType) => TryFindNestedSharedObjectType(typeSymbol, assembly, includeValidClasses: false, out sharedObjectType);
 
-  private static bool TryFindNestedSharedObjectType(ITypeSymbol typeSymbol, bool includeValidClasses, out ITypeSymbol sharedObjectType) => TryFindNestedSharedObjectType(typeSymbol, includeValidClasses, new HashSet<ITypeSymbol>(SymbolEqualityComparer.Default), out sharedObjectType);
+  private static bool TryFindNestedSharedObjectType(ITypeSymbol typeSymbol, IAssemblySymbol assembly, bool includeValidClasses, out ITypeSymbol sharedObjectType) => TryFindNestedSharedObjectType(typeSymbol, assembly, includeValidClasses, new HashSet<ITypeSymbol>(SymbolEqualityComparer.Default), out sharedObjectType);
 
-  private static bool TryFindNestedSharedObjectType(ITypeSymbol typeSymbol, bool includeValidClasses, HashSet<ITypeSymbol> visitedTypes, out ITypeSymbol sharedObjectType)
+  private static bool TryFindNestedSharedObjectType(ITypeSymbol typeSymbol, IAssemblySymbol assembly, bool includeValidClasses, HashSet<ITypeSymbol> visitedTypes, out ITypeSymbol sharedObjectType)
   {
     sharedObjectType = typeSymbol;
     if (!TryVisit(visitedTypes, typeSymbol) || typeSymbol is not INamedTypeSymbol namedType) return false;
-    if (namedType.IsTupleType) return TryFindFirstNestedSharedObjectType(namedType.TupleElements.Select(element => element.Type), includeValidClasses, visitedTypes, out sharedObjectType);
-    if (IsJavaScriptCallbackType(namedType)) return TryFindFirstNestedSharedObjectType(namedType.TypeArguments, includeValidClasses, visitedTypes, out sharedObjectType);
-    if (IsDelegateType(namedType)) return TryFindFirstNestedSharedObjectType(namedType.TypeArguments, includeValidClasses, visitedTypes, out sharedObjectType);
-    if (namedType.ConstructedFrom.SpecialType == SpecialType.System_Nullable_T || namedType.ConstructedFrom.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat) == "global::System.Collections.Generic.IReadOnlyList<T>") return TryFindFirstNestedSharedObjectType(namedType.TypeArguments, includeValidClasses, visitedTypes, out sharedObjectType);
+    if (namedType.IsTupleType) return TryFindFirstNestedSharedObjectType(namedType.TupleElements.Select(element => element.Type), assembly, includeValidClasses, visitedTypes, out sharedObjectType);
+    if (IsJavaScriptCallbackType(namedType)) return TryFindFirstNestedSharedObjectType(namedType.TypeArguments, assembly, includeValidClasses, visitedTypes, out sharedObjectType);
+    if (IsDelegateType(namedType)) return TryFindFirstNestedSharedObjectType(namedType.TypeArguments, assembly, includeValidClasses, visitedTypes, out sharedObjectType);
+    if (namedType.ConstructedFrom.SpecialType == SpecialType.System_Nullable_T || namedType.ConstructedFrom.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat) == "global::System.Collections.Generic.IReadOnlyList<T>") return TryFindFirstNestedSharedObjectType(namedType.TypeArguments, assembly, includeValidClasses, visitedTypes, out sharedObjectType);
     var constructedType = namedType.ConstructedFrom.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
-    if (constructedType is "global::System.Collections.Generic.Dictionary<TKey, TValue>" or "global::System.Collections.Generic.IReadOnlyDictionary<TKey, TValue>") return TryFindFirstNestedSharedObjectType(new[] { namedType.TypeArguments[1] }, includeValidClasses, visitedTypes, out sharedObjectType);
-    return namedType.IsRecord && GetRecordCodecConstructor(namedType) is { } constructor && TryFindFirstNestedSharedObjectType(constructor.Parameters.Select(parameter => parameter.Type), includeValidClasses, visitedTypes, out sharedObjectType);
+    if (constructedType is "global::System.Collections.Generic.Dictionary<TKey, TValue>" or "global::System.Collections.Generic.IReadOnlyDictionary<TKey, TValue>") return TryFindFirstNestedSharedObjectType(new[] { namedType.TypeArguments[1] }, assembly, includeValidClasses, visitedTypes, out sharedObjectType);
+    return namedType.IsRecord && GetRecordCodecConstructor(namedType, assembly) is { } constructor && TryFindFirstNestedSharedObjectType(constructor.Parameters.Select(parameter => parameter.Type), assembly, includeValidClasses, visitedTypes, out sharedObjectType);
   }
 
-  private static bool TryFindFirstNestedSharedObjectType(IEnumerable<ITypeSymbol> typeSymbols, bool includeValidClasses, HashSet<ITypeSymbol> visitedTypes, out ITypeSymbol sharedObjectType)
+  private static bool TryFindFirstNestedSharedObjectType(IEnumerable<ITypeSymbol> typeSymbols, IAssemblySymbol assembly, bool includeValidClasses, HashSet<ITypeSymbol> visitedTypes, out ITypeSymbol sharedObjectType)
   {
     foreach (var typeSymbol in typeSymbols)
     {
@@ -225,7 +225,7 @@ public sealed partial class ExpoModulesGenerator
         if (includeValidClasses || TryGetSharedObjectCodec(typeSymbol) is null) { sharedObjectType = typeSymbol; return true; }
         continue;
       }
-      if (TryFindNestedSharedObjectType(typeSymbol, includeValidClasses, visitedTypes, out sharedObjectType)) return true;
+      if (TryFindNestedSharedObjectType(typeSymbol, assembly, includeValidClasses, visitedTypes, out sharedObjectType)) return true;
     }
     sharedObjectType = null!;
     return false;

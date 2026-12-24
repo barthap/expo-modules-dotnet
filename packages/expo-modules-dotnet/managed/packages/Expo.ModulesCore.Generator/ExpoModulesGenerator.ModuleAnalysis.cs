@@ -497,6 +497,7 @@ public sealed partial class ExpoModulesGenerator
               isParameter: false,
               member.Locations.FirstOrDefault(),
               diagnostics,
+              codecs.Assembly,
               out var sharedAsyncResultCodec))
       {
         if (sharedAsyncResultCodec is null)
@@ -557,6 +558,7 @@ public sealed partial class ExpoModulesGenerator
               isParameter: false,
               member.Locations.FirstOrDefault(),
               diagnostics,
+              codecs.Assembly,
               out var sharedReturnCodec))
       {
         if (sharedReturnCodec is null)
@@ -659,6 +661,7 @@ public sealed partial class ExpoModulesGenerator
                 isParameter: true,
                 parameter.Locations.FirstOrDefault(),
                 diagnostics,
+                codecs.Assembly,
                 out var sharedParameterCodec))
         {
           if (sharedParameterCodec is null)
@@ -836,7 +839,7 @@ public sealed partial class ExpoModulesGenerator
         continue;
       }
 
-      if (ContainsJavaScriptCallback(member.Type))
+      if (ContainsJavaScriptCallback(member.Type, codecs.Assembly))
       {
         diagnostics.Add(new ExpoDiagnosticModel(
             ExpoModulesDiagnostics.UnsupportedJSPropertyType.Id,
@@ -854,6 +857,7 @@ public sealed partial class ExpoModulesGenerator
           isParameter: false,
           member.Locations.FirstOrDefault(),
           diagnostics,
+          codecs.Assembly,
           out var sharedPropertyCodec))
       {
         if (sharedPropertyCodec is null)
@@ -885,7 +889,7 @@ public sealed partial class ExpoModulesGenerator
         var constantTypeIssue = HoldsLeaves(codec)
             ? "holds a leaf"
             : IsSharedObjectRelatedType(member.Type) ||
-              TryFindNestedSharedObjectType(member.Type, includeValidClasses: true, out _)
+              TryFindNestedSharedObjectType(member.Type, codecs.Assembly, includeValidClasses: true, out _)
                 ? "is or contains a shared object"
                 : null;
         if (constantTypeIssue is not null)

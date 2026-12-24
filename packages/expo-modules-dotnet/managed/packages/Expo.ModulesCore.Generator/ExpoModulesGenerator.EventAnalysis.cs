@@ -206,7 +206,7 @@ public sealed partial class ExpoModulesGenerator
 
       if (propertyReason is null && payloadType is not null && payloadKind == ExpoEventPayloadKind.Codec)
       {
-        var payloadReason = GetUnsupportedEventPayload(payloadType);
+        var payloadReason = GetUnsupportedEventPayload(payloadType, codecs.Assembly);
         if (payloadReason is not null)
         {
           diagnostics.Add(CreateUnsupportedEventPayload(
@@ -250,7 +250,7 @@ public sealed partial class ExpoModulesGenerator
       }
       else if (propertyReason is null && payloadType is not null)
       {
-        var payloadReason = GetUnsupportedEventPayload(payloadType);
+        var payloadReason = GetUnsupportedEventPayload(payloadType, codecs.Assembly);
         if (payloadReason is not null)
         {
           diagnostics.Add(CreateUnsupportedEventPayload(
@@ -389,11 +389,12 @@ public sealed partial class ExpoModulesGenerator
       typeSymbol.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat) ==
       "global::System.Threading.Tasks.Task";
 
-  private static string? GetUnsupportedEventPayload(ITypeSymbol payloadType) =>
-      GetUnsupportedEventPayload(payloadType, new HashSet<ITypeSymbol>(SymbolEqualityComparer.Default));
+  private static string? GetUnsupportedEventPayload(ITypeSymbol payloadType, IAssemblySymbol assembly) =>
+      GetUnsupportedEventPayload(payloadType, assembly, new HashSet<ITypeSymbol>(SymbolEqualityComparer.Default));
 
   private static string? GetUnsupportedEventPayload(
       ITypeSymbol typeSymbol,
+      IAssemblySymbol assembly,
       HashSet<ITypeSymbol> visitedTypes)
   {
     if (!TryVisit(visitedTypes, typeSymbol))
@@ -416,35 +417,35 @@ public sealed partial class ExpoModulesGenerator
       }
       if (typeSymbol is not INamedTypeSymbol namedType) return null;
       if (namedType.ConstructedFrom.SpecialType == SpecialType.System_Nullable_T)
-        return GetUnsupportedEventPayload(namedType.TypeArguments.Single(), visitedTypes);
+        return GetUnsupportedEventPayload(namedType.TypeArguments.Single(), assembly, visitedTypes);
       if (namedType.ConstructedFrom.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat) ==
           "global::System.Collections.Generic.IReadOnlyList<T>")
-        return GetUnsupportedEventPayload(namedType.TypeArguments.Single(), visitedTypes);
+        return GetUnsupportedEventPayload(namedType.TypeArguments.Single(), assembly, visitedTypes);
       var definition = namedType.ConstructedFrom.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
       if (definition is "global::System.Collections.Generic.Dictionary<TKey, TValue>" or
           "global::System.Collections.Generic.IReadOnlyDictionary<TKey, TValue>")
         return namedType.TypeArguments[0].SpecialType == SpecialType.System_String
-            ? GetUnsupportedEventPayload(namedType.TypeArguments[1], visitedTypes)
+            ? GetUnsupportedEventPayload(namedType.TypeArguments[1], assembly, visitedTypes)
             : null;
       if (GetValueTupleElements(namedType) is { } tupleElements)
         return tupleElements
-            .Select(element => GetUnsupportedEventPayload(element, visitedTypes))
+            .Select(element => GetUnsupportedEventPayload(element, assembly, visitedTypes))
             .FirstOrDefault(reason => reason is not null);
       if (IsUnionType(namedType))
       {
         // A union is an abstract record with no record constructor; walk its case payloads.
         return GetUnionCaseCandidates(namedType)
-            .Select(candidate => GetRecordCodecConstructor(candidate))
+            .Select(candidate => GetRecordCodecConstructor(candidate, assembly))
             .Where(constructor => constructor is not null)
             .SelectMany(constructor => constructor!.Parameters)
-            .Select(parameter => GetUnsupportedEventPayload(parameter.Type, visitedTypes))
+            .Select(parameter => GetUnsupportedEventPayload(parameter.Type, assembly, visitedTypes))
             .FirstOrDefault(reason => reason is not null);
       }
       if (!namedType.IsRecord) return null;
-      var constructor = GetRecordCodecConstructor(namedType);
+      var constructor = GetRecordCodecConstructor(namedType, assembly);
       return constructor is null
           ? null
-          : constructor.Parameters.Select(parameter => GetUnsupportedEventPayload(parameter.Type, visitedTypes))
+          : constructor.Parameters.Select(parameter => GetUnsupportedEventPayload(parameter.Type, assembly, visitedTypes))
               .FirstOrDefault(reason => reason is not null);
     }
     finally

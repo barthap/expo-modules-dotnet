@@ -212,6 +212,20 @@ A JavaScript object can be cyclic, and a recursive record codec would need a
 depth rule for it. Generated record codecs therefore support only records of
 finite depth.
 
+Generated code is a different class from the record, so it SHALL use only the
+members that it can reach. A member is reachable when it is public, or when it
+is internal and the record is declared in the module assembly or in an assembly
+that gives the module assembly access with `InternalsVisibleTo`. A record field
+whose property getter is not reachable, or whose property does not exist in the
+compilation, SHALL be a build error: the generator SHALL report `EXPOJSI007`
+with the reason `has no property getter that generated code can read`, and SHALL
+NOT emit a codec for the record. The codec SHALL use the constructor with the
+most parameters among the reachable constructors, so a build and an IDE choose
+the same one. A record with no reachable constructor that takes parameters SHALL
+have no codec, and the using position SHALL report its own unsupported-type
+diagnostic. Every walk that reads the constructor of a record, for callbacks,
+shared objects, event payloads, or union payloads, SHALL use the same rule.
+
 #### Scenario: A record contains itself
 - **GIVEN** a record `Node(string Name, IReadOnlyList<Node> Children)` is a
   `[JS]` method parameter, and `Node(string Name, Node? Next)` is a `[JS]`
@@ -235,6 +249,40 @@ finite depth.
 - **WHEN** the generator runs
 - **THEN** it SHALL end and report a diagnostic for each position
 - **AND** the record SHALL report `EXPOJSI007` for `Next`
+
+#### Scenario: A getter that generated code cannot read
+- **GIVEN** a record from a referenced assembly, with a field whose property has
+  an internal getter, or is internal or private, and no `InternalsVisibleTo` for
+  the module assembly
+- **WHEN** a `[JS]` method uses the record as a parameter or a return value, in
+  a build or in an IDE project reference
+- **THEN** the generator SHALL report `EXPOJSI007` with `Record '<record>' field
+  '<field>' has no property getter that generated code can read`, at the use
+  site
+- **AND** the generated code SHALL have no C# error
+
+#### Scenario: Internal members with access
+- **GIVEN** records with an internal constructor, an internal getter, or an
+  internal property, declared in the module assembly, or in an assembly that
+  gives the module assembly access
+- **WHEN** a `[JS]` method uses each record
+- **THEN** the generator SHALL report no diagnostic and emit the codec
+
+#### Scenario: Two constructors with different access
+- **GIVEN** a record with a public constructor `(Name)` and an internal
+  constructor `(Name, Age)`
+- **WHEN** the record is declared in another assembly without access for the
+  module assembly
+- **THEN** the codec SHALL use the public constructor and have no `age` field
+- **AND** with access, or in the module assembly, the codec SHALL use the
+  internal constructor and have the `age` field
+
+#### Scenario: A record whose only constructor is out of reach
+- **GIVEN** a record from a referenced assembly with one internal constructor and
+  no access for the module assembly
+- **WHEN** a `[JS]` method uses it as a parameter, and as a return value
+- **THEN** the generator SHALL report `EXPOJSI001`, and `EXPOJSI002`
+- **AND** it SHALL NOT emit a codec for the record
 
 #### Scenario: A generic record holds a different construction of itself
 - **GIVEN** a record `Box<T>(T Value)` and a parameter of type `Box<Box<int>>`

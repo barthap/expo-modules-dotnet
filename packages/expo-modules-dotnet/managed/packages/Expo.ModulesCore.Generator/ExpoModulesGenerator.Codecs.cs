@@ -500,7 +500,7 @@ public sealed partial class ExpoModulesGenerator
       return RecordCodecDescriptor(existing);
     }
 
-    var constructor = GetRecordCodecConstructor(typeSymbol);
+    var constructor = GetRecordCodecConstructor(typeSymbol, codecs.Assembly);
     if (constructor is null)
     {
       return null;
@@ -515,7 +515,7 @@ public sealed partial class ExpoModulesGenerator
       var parameterLocation = declaredHere ? parameter.Locations.FirstOrDefault() : codecs.UseSite;
       // Checked from the symbol before the field codec resolves, so a rejected record adds no
       // codec for the struct it holds.
-      if (GetRecordFieldDefaultRejection(parameter) is { } rejection)
+      if (GetRecordFieldDefaultRejection(parameter, codecs.Assembly) is { } rejection)
       {
         diagnostics.Add(new ExpoDiagnosticModel(
             ExpoModulesDiagnostics.UnsupportedRecordField.Id,
@@ -544,7 +544,7 @@ public sealed partial class ExpoModulesGenerator
       // A record codec holds the codecs of its fields, so a record that contains itself has no
       // finite codec. Checked from the symbols before any field codec resolves, which has no
       // recursion guard.
-      if (ContainsRecord(parameter.Type, typeSymbol, new HashSet<ITypeSymbol>(SymbolEqualityComparer.Default)))
+      if (ContainsRecord(parameter.Type, typeSymbol, codecs.Assembly, new HashSet<ITypeSymbol>(SymbolEqualityComparer.Default)))
       {
         diagnostics.Add(new ExpoDiagnosticModel(
             ExpoModulesDiagnostics.UnsupportedRecordField.Id,
@@ -561,16 +561,33 @@ public sealed partial class ExpoModulesGenerator
 
       var property = typeSymbol.GetMembers().OfType<IPropertySymbol>()
           .FirstOrDefault(item => item.Name == parameter.Name);
+      // Generated code reads the property to encode the record, so it needs a getter that code in
+      // this assembly can call. A referenced assembly imports no inaccessible property, so a
+      // missing property is the same case.
+      if (property?.GetMethod is not { } getter || !IsAccessibleFrom(getter, codecs.Assembly))
+      {
+        diagnostics.Add(new ExpoDiagnosticModel(
+            ExpoModulesDiagnostics.UnsupportedRecordField.Id,
+            parameterLocation,
+            new EquatableArray<string>(new[]
+            {
+                typeSymbol.Name,
+                parameter.Name,
+                "has no property getter that generated code can read",
+            })
+        ));
+        return null;
+      }
+
       var fieldCodec = GetCodecAt(parameterLocation, parameter.Type, diagnostics, codecs);
       // Composition rule: generated record codecs call field codecs directly with Decode and
       // Encode, passing the runtime and the context. A field needs an encode-capable
       // JavaScriptCodec, so a decode-only codec and a static helper stay out of records.
-      if (property is null ||
-          fieldCodec is not
-          {
-            Shape: ExpoCodecShape.JavaScriptCodec,
-            Capabilities: ExpoCodecCapabilities.DecodeAndEncode,
-          })
+      if (fieldCodec is not
+        {
+          Shape: ExpoCodecShape.JavaScriptCodec,
+          Capabilities: ExpoCodecCapabilities.DecodeAndEncode,
+        })
       {
         diagnostics.Add(new ExpoDiagnosticModel(
             ExpoModulesDiagnostics.UnsupportedRecordField.Id,
@@ -637,7 +654,7 @@ public sealed partial class ExpoModulesGenerator
   // C# null or a struct holding null. That is not a JavaScript undefined value, and
   // JavaScriptValueCodec.Encode rejects it. A method parameter default is not a record field and
   // keeps its behavior.
-  private static string? GetRecordFieldDefaultRejection(IParameterSymbol parameter)
+  private static string? GetRecordFieldDefaultRejection(IParameterSymbol parameter, IAssemblySymbol assembly)
   {
     if (!parameter.HasExplicitDefaultValue)
     {
@@ -650,7 +667,7 @@ public sealed partial class ExpoModulesGenerator
       return $"of type '{typeName}' cannot have a default value";
     }
 
-    return HoldsJavaScriptValueByValue(parameter.Type)
+    return HoldsJavaScriptValueByValue(parameter.Type, assembly)
         ? $"of type '{typeName}' cannot have a default value because the type holds a JavaScriptValue"
         : null;
   }
@@ -658,21 +675,21 @@ public sealed partial class ExpoModulesGenerator
   // A record struct or a tuple holds a JavaScriptValue when a field or element is one, or holds one
   // by value. A struct cannot contain itself by value (CS0523), so the recursion ends.
   // Nullable<T> is not followed: its default is null, which encodes as JavaScript null.
-  private static bool HoldsJavaScriptValueByValue(ITypeSymbol typeSymbol)
+  private static bool HoldsJavaScriptValueByValue(ITypeSymbol typeSymbol, IAssemblySymbol assembly)
   {
     if (GetValueTupleElements(typeSymbol) is { } tupleElements)
     {
-      return tupleElements.Any(IsOrHoldsJavaScriptValueByValue);
+      return tupleElements.Any(element => IsOrHoldsJavaScriptValueByValue(element, assembly));
     }
 
     return typeSymbol is INamedTypeSymbol { IsRecord: true, IsValueType: true } recordType &&
-        GetRecordCodecConstructor(recordType) is { } constructor &&
-        constructor.Parameters.Any(parameter => IsOrHoldsJavaScriptValueByValue(parameter.Type));
+        GetRecordCodecConstructor(recordType, assembly) is { } constructor &&
+        constructor.Parameters.Any(parameter => IsOrHoldsJavaScriptValueByValue(parameter.Type, assembly));
   }
 
-  private static bool IsOrHoldsJavaScriptValueByValue(ITypeSymbol typeSymbol) =>
+  private static bool IsOrHoldsJavaScriptValueByValue(ITypeSymbol typeSymbol, IAssemblySymbol assembly) =>
       typeSymbol.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat) == JavaScriptValueMetadataName ||
-      HoldsJavaScriptValueByValue(typeSymbol);
+      HoldsJavaScriptValueByValue(typeSymbol, assembly);
 
   private static string GetParameterExpression(
       ExpoParameterModel parameter,
@@ -957,11 +974,12 @@ public sealed partial class ExpoModulesGenerator
         or "global::Expo.ModulesCore.JavaScriptCallback<TArgs, TResult>";
   }
 
-  private static bool ContainsJavaScriptCallback(ITypeSymbol typeSymbol) =>
-      ContainsJavaScriptCallback(typeSymbol, new HashSet<ITypeSymbol>(SymbolEqualityComparer.Default));
+  private static bool ContainsJavaScriptCallback(ITypeSymbol typeSymbol, IAssemblySymbol assembly) =>
+      ContainsJavaScriptCallback(typeSymbol, assembly, new HashSet<ITypeSymbol>(SymbolEqualityComparer.Default));
 
   private static bool ContainsJavaScriptCallback(
       ITypeSymbol typeSymbol,
+      IAssemblySymbol assembly,
       HashSet<ITypeSymbol> visitedTypes)
   {
     if (!TryVisit(visitedTypes, typeSymbol))
@@ -981,13 +999,13 @@ public sealed partial class ExpoModulesGenerator
 
     if (namedType.ConstructedFrom.SpecialType == SpecialType.System_Nullable_T)
     {
-      return ContainsJavaScriptCallback(namedType.TypeArguments.Single(), visitedTypes);
+      return ContainsJavaScriptCallback(namedType.TypeArguments.Single(), assembly, visitedTypes);
     }
 
     if (namedType.ConstructedFrom.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat) ==
         "global::System.Collections.Generic.IReadOnlyList<T>")
     {
-      return ContainsJavaScriptCallback(namedType.TypeArguments.Single(), visitedTypes);
+      return ContainsJavaScriptCallback(namedType.TypeArguments.Single(), assembly, visitedTypes);
     }
 
     var constructedType = namedType.ConstructedFrom.ToDisplayString(
@@ -997,22 +1015,22 @@ public sealed partial class ExpoModulesGenerator
         "global::System.Collections.Generic.IReadOnlyDictionary<TKey, TValue>")
     {
       return namedType.TypeArguments[0].SpecialType == SpecialType.System_String &&
-          ContainsJavaScriptCallback(namedType.TypeArguments[1], visitedTypes);
+          ContainsJavaScriptCallback(namedType.TypeArguments[1], assembly, visitedTypes);
     }
 
     if (GetValueTupleElements(namedType) is { } tupleElements)
     {
-      return tupleElements.Any(element => ContainsJavaScriptCallback(element, visitedTypes));
+      return tupleElements.Any(element => ContainsJavaScriptCallback(element, assembly, visitedTypes));
     }
 
     if (IsUnionType(namedType))
     {
       // A union is an abstract record with no record constructor; walk its case payloads.
       return GetUnionCaseCandidates(namedType)
-          .Select(candidate => GetRecordCodecConstructor(candidate))
+          .Select(candidate => GetRecordCodecConstructor(candidate, assembly))
           .Where(caseConstructor => caseConstructor is not null)
           .SelectMany(caseConstructor => caseConstructor!.Parameters)
-          .Any(parameter => ContainsJavaScriptCallback(parameter.Type, visitedTypes));
+          .Any(parameter => ContainsJavaScriptCallback(parameter.Type, assembly, visitedTypes));
     }
 
     if (!namedType.IsRecord)
@@ -1020,9 +1038,9 @@ public sealed partial class ExpoModulesGenerator
       return false;
     }
 
-    var constructor = GetRecordCodecConstructor(namedType);
+    var constructor = GetRecordCodecConstructor(namedType, assembly);
     return constructor is not null && constructor.Parameters.Any(parameter =>
-        ContainsJavaScriptCallback(parameter.Type, visitedTypes));
+        ContainsJavaScriptCallback(parameter.Type, assembly, visitedTypes));
   }
 
   private static ExpoCodecDescriptor? TryGetJavaScriptCallbackCodec(
@@ -1147,12 +1165,24 @@ public sealed partial class ExpoModulesGenerator
     return null;
   }
 
-  private static IMethodSymbol? GetRecordCodecConstructor(INamedTypeSymbol typeSymbol) =>
+  // @ref docs/specs/modules-core-records-and-enums.md "Invalid Records Are Build Diagnostics"
+  // The widest constructor that generated code in `assembly` can call, so a build and an IDE pick
+  // the same one.
+  private static IMethodSymbol? GetRecordCodecConstructor(INamedTypeSymbol typeSymbol, IAssemblySymbol assembly) =>
       typeSymbol.InstanceConstructors
-          .Where(item =>
-              item.Parameters.Length > 0 &&
-              item.DeclaredAccessibility is Accessibility.Public or Accessibility.Internal)
+          .Where(item => item.Parameters.Length > 0 && IsAccessibleFrom(item, assembly))
           .OrderByDescending(item => item.Parameters.Length)
           .FirstOrDefault();
+
+  // Public, or internal in `assembly` itself or in an assembly that gives `assembly` access.
+  private static bool IsAccessibleFrom(ISymbol member, IAssemblySymbol assembly) =>
+      member.DeclaredAccessibility switch
+      {
+        Accessibility.Public => true,
+        Accessibility.Internal or Accessibility.ProtectedOrInternal =>
+            SymbolEqualityComparer.Default.Equals(member.ContainingAssembly, assembly) ||
+            member.ContainingAssembly.GivesAccessTo(assembly),
+        _ => false,
+      };
 
 }
