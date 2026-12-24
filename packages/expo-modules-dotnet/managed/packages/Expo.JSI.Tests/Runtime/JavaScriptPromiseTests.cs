@@ -88,7 +88,7 @@ public sealed class JavaScriptPromiseTests
     var created = false;
     Task? preparation = null;
     Task creation = Task.CompletedTask;
-    fixture.PauseNextPromiseRegistration();
+    fixture.PauseNextLongLivedRegistration();
     try
     {
       creation = Task.Run(() => fixture.Runtime.Execute(runtime =>
@@ -97,18 +97,18 @@ public sealed class JavaScriptPromiseTests
         catch (InvalidOperationException) { }
         return true;
       }), TestContext.Current.CancellationToken);
-      Assert.True(fixture.WaitUntilPromiseRegistrationPaused());
+      Assert.True(fixture.WaitUntilLongLivedRegistrationPaused());
       preparation = Task.Run(
           fixture.PrepareRuntimeForInvalidation,
           TestContext.Current.CancellationToken
       );
       fixture.WaitUntilRuntimeTaskQueued(JavaScriptTaskPriority.Immediate);
-      fixture.ResumePromiseRegistration();
+      fixture.ResumeLongLivedRegistration();
       await Task.WhenAll(creation, preparation);
     }
     finally
     {
-      fixture.ResumePromiseRegistration();
+      fixture.ResumeLongLivedRegistration();
       await Task.WhenAll(creation, preparation ?? Task.CompletedTask);
     }
 
@@ -130,9 +130,9 @@ public sealed class JavaScriptPromiseTests
       return true;
     });
 
-    fixture.PauseNextPromiseRegistration();
+    fixture.PauseNextLongLivedRegistration();
     var waiter = Task.Run(
-        fixture.WaitUntilPromiseRegistrationPaused,
+        fixture.WaitUntilLongLivedRegistrationPaused,
         TestContext.Current.CancellationToken
     );
     var creation = Task.Run(() => fixture.Runtime.Execute(runtime =>
@@ -144,12 +144,12 @@ public sealed class JavaScriptPromiseTests
     try
     {
       await creation;
-      fixture.ResumePromiseRegistration();
+      fixture.ResumeLongLivedRegistration();
       Assert.False(await waiter.WaitAsync(TimeSpan.FromSeconds(1), TestContext.Current.CancellationToken));
     }
     finally
     {
-      fixture.ResumePromiseRegistration();
+      fixture.ResumeLongLivedRegistration();
       await Task.WhenAll(creation, waiter);
     }
   }

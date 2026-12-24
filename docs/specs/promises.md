@@ -175,8 +175,9 @@ for Promise registration. It SHALL become terminal under the same lock that
 guards a sweep or invalidation, and `tryAdd` SHALL reject registration after
 that terminal transition.
 
-The existing `add()` operation and the behavior of its existing ArrayBuffer
-and weak-object callers SHALL remain unchanged.
+`tryAdd` SHALL be the only registration operation. ArrayBuffer retention and
+weak-object creation SHALL register through it too, and each SHALL return a
+structured error when it rejects the entry.
 
 #### Scenario: User Promise constructor triggers coordinated preparation
 - **GIVEN** a user-replaced JavaScript `Promise` constructor re-enters the

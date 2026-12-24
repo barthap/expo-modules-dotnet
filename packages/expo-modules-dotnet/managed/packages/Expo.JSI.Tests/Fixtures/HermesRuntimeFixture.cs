@@ -133,14 +133,14 @@ public sealed unsafe class HermesRuntimeFixture : IDisposable
   public void FailNextPromiseHandleAllocation() =>
       NativeTestHost.FailNextPromiseHandleAllocation(testHostRuntime);
 
-  public void PauseNextPromiseRegistration() =>
-      NativeTestHost.PauseNextPromiseRegistration(testHostRuntime);
+  public void PauseNextLongLivedRegistration() =>
+      NativeTestHost.PauseNextLongLivedRegistration(testHostRuntime);
 
-  public bool WaitUntilPromiseRegistrationPaused() =>
-      NativeTestHost.WaitUntilPromiseRegistrationPaused(testHostRuntime);
+  public bool WaitUntilLongLivedRegistrationPaused() =>
+      NativeTestHost.WaitUntilLongLivedRegistrationPaused(testHostRuntime);
 
-  public void ResumePromiseRegistration() =>
-      NativeTestHost.ResumePromiseRegistration(testHostRuntime);
+  public void ResumeLongLivedRegistration() =>
+      NativeTestHost.ResumeLongLivedRegistration(testHostRuntime);
 
   public void InvalidateBridgeRuntimeStateWithoutDeletingHandle() =>
       NativeTestHost.InvalidateBridgeRuntimeStateWithoutDeletingHandle(testHostRuntime);

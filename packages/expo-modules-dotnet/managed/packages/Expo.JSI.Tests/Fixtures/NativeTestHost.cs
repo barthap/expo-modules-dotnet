@@ -31,9 +31,9 @@ internal static unsafe class NativeTestHost
   private static delegate* unmanaged[Cdecl]<nint, byte, void> setSyncExecutionSupported;
   private static delegate* unmanaged[Cdecl]<nint, void> prepareRuntimeForInvalidation;
   private static delegate* unmanaged[Cdecl]<nint, void> failNextPromiseHandleAllocation;
-  private static delegate* unmanaged[Cdecl]<nint, void> pauseNextPromiseRegistration;
-  private static delegate* unmanaged[Cdecl]<nint, ExpoJsiError> waitUntilPromiseRegistrationPaused;
-  private static delegate* unmanaged[Cdecl]<nint, void> resumePromiseRegistration;
+  private static delegate* unmanaged[Cdecl]<nint, void> pauseNextLongLivedRegistration;
+  private static delegate* unmanaged[Cdecl]<nint, ExpoJsiError> waitUntilLongLivedRegistrationPaused;
+  private static delegate* unmanaged[Cdecl]<nint, void> resumeLongLivedRegistration;
   private static delegate* unmanaged[Cdecl]<nint, void>
       invalidateBridgeRuntimeStateWithoutDeletingHandle;
   private static delegate* unmanaged[Cdecl]<nint, int, void> pauseNextPromiseCall;
@@ -279,16 +279,16 @@ internal static unsafe class NativeTestHost
     failNextPromiseHandleAllocation(testHostRuntime);
   }
 
-  internal static void PauseNextPromiseRegistration(nint testHostRuntime)
+  internal static void PauseNextLongLivedRegistration(nint testHostRuntime)
   {
     EnsureLoaded();
-    pauseNextPromiseRegistration(testHostRuntime);
+    pauseNextLongLivedRegistration(testHostRuntime);
   }
 
-  internal static bool WaitUntilPromiseRegistrationPaused(nint testHostRuntime)
+  internal static bool WaitUntilLongLivedRegistrationPaused(nint testHostRuntime)
   {
     EnsureLoaded();
-    var error = waitUntilPromiseRegistrationPaused(testHostRuntime);
+    var error = waitUntilLongLivedRegistrationPaused(testHostRuntime);
     if (error.Code != 0)
     {
       error.GetMessageAndRelease();
@@ -297,10 +297,10 @@ internal static unsafe class NativeTestHost
     return true;
   }
 
-  internal static void ResumePromiseRegistration(nint testHostRuntime)
+  internal static void ResumeLongLivedRegistration(nint testHostRuntime)
   {
     EnsureLoaded();
-    resumePromiseRegistration(testHostRuntime);
+    resumeLongLivedRegistration(testHostRuntime);
   }
 
   internal static void InvalidateBridgeRuntimeStateWithoutDeletingHandle(nint testHostRuntime)
@@ -486,20 +486,20 @@ internal static unsafe class NativeTestHost
           library,
           "expo_jsi_testhost_fail_next_promise_handle_allocation"
       );
-    pauseNextPromiseRegistration =
+    pauseNextLongLivedRegistration =
       (delegate* unmanaged[Cdecl]<nint, void>)LoadExport(
           library,
-          "expo_jsi_testhost_pause_next_promise_registration"
+          "expo_jsi_testhost_pause_next_long_lived_registration"
       );
-    waitUntilPromiseRegistrationPaused =
+    waitUntilLongLivedRegistrationPaused =
       (delegate* unmanaged[Cdecl]<nint, ExpoJsiError>)LoadExport(
           library,
-          "expo_jsi_testhost_wait_until_promise_registration_paused"
+          "expo_jsi_testhost_wait_until_long_lived_registration_paused"
       );
-    resumePromiseRegistration =
+    resumeLongLivedRegistration =
       (delegate* unmanaged[Cdecl]<nint, void>)LoadExport(
           library,
-          "expo_jsi_testhost_resume_promise_registration"
+          "expo_jsi_testhost_resume_long_lived_registration"
       );
     invalidateBridgeRuntimeStateWithoutDeletingHandle =
       (delegate* unmanaged[Cdecl]<nint, void>)LoadExport(

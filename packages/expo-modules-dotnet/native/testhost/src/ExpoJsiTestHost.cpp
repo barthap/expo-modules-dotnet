@@ -1213,32 +1213,32 @@ extern "C" void expo_jsi_testhost_fail_next_promise_handle_allocation(
   }
 }
 
-extern "C" void expo_jsi_testhost_pause_next_promise_registration(
+extern "C" void expo_jsi_testhost_pause_next_long_lived_registration(
   expo_jsi_testhost_runtime_handle testhostRuntime)
 {
   auto *testhost = static_cast<expo_jsi_testhost_runtime_t *>(testhostRuntime);
   if (testhost != nullptr) {
-    expo::dotnet::pauseNextPromiseRegistrationForTesting(testhost->runtime);
+    expo::dotnet::pauseNextLongLivedRegistrationForTesting(testhost->runtime);
   }
 }
 
-extern "C" expo_jsi_error expo_jsi_testhost_wait_until_promise_registration_paused(
+extern "C" expo_jsi_error expo_jsi_testhost_wait_until_long_lived_registration_paused(
   expo_jsi_testhost_runtime_handle testhostRuntime)
 {
   auto *testhost = static_cast<expo_jsi_testhost_runtime_t *>(testhostRuntime);
   if (testhost == nullptr ||
-      !expo::dotnet::waitUntilPromiseRegistrationPausedForTesting(testhost->runtime)) {
-    return makeError(21, "Promise registration did not pause.");
+      !expo::dotnet::waitUntilLongLivedRegistrationPausedForTesting(testhost->runtime)) {
+    return makeError(21, "Long-lived registration did not pause.");
   }
   return makeOk();
 }
 
-extern "C" void expo_jsi_testhost_resume_promise_registration(
+extern "C" void expo_jsi_testhost_resume_long_lived_registration(
   expo_jsi_testhost_runtime_handle testhostRuntime)
 {
   auto *testhost = static_cast<expo_jsi_testhost_runtime_t *>(testhostRuntime);
   if (testhost != nullptr) {
-    expo::dotnet::resumePromiseRegistrationForTesting(testhost->runtime);
+    expo::dotnet::resumeLongLivedRegistrationForTesting(testhost->runtime);
   }
 }
 

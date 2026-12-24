@@ -84,14 +84,4 @@ private:
   uint64_t entryId_;
 };
 
-inline std::unique_ptr<WeakObjectHandle> createWeakObjectHandle(jsi::Runtime &runtime,
-                                                                std::shared_ptr<RuntimeState> state,
-                                                                jsi::Object object)
-{
-  auto payload = detail::createWeakObjectPayload(runtime, std::move(object));
-  auto entry = std::make_shared<WeakObjectEntry>(state, std::move(payload));
-  auto entryId = state->longLivedObjects().add(entry);
-  return std::make_unique<WeakObjectHandle>(std::move(state), std::move(entry), entryId);
-}
-
 } // namespace expo::dotnet

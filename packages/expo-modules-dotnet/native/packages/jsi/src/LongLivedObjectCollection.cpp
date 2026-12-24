@@ -12,17 +12,6 @@ void LongLivedObjectCollection::setRuntimeState(std::weak_ptr<RuntimeState> stat
   state_ = std::move(state);
 }
 
-uint64_t LongLivedObjectCollection::add(std::shared_ptr<LongLivedObject> object)
-{
-  if (object == nullptr) {
-    throw std::invalid_argument("Long-lived object is null.");
-  }
-  std::lock_guard<std::mutex> lock(mutex_);
-  const auto id = nextId_++;
-  entries_.emplace(id, Entry{std::move(object), LongLivedEntryState::Active});
-  return id;
-}
-
 std::optional<uint64_t> LongLivedObjectCollection::tryAdd(std::shared_ptr<LongLivedObject> object)
 {
   if (object == nullptr) {
@@ -139,6 +128,13 @@ void LongLivedObjectCollection::invalidateWithoutRuntime() noexcept
     }
   }
   entries_.clear();
+  // clear() keeps the bucket array, and the released runtime handle keeps this
+  // collection for the life of the process. Some standard libraries allocate
+  // for an empty map. If that fails, the array stays, which is harmless.
+  try {
+    decltype(entries_)().swap(entries_);
+  } catch (...) {
+  }
 }
 
 bool LongLivedObjectCollection::empty() const noexcept

@@ -331,6 +331,13 @@ report ArrayBuffer release and abandonment separately from generic collection
 metrics. They SHALL also report owned value handles swept at preparation, owned
 value handles abandoned, and owned value handles still tracked.
 
+The testhost SHALL also expose a registration gate. It SHALL pause the next
+registration of a long-lived entry, which is an ArrayBuffer, a weak-object, or
+a Promise entry, after the handle check of its ABI call. A call that starts
+after the collection closes stops at that check, so only the gate can test a
+registration that the collection refuses. The gate SHALL NOT be compiled into
+apps.
+
 #### Scenario: A queued release is dropped
 - **GIVEN** the executor is paused and a release task is observed in its queue
 - **WHEN** the test drops that task without invoking it
@@ -343,6 +350,13 @@ value handles abandoned, and owned value handles still tracked.
 - **WHEN** the test releases the bridge handle before resuming the executor
 - **THEN** invocation or destruction of the callable SHALL abandon stale JSI
   payloads without dereferencing the connector or runtime
+
+#### Scenario: The collection closes while a registration waits
+- **GIVEN** an ArrayBuffer retain or a weak-object creation waits at the
+  registration gate
+- **WHEN** the test invalidates the runtime state and then opens the gate
+- **THEN** the call SHALL return an error
+- **AND** the counters SHALL report zero remaining long-lived entries
 
 #### Scenario: Fixture disposal models abrupt scheduler shutdown
 - **GIVEN** an active runtime callback and queued managed work
