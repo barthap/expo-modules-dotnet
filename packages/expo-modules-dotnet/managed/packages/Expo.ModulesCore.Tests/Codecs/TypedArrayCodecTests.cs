@@ -383,11 +383,17 @@ public sealed class TypedArrayCodecTests
     Assert.Equal(0u, fixture.Counters.LongLivedObjectsRemaining);
   }
 
-  // Known gap: an object with only a kind's prototype passes the probe, and its inherited buffer
-  // getter throws a JavaScript TypeError, which surfaces as an uncoded wrapper error. Authored code
-  // does not run and no lease is held.
-  [Fact]
-  public void AnObjectWithOnlyAKindPrototypeFailsBeforeRetainingABuffer()
+  // The probe proves the kind by prototype alone, so an object that only inherits the prototype of
+  // a view, or a Proxy over a real view, passes it, and the inherited buffer getter throws a
+  // JavaScript TypeError. The caller gets the coded typed-array error, with the engine error as its
+  // cause, and not an uncoded engine message. Authored code does not run and no lease is held.
+  [Theory]
+  [InlineData("Float32Array", "Object.create(Float32Array.prototype)")]
+  [InlineData("Uint8Array", "Object.create(Uint8Array.prototype)")]
+  [InlineData("DataView", "Object.create(DataView.prototype)")]
+  [InlineData("Uint8Array", "new Proxy(new Uint8Array(4), {})")]
+  [InlineData("DataView", "new Proxy(new DataView(new ArrayBuffer(4)), {})")]
+  public void AnObjectThatOnlyLooksLikeAViewFailsBeforeRetainingABuffer(string type, string expression)
   {
     using var fixture = HermesRuntimeFixture.Create();
     fixture.ResetCounters();
@@ -395,8 +401,13 @@ public sealed class TypedArrayCodecTests
     fixture.Runtime.Execute(runtime =>
     {
       using var context = CodecTestContext.Create(runtime);
-      using var source = fixture.Evaluate("Object.create(Float32Array.prototype)", "typed-bare-prototype.js");
-      Assert.Throws<JavaScriptException>(() => Float32ArrayCodec.Decode(source.Ref, runtime, context));
+      using var source = fixture.Evaluate(expression, "typed-fake-view.js");
+      var error = Assert.Throws<NotTypedArrayException>(() => DecodeAny(type, source.Ref, runtime, context));
+      Assert.Equal(
+          $"Expected {Article(type)} {type}, but got {Article(type)} {type} whose buffer cannot be read",
+          error.Message);
+      Assert.Equal("ERR_NOT_TYPED_ARRAY", error.Code);
+      Assert.IsType<JavaScriptException>(error.InnerException);
       return 0;
     });
     fixture.WaitUntilIdle();
