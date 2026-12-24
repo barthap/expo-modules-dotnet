@@ -253,6 +253,11 @@ path derived from `Environment.ProcessPath`: the enclosing `.app` directory
 on macOS when the executable is in `Contents/MacOS/`, otherwise the
 executable's directory.
 
+`totalDiskSpace` and `availableDiskSpace` SHALL describe the drive that holds
+`PersistentFilesDirectory`. They SHALL be `null` when that directory is not
+configured or its drive cannot be read, because their type in the facade is
+`number | null`.
+
 #### Scenario: Unconfigured cache directory
 
 - **GIVEN** the host supplied no cache directory
