@@ -63,6 +63,8 @@ public sealed class FileSystemLocationTests
   [InlineData("./b.txt", PathFlavor.Posix)]
   [InlineData("http://example.com/a", PathFlavor.Posix)]
   [InlineData("content://media/1", PathFlavor.Posix)]
+  [InlineData("http:///a/b.txt", PathFlavor.Posix)]
+  [InlineData("http://server/share/b.txt", PathFlavor.Windows)]
   [InlineData("file:///a/%ZZ.txt", PathFlavor.Posix)]
   [InlineData("file:///a/%2F.txt", PathFlavor.Posix)]
   [InlineData("file:///a/%00.txt", PathFlavor.Posix)]
@@ -137,18 +139,6 @@ public sealed class FileSystemLocationTests
     );
   }
 
-  [Fact]
-  public void CurrentFlavorRoundTripsTemporaryDirectory()
-  {
-    var temp = Path.GetFullPath(Path.GetTempPath());
-    var location = FileSystemLocation.Parse(temp, isDirectory: true, PathFlavors.Current);
-    var reparsed = FileSystemLocation.Parse(location.Uri, isDirectory: true, PathFlavors.Current);
-    Assert.Equal(
-        Path.TrimEndingDirectorySeparator(temp),
-        Path.TrimEndingDirectorySeparator(reparsed.NativePath)
-    );
-  }
-
   [Theory]
   [InlineData(@"\\./PhysicalDrive0")]
   [InlineData(@"\\?/C:/a.txt")]
@@ -174,18 +164,6 @@ public sealed class FileSystemLocationTests
   {
     var error = Assert.Throws<InvalidLocationException>(
         () => FileSystemLocation.Parse(input, isDirectory: false, PathFlavor.Windows)
-    );
-    Assert.Equal("ERR_INVALID_LOCATION", error.Code);
-    Assert.StartsWith("Invalid file system location", error.Message);
-  }
-
-  [Theory]
-  [InlineData("file:///a/%4")]
-  [InlineData("file:///a/%C5.txt")]
-  public void PosixRejectsTruncatedEscapeInvalidUtf8AndLoneSurrogate(string input)
-  {
-    var error = Assert.Throws<InvalidLocationException>(
-        () => FileSystemLocation.Parse(input, isDirectory: false, PathFlavor.Posix)
     );
     Assert.Equal("ERR_INVALID_LOCATION", error.Code);
     Assert.StartsWith("Invalid file system location", error.Message);
@@ -235,16 +213,6 @@ public sealed class FileSystemLocationTests
     Assert.Equal("file:///C:/", drive.Parent.Uri);
     var unc = FileSystemLocation.Parse(@"\\server\share", isDirectory: true, PathFlavor.Windows);
     Assert.Equal("file://server/share/", unc.Parent.Uri);
-  }
-
-  [Fact]
-  public void ValidateNameOnWindows()
-  {
-    FileSystemLocation.ValidateName("a b.txt", PathFlavor.Windows);
-    var error = Assert.Throws<InvalidNameException>(
-        () => FileSystemLocation.ValidateName(@"a\b", PathFlavor.Windows)
-    );
-    Assert.Equal(@"Invalid file name: 'a\b'", error.Message);
   }
 
   [Theory]

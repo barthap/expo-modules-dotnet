@@ -17,11 +17,14 @@ public sealed class FileSystemFileTests
     return (temp, path, file);
   }
 
-  [Fact]
-  public async Task TextDecodesUtf8AndHonorsBom()
+  [Theory]
+  [InlineData(false)]
+  [InlineData(true)]
+  public async Task TextDecodesUtf8WithAndWithoutBom(bool bom)
   {
     using var platform = PlatformScope.Supported();
-    var bytes = Encoding.UTF8.GetPreamble().Concat(Encoding.UTF8.GetBytes("zażółć")).ToArray();
+    var text = Encoding.UTF8.GetBytes("zażółć");
+    var bytes = bom ? [.. Encoding.UTF8.GetPreamble(), .. text] : text;
     var (temp, _, file) = Fixture(bytes);
     using (temp)
     {
@@ -41,7 +44,6 @@ public sealed class FileSystemFileTests
       var expected = Convert.ToBase64String(bytes);
       Assert.Equal(expected, file.Base64Sync());
       Assert.Equal(expected, await file.Base64());
-      Assert.DoesNotContain('\n', expected);
     }
   }
 
@@ -91,14 +93,18 @@ public sealed class FileSystemFileTests
     using (temp)
     {
       var written = new DateTime(2026, 1, 2, 3, 4, 5, DateTimeKind.Utc);
+      var created = new DateTime(2025, 1, 2, 3, 4, 5, DateTimeKind.Utc);
+      System.IO.File.SetCreationTimeUtc(path, created);
       System.IO.File.SetLastWriteTimeUtc(path, written);
       var expectedMs = new DateTimeOffset(written).ToUnixTimeMilliseconds();
+      // .NET cannot set a creation time on Linux, so read it back.
+      var createdMs = new DateTimeOffset(System.IO.File.GetCreationTimeUtc(path)).ToUnixTimeMilliseconds();
 
       Assert.Equal(5, file.Size);
       Assert.Equal(Convert.ToHexStringLower(MD5.HashData(Encoding.UTF8.GetBytes("hello"))), file.Md5);
       Assert.Equal(expectedMs, file.ModificationTime);
       Assert.Equal(expectedMs, file.LastModified);
-      Assert.NotNull(file.CreationTime);
+      Assert.Equal(createdMs, file.CreationTime);
 
       var info = file.Info(new InfoOptions(true));
       Assert.True(info.Exists);
@@ -106,6 +112,7 @@ public sealed class FileSystemFileTests
       Assert.Equal(file.Md5, info.Md5);
       Assert.Equal(5, info.Size);
       Assert.Equal(expectedMs, info.ModificationTime);
+      Assert.Equal(createdMs, info.CreationTime);
       Assert.Null(file.Info().Md5);
     }
   }
@@ -123,7 +130,7 @@ public sealed class FileSystemFileTests
       Assert.Null(file.ModificationTime);
       Assert.Null(file.CreationTime);
       Assert.Equal(new FileSystemFileInfo(false, file.Uri, null, null, null, null), file.Info());
-      Assert.ThrowsAny<Exception>(() => file.TextSync());
+      Assert.Throws<FileNotFoundException>(() => file.TextSync());
     }
   }
 

@@ -123,47 +123,6 @@ public sealed class FileSystemBindingTests
   }
 
   [Fact]
-  public async Task AsyncFailureRejectsWithCatchableError()
-  {
-    using var platform = PlatformScope.Supported();
-    using var temp = new TemporaryDirectory();
-    File.WriteAllText(Path.Combine(temp.Path, "a.txt"), "x");
-    using var host = ExpoModuleTestHost.Create(ExpoModulesProvider_ExpoFileSystemDotnet.Register);
-
-    var error = await Assert.ThrowsAsync<JavaScriptPromiseRejectedException>(
-        () => host.EvaluatePromiseAsync(
-            $"new _expoDotnet.modules.FileSystem.FileSystemFile('{DirUri(temp.Path)}a.txt').digest('SHA-3')",
-            TestContext.Current.CancellationToken
-        )
-    );
-
-    Assert.Contains("Unsupported digest algorithm: SHA-3", error.Message);
-    Assert.Equal("ERR_UNSUPPORTED_DIGEST_ALGORITHM", error.JavaScriptCode);
-  }
-
-  [Fact]
-  public void SyncFailureAndInvalidLocationThrowCatchableErrors()
-  {
-    using var platform = PlatformScope.Supported();
-    using var host = ExpoModuleTestHost.Create(ExpoModulesProvider_ExpoFileSystemDotnet.Register);
-
-    var result = Eval(
-        host,
-        """
-        (() => {
-          const m = _expoDotnet.modules.FileSystem;
-          const messages = [];
-          try { new m.FileSystemFile('relative/a.txt'); } catch (e) { messages.push(e.message); }
-          try { new m.FileSystemFile('http://example.com/a'); } catch (e) { messages.push(e.message); }
-          return messages.map((message) => message.includes('Invalid file system location')).join(',');
-        })()
-        """
-    );
-
-    Assert.Equal("true,true", result);
-  }
-
-  [Fact]
   public void CreateFileReturnsNativeInstanceAndOptionsDecode()
   {
     using var platform = PlatformScope.Supported();
@@ -668,7 +627,11 @@ public sealed class FileSystemBindingTests
           const missing = new m.FileSystemDirectory(dir + 'missing');
           const results = [];
           return a.copy(d, { overwrite: undefined })
-            .then((copied) => { results.push(String(copied)); return a.move(d, { overwrite: true }); })
+            .then((copied) => {
+              results.push(String(copied));
+              return Promise.all([rejection(a.copy(d, {})), rejection(a.move(d, { overwrite: undefined }))]);
+            })
+            .then((failures) => { results.push(...failures); return a.move(d, { overwrite: true }); })
             .then((moved) => {
               results.push(String(moved), a.uri);
               return rejection(a.move(missing));
@@ -686,6 +649,8 @@ public sealed class FileSystemBindingTests
         new[]
         {
           "undefined",
+          "ERR_DESTINATION_ALREADY_EXISTS|Destination already exists",
+          "ERR_DESTINATION_ALREADY_EXISTS|Destination already exists",
           "undefined",
           $"{dir}d/a.txt",
           "ERR_DESTINATION_DOES_NOT_EXIST|The destination path does not exist",

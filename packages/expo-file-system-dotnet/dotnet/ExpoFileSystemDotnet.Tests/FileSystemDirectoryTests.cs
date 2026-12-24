@@ -26,6 +26,12 @@ public sealed class FileSystemDirectoryTests
     MakeHidden(hidden);
     Directory.CreateDirectory(Path.Combine(temp.Path, "sub"));
     File.WriteAllBytes(Path.Combine(temp.Path, "sub", "b.bin"), new byte[5]);
+    var created = new DateTime(2024, 1, 2, 3, 4, 5, DateTimeKind.Utc);
+    var written = new DateTime(2025, 1, 2, 3, 4, 5, DateTimeKind.Utc);
+    Directory.SetCreationTimeUtc(temp.Path, created);
+    Directory.SetLastWriteTimeUtc(temp.Path, written);
+    // .NET cannot set a creation time on Linux, so read it back.
+    created = Directory.GetCreationTimeUtc(temp.Path);
     var directory = NewDirectory(temp.Path);
 
     Assert.Equal(12, directory.Size);
@@ -35,6 +41,8 @@ public sealed class FileSystemDirectoryTests
     Assert.Equal(directory.Uri, info.Uri);
     Assert.Equal(new[] { ".hidden", "a.bin", "sub" }, info.Files!.Order(StringComparer.Ordinal));
     Assert.Equal(12, info.Size);
+    Assert.Equal(new DateTimeOffset(created).ToUnixTimeMilliseconds(), info.CreationTime);
+    Assert.Equal(new DateTimeOffset(written).ToUnixTimeMilliseconds(), info.ModificationTime);
 
     var records = directory.ListAsRecords().OrderBy(r => r.Uri, StringComparer.Ordinal).ToList();
     Assert.Equal(3, records.Count);
@@ -54,7 +62,7 @@ public sealed class FileSystemDirectoryTests
     Assert.False(directory.Exists);
     Assert.Null(directory.Size);
     Assert.Equal(new FileSystemDirectoryInfo(false, directory.Uri, null, null, null, null), directory.Info());
-    Assert.ThrowsAny<Exception>(() => directory.ListAsRecords());
+    Assert.Throws<DirectoryNotFoundException>(() => directory.ListAsRecords());
   }
 
   [Fact]

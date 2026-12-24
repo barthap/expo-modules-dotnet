@@ -2,10 +2,11 @@ namespace ExpoFileSystemDotnet.Tests;
 
 internal sealed class TemporaryDirectory : IDisposable
 {
-  internal TemporaryDirectory()
+  /// <summary>Creates a directory below <paramref name="parent"/>, or below the system one.</summary>
+  internal TemporaryDirectory(string? parent = null)
   {
     Path = System.IO.Path.Combine(
-        System.IO.Path.GetTempPath(),
+        parent ?? System.IO.Path.GetTempPath(),
         $"expo-file-system-dotnet-{Guid.NewGuid():N}"
     );
     Directory.CreateDirectory(Path);

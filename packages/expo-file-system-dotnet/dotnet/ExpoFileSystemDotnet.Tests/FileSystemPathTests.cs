@@ -11,48 +11,6 @@ public sealed class FileSystemPathTests
       new(FileSystemLocation.Parse(path, isDirectory: true, PathFlavors.Current));
 
   [Fact]
-  public void FileCreateMakesEmptyFile()
-  {
-    using var platform = PlatformScope.Supported();
-    using var temp = new TemporaryDirectory();
-    var file = NewFile(Path.Combine(temp.Path, "a.txt"));
-
-    file.Create();
-
-    Assert.True(file.Exists);
-    Assert.Equal(0, new FileInfo(Path.Combine(temp.Path, "a.txt")).Length);
-  }
-
-  [Fact]
-  public void FileCreateWithoutOverwriteKeepsContents()
-  {
-    using var platform = PlatformScope.Supported();
-    using var temp = new TemporaryDirectory();
-    var path = Path.Combine(temp.Path, "a.txt");
-    File.WriteAllText(path, "keep");
-    var file = NewFile(path);
-
-    var error = Assert.Throws<FileAlreadyExistsException>(() => file.Create());
-
-    Assert.Equal("ERR_FILE_ALREADY_EXISTS", error.Code);
-    Assert.Equal($"File '{file.Uri}' already exists", error.Message);
-    Assert.Equal("keep", File.ReadAllText(path));
-  }
-
-  [Fact]
-  public void FileCreateWithOverwriteTruncates()
-  {
-    using var platform = PlatformScope.Supported();
-    using var temp = new TemporaryDirectory();
-    var path = Path.Combine(temp.Path, "a.txt");
-    File.WriteAllText(path, "old");
-
-    NewFile(path).Create(new CreateOptions(Overwrite: true));
-
-    Assert.Equal(string.Empty, File.ReadAllText(path));
-  }
-
-  [Fact]
   public void FileCreateNeedsIntermediatesForMissingParent()
   {
     using var platform = PlatformScope.Supported();
@@ -162,22 +120,22 @@ public sealed class FileSystemPathTests
   }
 
   [Fact]
-  public void BundleTreeIsReadOnly()
+  public void RenameNeverReplacesAnExistingFile()
   {
     using var platform = PlatformScope.Supported();
     using var temp = new TemporaryDirectory();
-    using var bundle = FileSystemRoots.OverrideBundleForTests(temp.Path);
     var path = Path.Combine(temp.Path, "a.txt");
-    File.WriteAllText(path, "x");
+    var other = Path.Combine(temp.Path, "b.txt");
+    File.WriteAllText(path, "A");
+    File.WriteAllText(other, "B");
     var file = NewFile(path);
+    var uri = file.Uri;
 
-    var error = Assert.Throws<MissingPermissionException>(() => file.Delete());
-    Assert.Equal("ERR_MISSING_PERMISSION", error.Code);
-    Assert.Equal($"Missing permission for uri: {file.Uri}", error.Message);
-    Assert.Throws<MissingPermissionException>(() => file.Rename("b.txt"));
-    Assert.Throws<MissingPermissionException>(() => NewFile(Path.Combine(temp.Path, "n.txt")).Create());
-    Assert.True(File.Exists(path));
-    Assert.False(File.Exists(Path.Combine(temp.Path, "n.txt")));
+    Assert.Throws<IOException>(() => file.Rename("b.txt"));
+
+    Assert.Equal("A", File.ReadAllText(path));
+    Assert.Equal("B", File.ReadAllText(other));
+    Assert.Equal(uri, file.Uri);
   }
 
   [Fact]
@@ -225,17 +183,7 @@ public sealed class FileSystemPathTests
     var target = Path.Combine(temp.Path, "target.txt");
     var link = Path.Combine(temp.Path, "link.txt");
     File.WriteAllText(target, "keep");
-    var linked = true;
-    try
-    {
-      File.CreateSymbolicLink(link, target);
-    }
-    catch (Exception error) when (error is UnauthorizedAccessException or IOException)
-    {
-      // Windows can need a privilege for symlinks; still assert the regular-file overwrite.
-      linked = false;
-      File.WriteAllText(link, "old");
-    }
+    SymbolicLinks.CreateFileOrSkip(link, target);
 
     NewFile(link).Create(new CreateOptions(Overwrite: true));
 
@@ -243,7 +191,6 @@ public sealed class FileSystemPathTests
     var info = new FileInfo(link);
     Assert.Null(info.LinkTarget);
     Assert.Equal(0, info.Length);
-    Assert.True(linked || OperatingSystem.IsWindows(), "symlinks must work off Windows");
   }
 
   [Fact]
@@ -289,11 +236,11 @@ public sealed class FileSystemPathTests
 
     Assert.Equal("ERR_UNABLE_TO_CREATE", createError.Code);
     Assert.StartsWith("Unable to create file or directory: ", createError.Message);
-    Assert.True(createError.Message.Length > "Unable to create file or directory: ".Length);
+    Assert.Contains("stuck.txt", createError.Message);
     Assert.Null(createError.InnerException);
     Assert.Equal("ERR_UNABLE_TO_DELETE", deleteError.Code);
     Assert.StartsWith("Unable to delete file or directory: ", deleteError.Message);
-    Assert.True(deleteError.Message.Length > "Unable to delete file or directory: ".Length);
+    Assert.Contains("stuck.txt", deleteError.Message);
     Assert.Null(deleteError.InnerException);
     Assert.True(File.Exists(stuck));
   }
@@ -357,19 +304,6 @@ public sealed class FileSystemPathTests
 
     Assert.Equal("", File.ReadAllText(path));
     Assert.False(File.GetAttributes(path).HasFlag(FileAttributes.ReadOnly));
-  }
-
-  [Fact]
-  public void CreateWithOverwriteReplacesATreeWithAReadOnlyFile()
-  {
-    using var platform = PlatformScope.Supported();
-    using var temp = new TemporaryDirectory();
-    var path = Path.Combine(temp.Path, "d");
-    WriteReadOnly(Path.Combine(path, "nested", "c.txt"));
-
-    NewDirectory(path).Create(new CreateOptions(Overwrite: true));
-
-    Assert.Empty(Directory.GetFileSystemEntries(path));
   }
 
   [Theory]

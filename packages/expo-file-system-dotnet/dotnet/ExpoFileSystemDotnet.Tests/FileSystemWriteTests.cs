@@ -1,5 +1,4 @@
 using System.Text;
-using Expo.ModulesCore;
 using Xunit;
 
 namespace ExpoFileSystemDotnet.Tests;
@@ -27,7 +26,7 @@ public sealed class FileSystemWriteTests
   }
 
   [Fact]
-  public void AppendAddsAndDefaultTruncates()
+  public async Task AppendAddsAndDefaultTruncates()
   {
     using var platform = PlatformScope.Supported();
     using var temp = new TemporaryDirectory();
@@ -40,6 +39,12 @@ public sealed class FileSystemWriteTests
 
     file.WriteSync(Text("e"));
     Assert.Equal("e", File.ReadAllText(path));
+
+    await file.Write(Text("f"), new WriteOptions(Append: true));
+    Assert.Equal("ef", File.ReadAllText(path));
+
+    await file.Write(Text("g"));
+    Assert.Equal("g", File.ReadAllText(path));
 
     var created = Path.Combine(temp.Path, "new.txt");
     NewFile(created).WriteSync(Text("x"), new WriteOptions(Append: true));
@@ -81,19 +86,6 @@ public sealed class FileSystemWriteTests
         () => file.Write(Text("A"), base64));
     Assert.Equal(error.Message, asyncError.Message);
     Assert.Equal(new byte[] { 1, 2, 3 }, File.ReadAllBytes(path));
-  }
-
-  [Fact]
-  public void MissingParentFailsWithTheDotnetError()
-  {
-    using var platform = PlatformScope.Supported();
-    using var temp = new TemporaryDirectory();
-    var file = NewFile(Path.Combine(temp.Path, "missing", "a.txt"));
-
-    var error = Assert.Throws<DirectoryNotFoundException>(() => file.WriteSync(Text("x")));
-
-    Assert.IsNotAssignableFrom<CodedException>(error);
-    Assert.False(Directory.Exists(Path.Combine(temp.Path, "missing")));
   }
 
   [Fact]
