@@ -45,14 +45,7 @@ internal abstract class FileSystemPath : SharedObject
     }
     try
     {
-      if (Directory.Exists(path))
-      {
-        Directory.Delete(path, recursive: true);
-      }
-      else
-      {
-        File.Delete(path);
-      }
+      FileSystemRelocation.DeleteEntry(path);
     }
     catch (Exception error) when (error is IOException or UnauthorizedAccessException)
     {

@@ -280,8 +280,9 @@ internal static class FileSystemRelocation
   }
 
   // Renames an item to the same name in other letter case. A path that differs only in a parent's
-  // case needs no rename. Directory.Move rejects a target equal to the source ignoring case, so a
-  // directory goes through a temporary sibling name.
+  // case needs no rename. A directory goes through a temporary sibling name, so the result does not
+  // depend on how Directory.Move treats a target that differs only in letter case. On Windows it
+  // accepts one, and FileSystemPath.RenameCore uses that.
   private static void RenameInPlace(FileSystemLocation source, FileSystemLocation target)
   {
     var sourcePath = source.NativePath;
@@ -309,8 +310,9 @@ internal static class FileSystemRelocation
   }
 
   // Deletes a file, a link, or a directory tree. A link is removed, never followed. On Windows a
-  // read-only file cannot be deleted, so the attribute is cleared first.
-  private static void DeleteEntry(string path)
+  // read-only file, directory, or link cannot be deleted, so the attribute is cleared first.
+  // @ref docs/specs/modules/expo-file-system.md "Expo File System Dotnet Removes Read-Only Entries"
+  internal static void DeleteEntry(string path)
   {
     FileSystemInfo entry = Directory.Exists(path) ? new DirectoryInfo(path) : new FileInfo(path);
     if (!entry.Exists && entry.LinkTarget is null)
@@ -333,18 +335,15 @@ internal static class FileSystemRelocation
 
   private static void ClearReadOnly(FileSystemInfo entry)
   {
-    if (entry.LinkTarget is not null)
-    {
-      return;
-    }
-    if (entry is DirectoryInfo directory)
+    if (entry is DirectoryInfo directory && entry.LinkTarget is null)
     {
       foreach (var child in directory.EnumerateFileSystemInfos("*", AllEntries))
       {
         ClearReadOnly(child);
       }
     }
-    else if (entry.Attributes.HasFlag(FileAttributes.ReadOnly))
+    // Windows changes the attribute of a link itself, not of its target.
+    if (entry.Attributes.HasFlag(FileAttributes.ReadOnly))
     {
       entry.Attributes &= ~FileAttributes.ReadOnly;
     }

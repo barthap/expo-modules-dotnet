@@ -322,4 +322,136 @@ public sealed class FileSystemPathTests
     Assert.Equal("0123456789", File.ReadAllText(path));
     Assert.Equal(path, Assert.Single(Directory.GetFileSystemEntries(temp.Path)));
   }
+
+  private static string WriteReadOnly(string path)
+  {
+    Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+    File.WriteAllText(path, "old");
+    File.SetAttributes(path, File.GetAttributes(path) | FileAttributes.ReadOnly);
+    return path;
+  }
+
+  [Fact]
+  public void DeleteRemovesReadOnlyFiles()
+  {
+    using var platform = PlatformScope.Supported();
+    using var temp = new TemporaryDirectory();
+    var file = WriteReadOnly(Path.Combine(temp.Path, "a.txt"));
+    WriteReadOnly(Path.Combine(temp.Path, "d", "b.txt"));
+    WriteReadOnly(Path.Combine(temp.Path, "d", "nested", "c.txt"));
+
+    NewFile(file).Delete();
+    NewDirectory(Path.Combine(temp.Path, "d")).Delete();
+
+    Assert.Empty(Directory.GetFileSystemEntries(temp.Path));
+  }
+
+  [Fact]
+  public void CreateWithOverwriteReplacesAReadOnlyFile()
+  {
+    using var platform = PlatformScope.Supported();
+    using var temp = new TemporaryDirectory();
+    var path = WriteReadOnly(Path.Combine(temp.Path, "a.txt"));
+
+    NewFile(path).Create(new CreateOptions(Overwrite: true));
+
+    Assert.Equal("", File.ReadAllText(path));
+    Assert.False(File.GetAttributes(path).HasFlag(FileAttributes.ReadOnly));
+  }
+
+  [Fact]
+  public void CreateWithOverwriteReplacesATreeWithAReadOnlyFile()
+  {
+    using var platform = PlatformScope.Supported();
+    using var temp = new TemporaryDirectory();
+    var path = Path.Combine(temp.Path, "d");
+    WriteReadOnly(Path.Combine(path, "nested", "c.txt"));
+
+    NewDirectory(path).Create(new CreateOptions(Overwrite: true));
+
+    Assert.Empty(Directory.GetFileSystemEntries(path));
+  }
+
+  [Theory]
+  [InlineData(false)]
+  [InlineData(true)]
+  public void ReadOnlyDirectoriesAreRemovedOnWindows(bool create)
+  {
+    Assert.SkipUnless(OperatingSystem.IsWindows(), "Elsewhere a directory without write permission keeps its entries.");
+    using var platform = PlatformScope.Supported();
+    using var temp = new TemporaryDirectory();
+    var path = Path.Combine(temp.Path, "d");
+    var nested = Path.Combine(path, "nested");
+    WriteReadOnly(Path.Combine(nested, "c.txt"));
+    new DirectoryInfo(nested).Attributes |= FileAttributes.ReadOnly;
+    new DirectoryInfo(path).Attributes |= FileAttributes.ReadOnly;
+
+    if (create)
+    {
+      NewDirectory(path).Create(new CreateOptions(Overwrite: true));
+      Assert.Empty(Directory.GetFileSystemEntries(path));
+    }
+    else
+    {
+      NewDirectory(path).Delete();
+      Assert.False(Directory.Exists(path));
+    }
+  }
+
+  [Fact]
+  public void DeleteRemovesALinkAndKeepsItsReadOnlyTarget()
+  {
+    using var platform = PlatformScope.Supported();
+    using var temp = new TemporaryDirectory();
+    var target = WriteReadOnly(Path.Combine(temp.Path, "target", "t.txt"));
+    var tree = Path.Combine(temp.Path, "tree");
+    var link = Path.Combine(temp.Path, "link");
+    Directory.CreateDirectory(tree);
+    try
+    {
+      Directory.CreateSymbolicLink(Path.Combine(tree, "inner"), Path.GetDirectoryName(target)!);
+      Directory.CreateSymbolicLink(link, Path.GetDirectoryName(target)!);
+    }
+    catch (IOException) when (OperatingSystem.IsWindows())
+    {
+      Assert.Skip("Windows needs developer mode or administrator rights for a symbolic link.");
+    }
+    if (OperatingSystem.IsWindows())
+    {
+      // The attribute of the link itself. Other systems would change the target.
+      new DirectoryInfo(Path.Combine(tree, "inner")).Attributes |= FileAttributes.ReadOnly;
+      new DirectoryInfo(link).Attributes |= FileAttributes.ReadOnly;
+    }
+
+    NewDirectory(tree).Delete();
+    NewDirectory(link).Delete();
+
+    Assert.False(Directory.Exists(tree));
+    Assert.False(Directory.Exists(link));
+    Assert.Equal("old", File.ReadAllText(target));
+    Assert.True(File.GetAttributes(target).HasFlag(FileAttributes.ReadOnly));
+  }
+
+  [Fact]
+  public void RenameChangesOnlyTheLetterCase()
+  {
+    using var platform = PlatformScope.Supported();
+    using var temp = new TemporaryDirectory();
+    File.WriteAllText(Path.Combine(temp.Path, "a.txt"), "A");
+    Directory.CreateDirectory(Path.Combine(temp.Path, "d"));
+    File.WriteAllText(Path.Combine(temp.Path, "d", "n.txt"), "N");
+    var file = NewFile(Path.Combine(temp.Path, "a.txt"));
+    var directory = NewDirectory(Path.Combine(temp.Path, "d"));
+
+    file.Rename("A.txt");
+    directory.Rename("D");
+
+    Assert.Equal(
+        new[] { "A.txt", "D" },
+        Directory.GetFileSystemEntries(temp.Path).Select(Path.GetFileName).Order(StringComparer.Ordinal));
+    Assert.EndsWith("/A.txt", file.Uri);
+    Assert.EndsWith("/D/", directory.Uri);
+    Assert.Equal("A", File.ReadAllText(Path.Combine(temp.Path, "A.txt")));
+    Assert.Equal("N", File.ReadAllText(Path.Combine(temp.Path, "D", "n.txt")));
+  }
 }

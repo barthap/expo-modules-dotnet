@@ -320,6 +320,37 @@ update the object's location.
 - **WHEN** `digest('SHA-3')` runs
 - **THEN** the promise SHALL reject with `Unsupported digest algorithm: SHA-3`
 
+### Requirement: Expo File System Dotnet Removes Read-Only Entries
+
+On Windows, `delete`, and `create` with `overwrite` on a file or a directory,
+SHALL also remove a file, directory, or symbolic link that has the read-only
+attribute, at the location or anywhere in its tree. Windows refuses to delete
+such an entry, so the module SHALL clear the attribute first. macOS deletes a
+read-only file without this step, and `copy` and `move` with `overwrite` remove
+read-only entries on both systems, so the same call has the same result. The
+module SHALL NOT follow a link: the target of the link SHALL keep its contents
+and its attributes. When the delete fails for another reason, the entries that
+remain can have lost the attribute.
+
+#### Scenario: Delete a tree with read-only entries
+
+- **GIVEN** a directory on Windows that is read-only and holds a read-only file
+- **WHEN** `delete()` runs on the directory
+- **THEN** the directory and its entries SHALL be gone
+
+#### Scenario: Overwrite a read-only file
+
+- **GIVEN** a read-only file with contents
+- **WHEN** `create({ overwrite: true })` runs on it
+- **THEN** the file SHALL be empty and SHALL NOT be read-only
+
+#### Scenario: Delete a link to a read-only file
+
+- **GIVEN** a symbolic link to a directory that holds a read-only file
+- **WHEN** `delete()` runs on the link
+- **THEN** the link SHALL be gone
+- **AND** the file SHALL keep its contents and its read-only attribute
+
 ### Requirement: Expo File System Dotnet Errors Carry Upstream Codes
 
 `FileSystemException` SHALL be an internal abstract `CodedException`. Every
