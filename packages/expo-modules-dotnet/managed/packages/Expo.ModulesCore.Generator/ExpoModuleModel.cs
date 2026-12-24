@@ -172,7 +172,9 @@ internal sealed record ExpoGeneratedUnionCodecModel(
     Location? Location);
 
 // IntegerGate is the C# condition over __expoNumber that an integer case that is not the last
-// number case needs, or the empty string.
+// number case needs, or the empty string. PayloadTest is a C# bool expression that is false only for
+// a value that the payload codec refuses, or the empty string when no cheap test exists. It does not
+// depend on the position of the case: the emitter decides where a test runs.
 internal sealed record ExpoGeneratedUnionCaseModel(
     string CaseName,
     string CaseTypeName,
@@ -180,7 +182,8 @@ internal sealed record ExpoGeneratedUnionCaseModel(
     string PayloadMessageName,
     ExpoCodecDescriptor PayloadCodec,
     ExpoJavaScriptKinds Kinds,
-    string IntegerGate);
+    string IntegerGate,
+    string PayloadTest);
 
 // One generated tuple codec. TupleTypeName is the codec type-argument text of the tuple: it keeps
 // element names and nullable reference annotations at every depth, so it is the dedupe key and

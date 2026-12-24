@@ -638,4 +638,118 @@ public sealed partial class ExpoModulesGeneratorTests
     AssertNoCompilerDiagnostics(result);
     Assert.Empty(GeneratorDiagnosticIds(result));
   }
+
+  private const string TestDeclarations =
+      "public sealed record Point(double X, double Y); " +
+      "public sealed record Circle(double X, double Y, double Radius); " +
+      "public sealed record Entry(string Name); " +
+      "public sealed record Note(string Title, string? Detail, int Count = 3); " +
+      "public sealed record Nullables(string? A, int? B); " +
+      "public enum Quoted { [" + EM + "(Value = \"SHA-1\")] Sha1, [" + EM + "(Value = \"a\\\"b\")] Quote } " +
+      "public enum Nothing { } " +
+      "[JSEnum(EnumRepresentation.Number)] public enum Levels { Low = 1, Lowest = 1, Below = -1 } " +
+      "[JSEnum(EnumRepresentation.Number)] public enum Huge : long { Min = long.MinValue, One = 1 } " +
+      "[JSEnum(EnumRepresentation.Number)] public enum Wide : ulong { Zero = 0, Max = ulong.MaxValue } ";
+
+  private const string Probe = "global::Expo.ModulesCore.Codecs.UnionCaseProbe";
+  private const string Text = "(__expoText ??= value.AsString())";
+
+  // The first case shares its kind with the later case, so it is tested before it is attempted. The
+  // test is the one thing that the codec of the first case would throw on, and it appears once,
+  // because the later case is the last of its kind and has no test.
+  [Theory]
+  [InlineData("public sealed record A(Point Value) : Choice; public sealed record B(Entry Value) : Choice;", Probe + ".HasProperties(value, [\"x\", \"y\"])")]
+  [InlineData("public sealed record A(Note Value) : Choice; public sealed record B(Entry Value) : Choice;", Probe + ".HasProperties(value, [\"title\"])")]
+  [InlineData("public sealed record A((int X, int Y) Value) : Choice; public sealed record B(Entry Value) : Choice;", Probe + ".HasProperties(value, [\"x\", \"y\"])")]
+  [InlineData("public sealed record A((int X, int? Y) Value) : Choice; public sealed record B(Entry Value) : Choice;", Probe + ".HasProperties(value, [\"x\"])")]
+  [InlineData("public sealed record A((int, int) Value) : Choice; public sealed record B(IReadOnlyList<int> Value) : Choice;", Probe + ".IsArray(value, runtime, context)")]
+  [InlineData("public sealed record A(IReadOnlyList<int> Value) : Choice; public sealed record B(Entry Value) : Choice;", Probe + ".IsArray(value, runtime, context)")]
+  [InlineData("public sealed record A(Float32Array Value) : Choice; public sealed record B(Entry Value) : Choice;", Probe + ".IsTypedArray(value, runtime, context, global::Expo.ModulesCore.TypedArrayKind.Float32Array)")]
+  [InlineData("public sealed record A(TypedArray Value) : Choice; public sealed record B(Entry Value) : Choice;", Probe + ".IsTypedArray(value, runtime, context)")]
+  [InlineData("public sealed record A(DataView Value) : Choice; public sealed record B(Entry Value) : Choice;", Probe + ".IsDataView(value, runtime, context)")]
+  [InlineData("public sealed record A(Uri Value) : Choice; public sealed record B(string Value) : Choice;", "global::System.Uri.TryCreate(" + Text + ", global::System.UriKind.Absolute, out _)")]
+  [InlineData("public sealed record A(Guid Value) : Choice; public sealed record B(string Value) : Choice;", "global::System.Guid.TryParse(" + Text + ", out _)")]
+  [InlineData("public sealed record A(DateTimeOffset Value) : Choice; public sealed record B(string Value) : Choice;", "global::System.DateTimeOffset.TryParse(" + Text + ", global::System.Globalization.CultureInfo.InvariantCulture, global::System.Globalization.DateTimeStyles.RoundtripKind, out _)")]
+  [InlineData("public sealed record A(TimeSpan Value) : Choice; public sealed record B(string Value) : Choice;", "global::System.TimeSpan.TryParse(" + Text + ", global::System.Globalization.CultureInfo.InvariantCulture, out _)")]
+  [InlineData("public sealed record A(Quoted Value) : Choice; public sealed record B(string Value) : Choice;", Text + " is \"SHA-1\" or \"a\\\"b\"")]
+  [InlineData("public sealed record A(Levels Value) : Choice; public sealed record B(double Value) : Choice;", "__expoNumber is 1d or -1d")]
+  [InlineData("public sealed record A(Huge Value) : Choice; public sealed record B(double Value) : Choice;", "__expoNumber is -9.223372036854776E+18d or 1d")]
+  [InlineData("public sealed record A(Wide Value) : Choice; public sealed record B(double Value) : Choice;", "__expoNumber is 0d or 1.8446744073709552E+19d")]
+  public void GeneratorTestsACaseBeforeALaterCaseOfTheSameKind(string cases, string test)
+  {
+    var result = GeneratorTestHost.Run(ModuleSource(
+        TestDeclarations + "[Union] public abstract record Choice { " + cases + " }",
+        "[JS] public int M(Choice value) => 0;"));
+
+    Assert.Empty(GeneratorDiagnosticIds(result));
+    AssertNoCompilerDiagnostics(result);
+    var codec = UnionCodecText(GeneratedText(result), "Choice");
+    Assert.Equal(1, CountOccurrences(codec, $"if ({test})"));
+  }
+
+  // A union that mixes kinds, a dictionary, a payload that takes almost every value of its kind,
+  // and a record or enum with nothing to test keep their text: the attempt follows the kind
+  // condition directly.
+  [Theory]
+  [InlineData("public sealed record A(string Value) : Choice; public sealed record B(IReadOnlyList<int> Value) : Choice; public sealed record C(bool Value) : Choice;")]
+  [InlineData("public sealed record A(Dictionary<string, int> Value) : Choice; public sealed record B(IReadOnlyList<int> Value) : Choice;")]
+  [InlineData("public sealed record A(Nullables Value) : Choice; public sealed record B(IReadOnlyList<int> Value) : Choice;")]
+  [InlineData("public sealed record A(Nothing Value) : Choice; public sealed record B(string Value) : Choice;")]
+  public void GeneratorEmitsNoTestWhereNoneIsNeeded(string cases)
+  {
+    var result = GeneratorTestHost.Run(ModuleSource(
+        TestDeclarations + "[Union] public abstract record Choice { " + cases + " }",
+        "[JS] public int M(Choice value) => 0;"));
+
+    Assert.Empty(GeneratorDiagnosticIds(result));
+    AssertNoCompilerDiagnostics(result);
+    var codec = UnionCodecText(GeneratedText(result), "Choice");
+    foreach (var forbidden in new[] { "UnionCaseProbe", "TryParse", "TryCreate", "__expoText" })
+    {
+      Assert.DoesNotContain(forbidden, codec, StringComparison.Ordinal);
+    }
+  }
+
+  // The last case of a kind is attempted with no test, so its own error is the cause of the
+  // mismatch error.
+  [Fact]
+  public void GeneratorTestsNoLastCaseOfAKind()
+  {
+    var result = GeneratorTestHost.Run(ModuleSource(
+        TestDeclarations +
+        "[Union] public abstract record Choice { public sealed record A(Uri Value) : Choice; public sealed record B(Guid Value) : Choice; " +
+        "public sealed record C(Circle Value) : Choice; public sealed record D(Point Value) : Choice; }",
+        "[JS] public int M(Choice value) => 0;"));
+
+    Assert.Empty(GeneratorDiagnosticIds(result));
+    AssertNoCompilerDiagnostics(result);
+    var codec = UnionCodecText(GeneratedText(result), "Choice");
+    Assert.Equal(1, CountOccurrences(codec, "TryCreate"));
+    Assert.Equal(1, CountOccurrences(codec, "HasProperties"));
+    Assert.DoesNotContain("Guid.TryParse", codec, StringComparison.Ordinal);
+  }
+
+  // A nested union has no test. Its codec decides for itself, so the outer case is attempted when
+  // its kind condition holds, as it was before the tests existed.
+  [Fact]
+  public void GeneratorEmitsNoTestForANestedUnion()
+  {
+    var result = GeneratorTestHost.Run(ModuleSource(
+        TestDeclarations +
+        "[Union] public abstract record Inner { public sealed record Address(Uri Value) : Inner; public sealed record Dot(Point Value) : Inner; } " +
+        "[Union] public abstract record Outer { public sealed record Place(Inner Value) : Outer; public sealed record Text(string Value) : Outer; }",
+        "[JS] public int M(Outer value) => 0;"));
+
+    Assert.Empty(GeneratorDiagnosticIds(result));
+    AssertNoCompilerDiagnostics(result);
+    var outer = UnionCodecText(GeneratedText(result), "Outer");
+    Assert.Contains(
+        "if (__expoKind == global::Expo.JSI.JavaScriptValueKind.String || __expoKind == global::Expo.JSI.JavaScriptValueKind.Object)\n      {\n        var __expoDecoded0 = false;\n        global::Expo.TestModules.Inner __expoPayload0 = default!;\n        try\n        {\n          __expoPayload0 = InnerUnionCodec_",
+        outer,
+        StringComparison.Ordinal);
+    foreach (var forbidden in new[] { "UnionCaseProbe", "TryCreate", "__expoText" })
+    {
+      Assert.DoesNotContain(forbidden, outer, StringComparison.Ordinal);
+    }
+  }
 }

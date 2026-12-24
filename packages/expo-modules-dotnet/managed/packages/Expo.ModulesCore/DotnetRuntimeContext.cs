@@ -48,6 +48,7 @@ public sealed class DotnetRuntimeContext : IDisposable
   private readonly AppDirectories appDirectories;
   private readonly HostAppMetadata appMetadata;
   private readonly TypedArrayPrototypes typedArrayPrototypes = new();
+  private readonly ArrayProbe arrayProbe = new();
   private LifecycleState state = LifecycleState.Active;
   private int disposingThreadId;
 
@@ -232,6 +233,20 @@ public sealed class DotnetRuntimeContext : IDisposable
     }
   }
 
+  // The Array.isArray function of the list and tuple tests of generated unions. A test while the
+  // context is being disposed, or after, fails like any other use of a disposed context.
+  internal ArrayProbe ArrayProbe
+  {
+    get
+    {
+      lock (gate)
+      {
+        ThrowIfNotActiveLocked();
+        return arrayProbe;
+      }
+    }
+  }
+
   internal GeneratedHostFunctionRegistration RegisterHostFunction(
       JavaScriptHostFunction callback,
       object callbackState
@@ -361,6 +376,7 @@ public sealed class DotnetRuntimeContext : IDisposable
       DisposeAndCapture(events, ref exceptions);
       DisposeAndCapture(objects, ref exceptions);
       DisposeAndCapture(typedArrayPrototypes, ref exceptions);
+      DisposeAndCapture(arrayProbe, ref exceptions);
     }
     finally
     {
