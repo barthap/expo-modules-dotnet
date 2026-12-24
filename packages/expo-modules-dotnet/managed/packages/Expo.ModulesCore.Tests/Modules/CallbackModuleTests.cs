@@ -236,7 +236,7 @@ public sealed class GeneratedCallbackModuleTests
       );
 
       Assert.StartsWith("Error:", result);
-      Assert.Contains("not a function", result);
+      Assert.Contains("Value is not a function.", result);
       Assert.Equal(baseline, context.RetainedCallbackCount);
     }
     finally
