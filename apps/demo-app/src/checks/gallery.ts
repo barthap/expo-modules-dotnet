@@ -33,6 +33,11 @@ export function checkTestId(sectionId: string, checkId: string): string {
   return `check-${sectionId}-${checkId}`;
 }
 
+// Each source of a screen once, for its row in a list.
+export function sourcesOf(screen: Screen): Section['source'][] {
+  return [...new Set(screen.sections.map((section) => section.source))];
+}
+
 export function summarize(sections: Section[], snapshot: GallerySnapshot): Summary {
   const statuses = testIds(sections).map((id) => snapshot.states[id]?.status);
   return {
@@ -144,7 +149,7 @@ function runCheck(check: Check, timeLimitMs: number): Promise<CheckState> {
   });
 }
 
-function errorText(error: unknown): string {
+export function errorText(error: unknown): string {
   if (error instanceof Error) {
     return error.message;
   }

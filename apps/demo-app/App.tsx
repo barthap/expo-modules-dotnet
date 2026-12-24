@@ -1,57 +1,107 @@
-import { useEffect, useState, useSyncExternalStore } from 'react';
-import { BackHandler, Platform, StyleSheet, View } from 'react-native';
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { BackHandler, Platform, StatusBar, StyleSheet, View } from 'react-native';
 
 import { createGallery } from './src/checks/gallery';
-import { screens } from './src/screens';
+import { modules } from './src/modules';
+import { ApiDetail } from './src/views/ApiDetail';
+import { ApiList } from './src/views/ApiList';
+import { escapeProps } from './src/views/keyboard';
 import { ScreenDetail } from './src/views/ScreenDetail';
 import { ScreenList } from './src/views/ScreenList';
-import { colors } from './src/views/theme';
+import { TabBar, type Tab } from './src/views/TabBar';
+import type { Palette } from './src/views/palettes';
+import { useTheme } from './src/views/theme';
 
-const gallery = createGallery({ screens, platform: Platform.OS, log: console.log });
+const gallery = createGallery({ screens: modules, platform: Platform.OS, log: console.log });
 
 export default function App() {
+  const { statusBarStyle, styles } = useTheme(makeStyles);
   const snapshot = useSyncExternalStore(gallery.subscribe, gallery.getSnapshot);
-  const [openScreenId, setOpenScreenId] = useState<string | null>(null);
-  const openScreen = screens.find((screen) => screen.id === openScreenId);
+  const [tab, setTab] = useState<Tab>('tests');
+  const [openId, setOpenId] = useState<string | null>(null);
+  const [closedId, setClosedId] = useState<string | null>(null);
+  const listPosition = useRef(0);
+  const openScreen = modules.find((screen) => screen.id === openId);
+  const close = () => {
+    setClosedId(openId);
+    setOpenId(null);
+  };
+  const changeTab = (next: Tab) => {
+    if (next !== tab) {
+      setClosedId(null);
+      listPosition.current = 0;
+      setTab(next);
+    }
+  };
 
   // The Android back button closes an open screen instead of the app.
   useEffect(() => {
-    if (openScreenId === null) {
+    if (openId === null) {
       return;
     }
     const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
-      setOpenScreenId(null);
+      close();
       return true;
     });
     return () => subscription.remove();
-  }, [openScreenId]);
+  }, [openId]);
 
-  return (
-    <View style={styles.root}>
-      {openScreen ? (
+  function content() {
+    if (openScreen) {
+      return tab === 'apis' ? (
+        <ApiDetail
+          title={openScreen.title}
+          Interactive={openScreen.Interactive}
+          onBack={close}
+        />
+      ) : (
         <ScreenDetail
           screen={openScreen}
           snapshot={snapshot}
           onRun={() => void gallery.run(openScreen.sections)}
-          onBack={() => setOpenScreenId(null)}
+          onBack={close}
         />
-      ) : (
-        <ScreenList
-          platform={Platform.OS}
-          screens={screens}
-          snapshot={snapshot}
-          onRunAll={() => void gallery.runAll()}
-          onOpen={setOpenScreenId}
-        />
-      )}
+      );
+    }
+    return (
+      <>
+        <TabBar platform={Platform.OS} tab={tab} onChange={changeTab} />
+        {tab === 'tests' ? (
+          <ScreenList
+            screens={modules}
+            focusedId={closedId}
+            position={listPosition}
+            snapshot={snapshot}
+            onRunAll={() => void gallery.runAll()}
+            onOpen={setOpenId}
+          />
+        ) : (
+          <ApiList
+            screens={modules}
+            focusedId={closedId}
+            position={listPosition}
+            onOpen={setOpenId}
+          />
+        )}
+      </>
+    );
+  }
+
+  return (
+    <View {...(openScreen && escapeProps(close))} style={styles.root}>
+      <StatusBar barStyle={statusBarStyle} />
+      {content()}
     </View>
   );
 }
 
-const styles = StyleSheet.create({
-  root: {
-    backgroundColor: colors.background,
-    flex: 1,
-    paddingTop: Platform.select({ ios: 60, android: 48, default: 24 }),
-  },
+const makeStyles = (colors: Palette) => ({
+  statusBarStyle: colors.statusBarStyle,
+  styles: StyleSheet.create({
+    root: {
+      backgroundColor: colors.background,
+      flex: 1,
+      paddingTop: Platform.select({ ios: 60, android: 48, default: 24 }),
+    },
+  }),
 });

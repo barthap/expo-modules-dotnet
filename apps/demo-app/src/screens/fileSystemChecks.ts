@@ -27,6 +27,19 @@ export type FileSystemApi<F extends FileLike<F>> = {
   Paths: { readonly cache: { readonly uri: string } };
 };
 
+// What the interactive screen calls, in the smallest form that both packages have.
+export interface InteractiveFile extends FileLike<InteractiveFile> {
+  readonly name: string;
+  // Upstream gives null for a file that disappeared, although its type says `number`.
+  readonly size: number | null;
+  rename(newName: string): void;
+  // Both packages also accept a folder here, so the parameter must cover files and folders.
+  copy(destination: { readonly uri: string }): void | Promise<void>;
+  move(destination: { readonly uri: string }): void | Promise<void>;
+}
+
+export type InteractiveFileSystemApi = FileSystemApi<InteractiveFile>;
+
 const text = 'Zażółć gęślą jaźń';
 
 // Keeps folder names different when two checks start in the same millisecond.

@@ -10,6 +10,17 @@ export type CryptoApi<A extends string> = {
   randomUUID(): string;
 };
 
+// What the interactive screen calls, in the smallest form that both packages have.
+export type InteractiveCryptoApi = CryptoApi<string> & {
+  CryptoDigestAlgorithm: { SHA1: string; SHA384: string; MD5: string };
+  CryptoEncoding: { HEX: string; BASE64: string };
+  digestStringAsync(
+    algorithm: string,
+    data: string,
+    options?: { encoding: string }
+  ): Promise<string>;
+};
+
 const uuidV4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 function hex(bytes: Uint8Array): string {
