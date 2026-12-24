@@ -370,10 +370,11 @@ void ExpoModulesDotnetInstaller::Initialize(
   }
 
   try {
+    // First, because it can throw, and only the install record releases the runtime handle.
+    auto moduleConfig = expo::modules::dotnet::loadManagedHostConfig();
     auto connector =
       std::make_unique<expo::dotnet::ReactNativeRuntimeConnector>(runtime, callInvoker);
     auto runtimeHandle = expo::dotnet::createReactNativeRuntimeHandle(*connector);
-    auto moduleConfig = expo::modules::dotnet::loadManagedHostConfig();
 
     auto installedRuntime = std::make_shared<InstalledRuntime>(
       std::move(connector), runtimeHandle, std::move(moduleConfig));
