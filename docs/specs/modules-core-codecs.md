@@ -1171,9 +1171,10 @@ value that the codec then refuses. The tests are:
   that its codec uses, with the same arguments.
 - A string enum: the string is one of the declared strings. A number enum: the
   number is one of the declared values. An enum with no member has no test.
-- A nested union: at least one of its cases takes the kind and passes its
-  integer range and its test. It has no test when one of its cases takes every
-  kind, or when none of its cases has an integer range or a test.
+
+A nested union SHALL have no test. Its codec attempts the last case of each kind
+with no test and continues after a case that throws, so a test from outside
+would have to repeat its decode to keep the winning case.
 
 A dictionary SHALL have no test, and a record test SHALL NOT refuse an array. An
 array decodes as a dictionary, and an array that has the required properties
@@ -1242,13 +1243,18 @@ reflection.
 - **AND** no managed exception SHALL be thrown on the JavaScript thread during
   the calls
 
-#### Scenario: Nested union before a string case
-- **GIVEN** a union with cases `Place(Inner)` and then `Text(string)`, where
-  `Inner` has the cases `Address(Uri)` and `Dot(Point)`
-- **WHEN** JavaScript passes `'https://expo.dev'` and `'hello'`
-- **THEN** they SHALL decode as `Place(Address)` and `Text`
-- **AND** no managed exception SHALL be thrown on the JavaScript thread during
-  the calls
+#### Scenario: A nested union decides for itself
+- **GIVEN** a union with cases `In(Inner)` and then `Num(double)`, where the
+  last number case of `Inner` is a number enum with the values `1` and `2`
+- **WHEN** JavaScript passes `1.4`
+- **THEN** it SHALL decode as `In`, because the enum codec rounds the number
+
+#### Scenario: A getter throws inside a nested union
+- **GIVEN** a union with cases `In(Shape)` and then `Named(Entry)`, where
+  `Shape` has the cases `Round(Circle)` and `Dot(Point)`
+- **WHEN** JavaScript passes `{ x: 1, y: 2, name: 'a' }` with a `radius` getter
+  that throws
+- **THEN** it SHALL decode as `In(Dot)`
 
 #### Scenario: Cases of different kinds have no test
 - **GIVEN** a union with cases `Text(string)`, `Items(IReadOnlyList<int>)`, and
