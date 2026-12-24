@@ -76,10 +76,10 @@ void RuntimeState::prepareForInvalidation()
 
 void RuntimeState::invalidateWithoutRuntime() noexcept
 {
-  State previous = state_.exchange(State::Invalid, std::memory_order_acq_rel);
-  if (previous == State::Invalid) {
-    return;
-  }
+  // No early return when the state is already invalid. Another thread can have made it invalid, and
+  // a call that saw it active can still use the runtime or the connector. These steps take the
+  // locks of such calls, so the host can destroy both after the runtime handle is released.
+  state_.store(State::Invalid, std::memory_order_release);
   longLivedObjects_.invalidateWithoutRuntime();
   ownedValues_.abandonAll();
   std::lock_guard<std::mutex> lock(mutex_);
@@ -150,8 +150,10 @@ OwnedValueList &RuntimeState::ownedValues() noexcept
 // ValueHandle. A change that puts a ValueHandle inside a long-lived entry must
 // revisit this.
 //
-// Closing counts as safe: the host destroys the runtime only after
-// preparation returns.
+// Closing counts as safe: a host that controls its runtime thread destroys the
+// runtime only after preparation returns. The React Native adapters invalidate
+// the connector first, so their preparation never reaches Closing with a valid
+// connector.
 bool RuntimeState::canReleaseOwnedValue() noexcept
 {
   try {

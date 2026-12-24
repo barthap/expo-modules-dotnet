@@ -1409,7 +1409,7 @@ because a view holds a buffer lease and not a handle to the JavaScript view.
   `ObjectDisposedException` and SHALL hold no lease
 
 #### Scenario: Production-order teardown sweeps the cached prototypes
-- **GIVEN** a filled prototype cache
+- **GIVEN** a filled prototype cache, and a host that controls its runtime thread
 - **WHEN** the host prepares the runtime for invalidation, invalidates it, and
   then disposes the cache off the runtime thread
 - **THEN** preparation SHALL sweep every owned handle that the cache held

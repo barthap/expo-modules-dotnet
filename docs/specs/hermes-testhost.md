@@ -356,12 +356,21 @@ Native connector. The connector compiles against a stub
 test compiles it. A fake call invoker SHALL act as React Native does: it runs
 synchronous work on the calling thread while the runtime thread waits, and it
 catches an exception that leaves a callable, counts one fatal error, and returns
-normally. When the queue drops synchronous work, the fake call returns. React
-Native returns only when its scheduler is already gone, and otherwise its call
-never returns, so these tests do not prove that a call ends when React Native
-stops its JavaScript queue.
+normally. When the queue drops synchronous work, the fake call returns, as
+React Native does when its scheduler is already gone.
 The queue controls SHALL act on the queue behind the fake call invoker.
 The connector controls SHALL act on the React Native connector.
+
+A stop control SHALL make the fake host act as React Native does after it stops
+its JavaScript queue: it drops new work without an answer. An asynchronous call
+returns, and a synchronous call blocks until the testhost is released. The
+testhost SHALL count the synchronous calls that reach the fake host.
+
+An end control SHALL end the record of a React Native runtime with the shared
+teardown function of the adapters, a managed context, and a teardown function
+from the test. After it, the testhost SHALL hold no runtime handle and no React
+Native connector, and the control that invalidates the connector SHALL destroy
+the runtime, as React Native does next.
 
 #### Scenario: A queued release is dropped
 - **GIVEN** the executor is paused and a release task is observed in its queue
@@ -398,6 +407,13 @@ The connector controls SHALL act on the React Native connector.
   connector before the work runs
 - **THEN** the call SHALL return an error and SHALL release its task context once
 - **AND** the fake host SHALL report zero fatal errors
+
+#### Scenario: The React Native record ends after the queue stopped
+- **GIVEN** a React Native runtime whose fake host stopped its queue
+- **WHEN** the test ends the record
+- **THEN** the end SHALL return, and the count of synchronous calls SHALL NOT
+  change
+- **AND** the managed teardown SHALL run once
 
 #### Scenario: Fixture disposal models abrupt scheduler shutdown
 - **GIVEN** an active runtime callback and queued managed work
@@ -442,10 +458,11 @@ remaining long-lived entries.
 #### Scenario: Test proves prepared teardown
 - **GIVEN** long-lived weak work is pending
 - **WHEN** a test needs the JSI-safe teardown proof
-- **THEN** it SHALL use `prepare -> invalidate -> managed teardown`
+- **THEN** it SHALL use `prepare -> invalidate -> managed teardown`, which is
+  the order of a host that controls its runtime thread
 - **AND** assert zero remaining entries after release or abandonment
-- **AND** it SHALL treat bare invalidation as abrupt shutdown only, not as a
-  production-order proof
+- **AND** it SHALL prove the order of the React Native adapters with the end
+  control, not with bare invalidation
 
 ### Requirement: Value Handle Creation Counters
 

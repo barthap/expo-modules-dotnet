@@ -2,9 +2,11 @@
 
 #include <atomic>
 #include <chrono>
+#include <condition_variable>
 #include <cstdint>
 #include <future>
 #include <memory>
+#include <mutex>
 #include <thread>
 #include <utility>
 
@@ -17,8 +19,44 @@
 struct FakeReactNativeHost {
   std::atomic<uint32_t> fatalErrors{0};
   std::atomic<uint32_t> callInvokersDestroyedUnderLock{0};
+  std::atomic<uint32_t> syncCalls{0};
   // The executor of the connector that owns the call invoker.
   std::weak_ptr<expo::dotnet::JsiRuntimeExecutor> connectorExecutor;
+
+  // React Native gives no answer for work that a stopped queue drops, so a
+  // synchronous call blocks until the test releases the host.
+  void stopQueue()
+  {
+    std::lock_guard<std::mutex> lock(mutex_);
+    queueStopped_ = true;
+  }
+
+  bool isQueueStopped()
+  {
+    std::lock_guard<std::mutex> lock(mutex_);
+    return queueStopped_;
+  }
+
+  void waitUntilReleased()
+  {
+    std::unique_lock<std::mutex> lock(mutex_);
+    released_.wait(lock, [this] { return isReleased_; });
+  }
+
+  void release()
+  {
+    {
+      std::lock_guard<std::mutex> lock(mutex_);
+      isReleased_ = true;
+    }
+    released_.notify_all();
+  }
+
+private:
+  std::mutex mutex_;
+  std::condition_variable released_;
+  bool queueStopped_ = false;
+  bool isReleased_ = false;
 };
 
 // Behaves as React Native's RuntimeSchedulerCallInvoker over the modern
@@ -27,9 +65,9 @@ struct FakeReactNativeHost {
 // - The scheduler catches an exception of the work, reports it as a fatal
 //   JavaScript error, and returns normally.
 // - Work that the scheduler drops never runs, and the call returns normally.
-//   React Native returns only when the scheduler is already gone. When its
-//   JavaScript queue drops the work later, its call never returns. A test cannot
-//   wait for that, so here the call returns in both cases.
+//   React Native returns only when the scheduler is already gone.
+// - After stopQueue, new work is dropped without an answer: a synchronous call
+//   blocks until the testhost is released. In React Native it blocks forever.
 class FakeCallInvoker final : public facebook::react::CallInvoker {
 public:
   FakeCallInvoker(std::weak_ptr<expo::dotnet::JsiRuntimeExecutor> scheduler,
@@ -61,6 +99,9 @@ public:
 
   void invokeAsync(facebook::react::CallFunc &&func) noexcept override
   {
+    if (host_->isQueueStopped()) {
+      return;
+    }
     if (auto scheduler = scheduler_.lock()) {
       scheduler->executeAsync(
         expo::dotnet::JsiRuntimeTaskPriority::Normal,
@@ -72,6 +113,11 @@ public:
 
   void invokeSync(facebook::react::CallFunc &&func) override
   {
+    host_->syncCalls++;
+    if (host_->isQueueStopped()) {
+      host_->waitUntilReleased();
+      return;
+    }
     auto scheduler = scheduler_.lock();
     if (scheduler == nullptr) {
       return;

@@ -220,7 +220,7 @@ public sealed class JavaScriptValueTeardownTests
     Assert.Contains("Runtime handle is invalid", error.Message);
   }
 
-  private static void AssertValueCallsFail(
+  internal static void AssertValueCallsFail(
       JavaScriptRuntime runtime,
       JavaScriptValue number,
       JavaScriptObject value)
@@ -232,7 +232,7 @@ public sealed class JavaScriptValueTeardownTests
     Assert.Contains("Runtime connector is invalid", createError.Message);
   }
 
-  private static async Task AssertTaskCallsFail(JavaScriptRuntime runtime)
+  internal static async Task AssertTaskCallsFail(JavaScriptRuntime runtime)
   {
     var ran = false;
     var error = await Assert.ThrowsAsync<InvalidOperationException>(

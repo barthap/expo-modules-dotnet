@@ -68,5 +68,12 @@ private:
 const expo_jsi_api *reactNativeExpoJsiApi() noexcept;
 expo_jsi_runtime_handle createReactNativeRuntimeHandle(ReactNativeRuntimeConnector &connector);
 void releaseReactNativeRuntimeHandle(expo_jsi_runtime_handle runtime);
+// Ends one React Native install record. Null values are allowed, because an install can fail at
+// each step.
+// @ref docs/specs/runtime-and-abi.md "React Native Adapter Teardown Does Not Enter The Runtime"
+void endReactNativeRuntime(std::unique_ptr<ReactNativeRuntimeConnector> connector,
+                           expo_jsi_runtime_handle runtimeHandle,
+                           void *managedContext,
+                           void (*teardownManagedContext)(void *)) noexcept;
 
 } // namespace expo::dotnet

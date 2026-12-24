@@ -584,7 +584,8 @@ matching managed teardown entry point.
 #### Scenario: Native adapter tears down a managed runtime context
 - **GIVEN** the host reports runtime or module invalidation
 - **WHEN** the adapter tears down the runtime context
-- **THEN** it SHALL invalidate the runtime holder
+- **THEN** it SHALL invalidate the runtime holder, also in the order of
+  `### Requirement: React Native Adapter Teardown Does Not Enter The Runtime`
 - **AND** call the managed teardown entry point exactly once for that native
   install record
 - **AND** release the opaque runtime handle
@@ -942,16 +943,21 @@ RuntimeState lock while the executor accepts or runs work, because synchronous
 work calls back into the runtime state and a host may run asynchronous work
 inline.
 
-Production adapter teardown SHALL preserve this order while its connector can
-still use JSI:
+A host that controls its runtime thread SHALL preserve this teardown order while
+its connector can still use JSI:
 
 ```text
 prepare runtime handle -> invalidate connector -> tear down managed context
 -> release runtime handle -> destroy connector
 ```
 
+A React Native adapter does not control the runtime thread. It SHALL use the
+order of
+`### Requirement: React Native Adapter Teardown Does Not Enter The Runtime`.
+
 #### Scenario: Production adapter tears down a runtime with retained bridge objects
 - **GIVEN** a production adapter still owns a runtime handle and connector
+- **AND** its host controls the runtime thread
 - **WHEN** the host begins teardown
 - **THEN** it SHALL prepare the runtime handle before invalidating the connector
 - **AND** preparation SHALL sweep JSI-backed long-lived entries and live owned
@@ -986,6 +992,43 @@ prepare runtime handle -> invalidate connector -> tear down managed context
 - **THEN** the call SHALL complete, fail with an error, or be canceled
 - **AND** it SHALL NOT use a destroyed executor
 - **AND** the managed task context SHALL be released exactly once
+
+### Requirement: React Native Adapter Teardown Does Not Enter The Runtime
+
+A React Native adapter SHALL keep one install record for each React Native
+instance, and SHALL NOT keep a record in a process-wide variable or in an object
+that React Native uses for more than one instance. It SHALL end the record with
+the shared teardown function, in this order:
+
+```text
+invalidate connector -> prepare runtime handle -> tear down managed context
+-> release runtime handle -> destroy connector
+```
+
+The end SHALL NOT call JSI, SHALL NOT use the `CallInvoker`, and SHALL NOT hold a
+lock of the adapter while managed code runs. The reason: React Native stops the
+JavaScript queue before or while it ends its modules, and it drops queued work
+without an answer, so a wait can last forever.
+
+#### Scenario: The queue is already stopped
+- **GIVEN** a React Native host that stopped its JavaScript queue and drops
+  queued work
+- **WHEN** the adapter ends the install record
+- **THEN** the end SHALL return without waiting
+- **AND** the managed context SHALL be torn down once, and the runtime handle
+  released
+
+#### Scenario: Retained values exist at the end
+- **GIVEN** live value wrappers, a retained `ArrayBuffer`, a weak object, and a
+  pending promise
+- **WHEN** the adapter ends the install record
+- **THEN** their JSI values SHALL be abandoned and not released through JSI
+- **AND** a later `Dispose` SHALL succeed and SHALL NOT touch the runtime
+
+#### Scenario: A new instance starts before the old one ends
+- **GIVEN** an install record of an old instance and one of a new instance
+- **WHEN** the old instance ends
+- **THEN** only its record SHALL end, and calls on the new runtime SHALL work
 
 ### Requirement: Runtime-owned ArrayBuffer ABI
 

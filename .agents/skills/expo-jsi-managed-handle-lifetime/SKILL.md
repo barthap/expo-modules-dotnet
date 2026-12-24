@@ -60,13 +60,17 @@ Collection owns entries; entries retain RuntimeState until collection erase.
 ```
 
 The collection must erase entries on release or abandonment to break the
-entry/state cycle. A production adapter that still has JSI access tears down
-in this order:
+entry/state cycle. A host that controls its runtime thread and still has JSI
+access tears down in this order:
 
 ```text
 prepare runtime handle -> invalidate connector -> tear down managed context
 -> release runtime handle -> destroy connector
 ```
+
+A React Native adapter invalidates the connector first and never enters the
+runtime, because React Native can drop queued work without an answer. It ends
+its record with `endReactNativeRuntime`.
 
 `JsiRuntimeConnector` remains host-owned. `RuntimeState` only borrows it; its
 invalidation path must clear that borrow before the connector is destroyed.

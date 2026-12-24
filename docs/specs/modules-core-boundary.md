@@ -185,6 +185,14 @@ through a context-owned `ModuleRegistry`.
 - **AND** generated registration SHALL NOT expose `onDestroy` as a JavaScript
   module property
 
+#### Scenario: A reload creates the new instance before the old one ends
+- **GIVEN** a React Native reload, where the new module instance can start before
+  the old one ends
+- **WHEN** `[OnCreate]` of the new instance runs before `[OnDestroy]` of the old
+  one
+- **THEN** a module SHALL NOT let `[OnDestroy]` undo process-wide state that a
+  newer instance uses
+
 #### Scenario: Lifecycle hook shape is invalid
 - **GIVEN** an authored lifecycle hook is static, generic, private, returns a
   value, has parameters, or duplicates another hook of the same kind

@@ -206,4 +206,23 @@ void releaseReactNativeRuntimeHandle(expo_jsi_runtime_handle runtime)
   releaseRuntimeHandle(runtime);
 }
 
+void endReactNativeRuntime(std::unique_ptr<ReactNativeRuntimeConnector> connector,
+                           expo_jsi_runtime_handle runtimeHandle,
+                           void *managedContext,
+                           void (*teardownManagedContext)(void *)) noexcept
+{
+  // First, because the preparation enters a runtime that is still valid through the CallInvoker,
+  // and React Native may never answer. After it, the preparation abandons the retained JSI values.
+  if (connector != nullptr) {
+    connector->invalidate();
+  }
+  prepareRuntimeHandleForInvalidation(runtimeHandle);
+  if (managedContext != nullptr && teardownManagedContext != nullptr) {
+    teardownManagedContext(managedContext);
+  }
+  releaseRuntimeHandle(runtimeHandle);
+  // The handle borrows the connector until its release.
+  connector.reset();
+}
+
 } // namespace expo::dotnet
