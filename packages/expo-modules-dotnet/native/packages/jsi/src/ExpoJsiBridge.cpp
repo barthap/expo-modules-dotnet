@@ -2909,13 +2909,12 @@ std::atomic<expo::dotnet::TaskCallHookForTesting> taskCallHook{nullptr};
 // returns, also when the host destroys the connector meanwhile.
 // @ref docs/specs/runtime-and-abi.md "Native runtime lifetime ownership"
 std::shared_ptr<expo::dotnet::JsiRuntimeExecutor> takeExecutor(
-  expo::dotnet::RuntimeHandle &runtimeHandle,
-  [[maybe_unused]] expo::dotnet::TaskCallForTesting call)
+  expo::dotnet::RuntimeHandle &runtimeHandle)
 {
   auto executor = runtimeHandle.runtimeExecutor();
 #ifdef EXPO_JSI_TESTHOST
   if (auto *hook = taskCallHook.load(std::memory_order_acquire); hook != nullptr) {
-    hook(&runtimeHandle, call);
+    hook(&runtimeHandle);
   }
 #endif
   return executor;
@@ -2942,7 +2941,7 @@ expo_jsi_error scheduleTask(expo_jsi_runtime_handle runtime,
       return error;
     }
 
-    auto executor = takeExecutor(*runtimeHandle, expo::dotnet::TaskCallForTesting::ScheduleTask);
+    auto executor = takeExecutor(*runtimeHandle);
     executor->executeAsync(toRuntimeTaskPriority(priority),
                            [task](jsi::Runtime &) { task->invoke(); });
     return makeOk();
@@ -2964,7 +2963,7 @@ uint8_t canExecuteSync(expo_jsi_runtime_handle runtime)
     if (runtimeHandle == nullptr) {
       return 0;
     }
-    auto executor = takeExecutor(*runtimeHandle, expo::dotnet::TaskCallForTesting::CanExecuteSync);
+    auto executor = takeExecutor(*runtimeHandle);
     return executor->canExecuteSync() ? 1 : 0;
   } catch (...) {
     return 0;
@@ -2990,7 +2989,7 @@ expo_jsi_error executeSync(expo_jsi_runtime_handle runtime,
     if (runtimeHandle == nullptr) {
       return error;
     }
-    auto executor = takeExecutor(*runtimeHandle, expo::dotnet::TaskCallForTesting::ExecuteSync);
+    auto executor = takeExecutor(*runtimeHandle);
     if (!executor->canExecuteSync()) {
       return makeError(58, "Synchronous runtime execution is not supported.");
     }
@@ -3138,7 +3137,7 @@ void pauseNextLongLivedRegistrationForTesting(expo_jsi_runtime_handle runtime) n
 bool waitUntilLongLivedRegistrationPausedForTesting(expo_jsi_runtime_handle runtime) noexcept
 {
   std::unique_lock<std::mutex> lock(registrationGate.mutex);
-  registrationGate.condition.wait(lock, [runtime] {
+  registrationGate.condition.wait_for(lock, kGateWaitLimitForTesting, [runtime] {
     return registrationGate.blockedRuntime == runtime || registrationGate.armedRuntime != runtime;
   });
   return registrationGate.blocked && registrationGate.blockedRuntime == runtime;

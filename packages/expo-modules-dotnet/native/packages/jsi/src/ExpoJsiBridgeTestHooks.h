@@ -1,5 +1,6 @@
 #pragma once
 
+#include <chrono>
 #include <cstdint>
 
 #include <expo_jsi.h>
@@ -27,8 +28,10 @@ expo_jsi_error validateArrayBufferSnapshotForTesting(uint8_t detached,
                                                      int32_t currentLength,
                                                      int32_t capturedLength) noexcept;
 expo_jsi_error validateArrayBufferLengthForTesting(uint64_t length) noexcept;
-enum class TaskCallForTesting { ScheduleTask, CanExecuteSync, ExecuteSync };
 #ifdef EXPO_JSI_TESTHOST
+// How long a test waits for a call to reach a gate. A call that fails before the
+// gate never reaches it, and then the test must fail instead of blocking the run.
+inline constexpr std::chrono::seconds kGateWaitLimitForTesting{30};
 // Block the next registration of a long-lived entry (an ArrayBuffer, a weak
 // object, or a Promise) after its handle check. Compiled out of apps, because
 // every registration would lock the process-wide gate.
@@ -37,7 +40,7 @@ bool waitUntilLongLivedRegistrationPausedForTesting(expo_jsi_runtime_handle runt
 void resumeLongLivedRegistrationForTesting(expo_jsi_runtime_handle runtime) noexcept;
 // Runs in a task call after it took the executor and before it uses it, with no
 // lock held, so a test can destroy the connector at that point.
-using TaskCallHookForTesting = void (*)(expo_jsi_runtime_handle, TaskCallForTesting);
+using TaskCallHookForTesting = void (*)(expo_jsi_runtime_handle);
 void setTaskCallHookForTesting(TaskCallHookForTesting hook) noexcept;
 // The conversion of a host without MutableBuffer-backed ArrayBuffers, on any engine.
 expo_jsi_value_result copyMutableBufferAsValueForTesting(expo_jsi_runtime_handle runtime,

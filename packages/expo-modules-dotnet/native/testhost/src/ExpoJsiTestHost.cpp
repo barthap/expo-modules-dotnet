@@ -298,6 +298,11 @@ enum class BridgeCallOperation : int32_t {
   ExecuteSync = 6,
 };
 
+// The task call that runs on this thread. The bridge has one hook for all task
+// calls, and the counted table entry that forwards to the bridge knows which
+// call it is.
+thread_local BridgeCallOperation currentTaskCall = BridgeCallOperation::ScheduleTask;
+
 // RAII guard entered immediately before forwarding to the inner promise API, or
 // from the task-call hook of the bridge, which has no promise handle.
 // It blocks exactly one matching call until resumed, then always clears the
@@ -484,6 +489,7 @@ expo_jsi_error countedScheduleTask(expo_jsi_runtime_handle runtime,
   const auto *api = testhost != nullptr ? testhost->innerApi : expo::dotnet::api();
   auto *countedContext =
     new CountedTaskContext{testhost, callback, taskContext, releaseTaskContext};
+  currentTaskCall = BridgeCallOperation::ScheduleTask;
   // runtime_schedule_task owns countedContext after this call, including error
   // paths where the inner ABI validates the runtime before queueing work.
   auto error = api->runtime_schedule_task(
@@ -491,19 +497,12 @@ expo_jsi_error countedScheduleTask(expo_jsi_runtime_handle runtime,
   return error;
 }
 
-void taskCallHook(expo_jsi_runtime_handle runtime, expo::dotnet::TaskCallForTesting call)
+void taskCallHook(expo_jsi_runtime_handle runtime)
 {
   auto *testhost = runtimeFor(runtime);
-  if (testhost == nullptr) {
-    return;
+  if (testhost != nullptr) {
+    BridgeCallGateGuard guard(*testhost, currentTaskCall, nullptr);
   }
-  auto operation = BridgeCallOperation::ScheduleTask;
-  if (call == expo::dotnet::TaskCallForTesting::CanExecuteSync) {
-    operation = BridgeCallOperation::CanExecuteSync;
-  } else if (call == expo::dotnet::TaskCallForTesting::ExecuteSync) {
-    operation = BridgeCallOperation::ExecuteSync;
-  }
-  BridgeCallGateGuard guard(*testhost, operation, nullptr);
 }
 
 uint8_t countedCanExecuteSync(expo_jsi_runtime_handle runtime)
@@ -513,6 +512,7 @@ uint8_t countedCanExecuteSync(expo_jsi_runtime_handle runtime)
     return 0;
   }
   const auto *api = testhost != nullptr ? testhost->innerApi : expo::dotnet::api();
+  currentTaskCall = BridgeCallOperation::CanExecuteSync;
   return api->runtime_can_execute_sync(runtime);
 }
 
@@ -528,6 +528,7 @@ expo_jsi_error countedExecuteSync(expo_jsi_runtime_handle runtime,
   const auto *api = testhost != nullptr ? testhost->innerApi : expo::dotnet::api();
   auto *countedContext =
     new CountedTaskContext{testhost, callback, taskContext, releaseTaskContext};
+  currentTaskCall = BridgeCallOperation::ExecuteSync;
   // runtime_execute_sync owns countedContext after this call. In particular,
   // shutdown may release queued sync work before returning an error here.
   auto error = api->runtime_execute_sync(
@@ -1336,9 +1337,10 @@ extern "C" expo_jsi_error expo_jsi_testhost_wait_until_bridge_call_blocked(
   }
   auto &gate = testhost->bridgeCallGate;
   std::unique_lock<std::mutex> lock(gate.mutex);
-  gate.condition.wait(lock, [&gate] { return gate.blocked || !gate.armed; });
+  gate.condition.wait_for(
+    lock, expo::dotnet::kGateWaitLimitForTesting, [&gate] { return gate.blocked || !gate.armed; });
   if (!gate.blocked) {
-    return makeError(25, "Promise call did not pause.");
+    return makeError(25, "Bridge call did not pause.");
   }
   return makeOk();
 }

@@ -459,6 +459,7 @@ public sealed class JavaScriptRuntimeExecutorTests
         async () => await executeTask.WaitAsync(TimeSpan.FromSeconds(1), testCancellation)
     );
   }
+
   // A task call takes the executor and then uses it with no lock held. The host
   // may destroy the connector between these two steps, so the call must keep the
   // executor alive by itself. The gate stops the call exactly there.

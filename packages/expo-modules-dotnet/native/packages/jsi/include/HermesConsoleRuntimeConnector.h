@@ -160,7 +160,6 @@ public:
   void invalidate() override;
 
 private:
-  friend class HermesConsoleRuntimeExecutor;
   friend class HermesConsoleRuntimeTestControl;
 
   void pauseRuntimeExecutorForTesting();
