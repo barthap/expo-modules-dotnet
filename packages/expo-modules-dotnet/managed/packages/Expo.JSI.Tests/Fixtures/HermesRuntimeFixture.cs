@@ -183,6 +183,23 @@ public sealed unsafe class HermesRuntimeFixture : IDisposable
   public void ExecuteThrowingWork(bool javaScriptError) =>
       NativeTestHost.ExecuteThrowingWork(testHostRuntime, javaScriptError);
 
+  /// <summary>
+  /// Stops the queue of the fake React Native host. The host then drops new work, and a synchronous
+  /// call blocks until the fixture is disposed.
+  /// </summary>
+  public void StopReactNativeQueue() => NativeTestHost.StopReactNativeQueue(testHostRuntime);
+
+  /// <summary>
+  /// Ends the record of a React Native runtime as the adapters do. <paramref name="managedTeardown"/>
+  /// runs as the managed teardown entry point, and its exception is thrown after the end.
+  /// </summary>
+  public void EndReactNativeRuntime(Action? managedTeardown = null) =>
+      NativeTestHost.EndReactNativeRuntime(testHostRuntime, managedTeardown);
+
+  /// <summary>
+  /// Invalidates the connector. After <see cref="EndReactNativeRuntime"/> it destroys the runtime,
+  /// as React Native does next.
+  /// </summary>
   public void InvalidateRuntime() => NativeTestHost.InvalidateRuntime(testHostRuntime);
 
   /// <summary>Destroys only the connector. The counters and the API table stay alive.</summary>

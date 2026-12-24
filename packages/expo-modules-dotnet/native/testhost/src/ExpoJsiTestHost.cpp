@@ -24,8 +24,9 @@
 // Test-only deterministic gate for blocking a single promise or task call
 // mid-flight so managed tests can race Dispose or a teardown against it without
 // timing sleeps. Guards `countedPromiseAsValue`/`countedPromiseSettle`, the
-// deferred-release special case in `countedReleasePromise`, and each task call
-// between the point where it takes the executor and the point where it uses it.
+// deferred-release special case in `countedReleasePromise`, each task call
+// between the point where it takes the executor and the point where it uses it,
+// and the start of an asynchronous call of the fake React Native host.
 struct BridgeCallGate {
   std::mutex mutex;
   std::condition_variable condition;
@@ -49,6 +50,9 @@ struct expo_jsi_testhost_runtime_t {
   // queue. The fake host stays set after a test destroyed the connector.
   std::shared_ptr<FakeReactNativeHost> reactNativeHost;
   std::unique_ptr<expo::dotnet::ReactNativeRuntimeConnector> reactNativeConnector;
+  // Held while the React Native record ends. An end that blocks in the fake host
+  // continues only when the testhost is released, and the release must wait for it.
+  std::mutex reactNativeEndMutex;
   expo_jsi_runtime_handle runtime = nullptr;
   expo_jsi_api countedApi{};
   const expo_jsi_api *innerApi = nullptr;
@@ -303,6 +307,7 @@ enum class BridgeCallOperation : int32_t {
   ScheduleTask = 4,
   CanExecuteSync = 5,
   ExecuteSync = 6,
+  HostInvokeAsync = 7,
 };
 
 // The task call that runs on this thread. The bridge has one hook for all task
@@ -311,7 +316,8 @@ enum class BridgeCallOperation : int32_t {
 thread_local BridgeCallOperation currentTaskCall = BridgeCallOperation::ScheduleTask;
 
 // RAII guard entered immediately before forwarding to the inner promise API, or
-// from the task-call hook of the bridge, which has no promise handle.
+// from the task-call hook of the bridge or the fake React Native host, which have
+// no promise handle.
 // It blocks exactly one matching call until resumed, then always clears the
 // gate's blocked/armed state and forwards any release the gate deferred for
 // the same handle, on every exit path (success, inner-API error, or C++
@@ -895,6 +901,24 @@ expo_jsi_testhost_runtime_t *testhostWithConnector(expo_jsi_testhost_runtime_han
   return testhost != nullptr && testhost->connector != nullptr ? testhost : nullptr;
 }
 
+// After the bridge handle is released. Keeps its final counters for the test.
+void forgetBridgeRuntimeHandle(expo_jsi_testhost_runtime_t &testhost,
+                               const expo::dotnet::RuntimeLongLivedCounters &longLived)
+{
+  unregisterRuntimeForCounters(testhost.runtime);
+  testhost.counters.long_lived_array_buffers_released = longLived.arrayBuffersReleased;
+  testhost.counters.long_lived_array_buffers_abandoned = longLived.arrayBuffersAbandoned;
+  testhost.counters.long_lived_weak_objects_released = longLived.weakObjectsReleased;
+  testhost.counters.long_lived_weak_objects_abandoned = longLived.weakObjectsAbandoned;
+  testhost.counters.long_lived_promises_released = longLived.promisesReleased;
+  testhost.counters.long_lived_promises_abandoned = longLived.promisesAbandoned;
+  testhost.counters.long_lived_objects_remaining = longLived.remaining;
+  testhost.counters.owned_values_swept = longLived.ownedValuesSwept;
+  testhost.counters.owned_values_abandoned = longLived.ownedValuesAbandoned;
+  testhost.counters.owned_values_tracked = longLived.ownedValuesTracked;
+  testhost.runtime = nullptr;
+}
+
 void createReactNativeConnector(expo_jsi_testhost_runtime_t &testhost)
 {
   jsi::Runtime *runtime = nullptr;
@@ -902,6 +926,9 @@ void createReactNativeConnector(expo_jsi_testhost_runtime_t &testhost)
   scheduler->executeSync([&runtime](jsi::Runtime &borrowed) { runtime = &borrowed; });
 
   auto host = std::make_shared<FakeReactNativeHost>();
+  host->asyncCallHook = [&testhost] {
+    BridgeCallGateGuard guard(testhost, BridgeCallOperation::HostInvokeAsync, nullptr);
+  };
   testhost.reactNativeConnector = std::make_unique<expo::dotnet::ReactNativeRuntimeConnector>(
     *runtime, std::make_shared<FakeCallInvoker>(scheduler, host));
   host->connectorExecutor = testhost.reactNativeConnector->runtimeExecutor();
@@ -1007,7 +1034,39 @@ extern "C" expo_jsi_testhost_react_native_report expo_jsi_testhost_get_react_nat
   return expo_jsi_testhost_react_native_report{
     testhost->reactNativeHost->fatalErrors,
     testhost->reactNativeHost->callInvokersDestroyedUnderLock,
+    testhost->reactNativeHost->syncCalls,
   };
+}
+
+extern "C" void expo_jsi_testhost_stop_react_native_queue(
+  expo_jsi_testhost_runtime_handle testhostRuntime)
+{
+  auto *testhost = static_cast<expo_jsi_testhost_runtime_t *>(testhostRuntime);
+  if (testhost != nullptr && testhost->reactNativeHost != nullptr) {
+    testhost->reactNativeHost->stopQueue();
+  }
+}
+
+extern "C" void expo_jsi_testhost_end_react_native_runtime(
+  expo_jsi_testhost_runtime_handle testhostRuntime,
+  void *managedContext,
+  void (*teardownManagedContext)(void *))
+{
+  auto *testhost = static_cast<expo_jsi_testhost_runtime_t *>(testhostRuntime);
+  if (testhost == nullptr) {
+    return;
+  }
+  std::lock_guard<std::mutex> lock(testhost->reactNativeEndMutex);
+  if (testhost->reactNativeConnector == nullptr) {
+    return;
+  }
+  expo::dotnet::endReactNativeRuntime(std::move(testhost->reactNativeConnector),
+                                      testhost->runtime,
+                                      managedContext,
+                                      teardownManagedContext);
+  // A released handle stays readable, so its final counters are still there.
+  forgetBridgeRuntimeHandle(*testhost,
+                            expo::dotnet::getRuntimeLongLivedCounters(testhost->runtime));
 }
 
 extern "C" expo_jsi_error expo_jsi_testhost_execute_throwing_work(
@@ -1323,6 +1382,8 @@ extern "C" void expo_jsi_testhost_invalidate_runtime(
     testhost->connector->invalidate();
   } else if (testhost->reactNativeConnector != nullptr) {
     testhost->reactNativeConnector->invalidate();
+  } else {
+    testhost->connector->invalidate();
   }
 }
 
@@ -1476,19 +1537,8 @@ extern "C" void expo_jsi_testhost_release_bridge_runtime_handle(
   if (testhost == nullptr || testhost->runtime == nullptr) {
     return;
   }
-  unregisterRuntimeForCounters(testhost->runtime);
-  auto longLived = expo::dotnet::releaseRuntimeHandleAndGetLongLivedCounters(testhost->runtime);
-  testhost->counters.long_lived_array_buffers_released = longLived.arrayBuffersReleased;
-  testhost->counters.long_lived_array_buffers_abandoned = longLived.arrayBuffersAbandoned;
-  testhost->counters.long_lived_weak_objects_released = longLived.weakObjectsReleased;
-  testhost->counters.long_lived_weak_objects_abandoned = longLived.weakObjectsAbandoned;
-  testhost->counters.long_lived_promises_released = longLived.promisesReleased;
-  testhost->counters.long_lived_promises_abandoned = longLived.promisesAbandoned;
-  testhost->counters.long_lived_objects_remaining = longLived.remaining;
-  testhost->counters.owned_values_swept = longLived.ownedValuesSwept;
-  testhost->counters.owned_values_abandoned = longLived.ownedValuesAbandoned;
-  testhost->counters.owned_values_tracked = longLived.ownedValuesTracked;
-  testhost->runtime = nullptr;
+  forgetBridgeRuntimeHandle(
+    *testhost, expo::dotnet::releaseRuntimeHandleAndGetLongLivedCounters(testhost->runtime));
 }
 
 extern "C" void expo_jsi_testhost_poison_mutable_buffer_dispatch(
@@ -1521,6 +1571,10 @@ extern "C" void expo_jsi_testhost_release_runtime(expo_jsi_testhost_runtime_hand
   auto *testhost = static_cast<expo_jsi_testhost_runtime_t *>(testhostRuntime);
   if (testhost == nullptr) {
     return;
+  }
+  if (testhost->reactNativeHost != nullptr) {
+    testhost->reactNativeHost->release();
+    std::lock_guard<std::mutex> waitForEnd(testhost->reactNativeEndMutex);
   }
   // Fixture disposal deliberately models abrupt shutdown: queued managed work
   // must fault without waiting for an active runtime callback. Lifetime tests

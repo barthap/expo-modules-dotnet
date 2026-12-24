@@ -56,6 +56,7 @@ typedef struct expo_jsi_testhost_counters {
 typedef struct expo_jsi_testhost_react_native_report {
   uint32_t fatal_errors;
   uint32_t call_invokers_destroyed_under_lock;
+  uint32_t sync_calls;
 } expo_jsi_testhost_react_native_report;
 
 EXPO_JSI_TESTHOST_EXPORT expo_jsi_testhost_create_result expo_jsi_testhost_create_runtime(void);
@@ -70,6 +71,20 @@ expo_jsi_testhost_create_react_native_runtime(void);
 // What the fake React Native host reported since the runtime was created.
 EXPO_JSI_TESTHOST_EXPORT expo_jsi_testhost_react_native_report
 expo_jsi_testhost_get_react_native_report(expo_jsi_testhost_runtime_handle testhost_runtime);
+
+// Stops the queue of the fake React Native host. The host then drops new work: an
+// asynchronous call returns, and a synchronous call blocks until the testhost is
+// released.
+EXPO_JSI_TESTHOST_EXPORT void expo_jsi_testhost_stop_react_native_queue(
+  expo_jsi_testhost_runtime_handle testhost_runtime);
+
+// Ends the record of a React Native runtime with the function that the adapters
+// use. The testhost then has no runtime handle and no React Native connector. The
+// runtime itself stays alive, because React Native destroys it later.
+EXPO_JSI_TESTHOST_EXPORT void expo_jsi_testhost_end_react_native_runtime(
+  expo_jsi_testhost_runtime_handle testhost_runtime,
+  void *managed_context,
+  void (*teardown_managed_context)(void *));
 
 // Runs work that throws through executeSync of the React Native connector and
 // returns the error that the caller gets. Managed work cannot do this, because it
@@ -132,6 +147,8 @@ EXPO_JSI_TESTHOST_EXPORT void expo_jsi_testhost_copy_mutable_buffers(
 
 EXPO_JSI_TESTHOST_EXPORT void expo_jsi_testhost_set_sync_execution_supported(
   expo_jsi_testhost_runtime_handle testhost_runtime, uint8_t supported);
+// For a React Native runtime, this invalidates the connector. After the end of
+// its record, it destroys the runtime, as React Native does next.
 EXPO_JSI_TESTHOST_EXPORT void expo_jsi_testhost_invalidate_runtime(
   expo_jsi_testhost_runtime_handle testhost_runtime);
 // Destroys the connector as a host does after it released the bridge runtime

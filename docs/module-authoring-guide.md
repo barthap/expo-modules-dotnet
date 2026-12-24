@@ -1594,6 +1594,16 @@ exposed as a JavaScript-visible module property.
 A module instance is scoped to one `DotnetRuntimeContext` (one JavaScript
 runtime); a second runtime gets its own instance.
 
+On a reload, `[OnCreate]` of the new instance can run before `[OnDestroy]` of
+the old one. If a module keeps process-wide state, `[OnDestroy]` must not undo
+state that a newer instance uses.
+
+`[OnDestroy]`, `Dispose`, and the release of a shared object run on the thread
+that ends the React Native instance, so code that blocks there also blocks the
+reload. Such code must not wait for a lock that another thread holds during
+`Execute`: React Native can drop that work without an answer, and then `Execute`
+waits forever.
+
 ### Runtime context
 
 `DotnetRuntimeContext` is the module's context. `Module` exposes it as the

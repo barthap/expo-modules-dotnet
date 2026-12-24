@@ -39,6 +39,7 @@ invoke JSI.
 #### Scenario: Owned value is disposed after production-order teardown
 - **GIVEN** an owned `JavaScriptValue`, `JavaScriptObject`, `JavaScriptFunction`,
   or `JavaScriptArray` holds a non-primitive value
+- **AND** the host controls its runtime thread
 - **WHEN** the host prepares the runtime, invalidates the connector, and
   releases the runtime handle
 - **AND** the wrapper is disposed after that

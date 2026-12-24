@@ -1,3 +1,5 @@
+using System.Runtime.CompilerServices;
+using System.Runtime.ExceptionServices;
 using System.Runtime.InteropServices;
 using System.Text;
 using Expo.JSI.Interop;
@@ -12,6 +14,9 @@ internal static unsafe class NativeTestHost
   private static delegate* unmanaged[Cdecl]<CreateResult> createRuntime;
   private static delegate* unmanaged[Cdecl]<CreateResult> createReactNativeRuntime;
   private static delegate* unmanaged[Cdecl]<nint, ReactNativeReport> getReactNativeReport;
+  private static delegate* unmanaged[Cdecl]<nint, void> stopReactNativeQueue;
+  private static delegate* unmanaged[Cdecl]<nint, nint, delegate* unmanaged[Cdecl]<nint, void>, void>
+      endReactNativeRuntime;
   private static delegate* unmanaged[Cdecl]<nint, byte, ExpoJsiError> executeThrowingWork;
   private static delegate* unmanaged[Cdecl]<nint, byte*, int, byte*, int, ExpoJsiValueResult>
     evaluateScript;
@@ -51,6 +56,7 @@ internal static unsafe class NativeTestHost
     ScheduleTask = 4,
     CanExecuteSync = 5,
     ExecuteSync = 6,
+    HostInvokeAsync = 7,
   }
   private static delegate* unmanaged[Cdecl]<nint, byte, int, int, ExpoJsiError>
       validateArrayBufferSnapshot;
@@ -108,6 +114,7 @@ internal static unsafe class NativeTestHost
   {
     public readonly uint FatalErrors;
     public readonly uint CallInvokersDestroyedUnderLock;
+    public readonly uint SyncCalls;
   }
 
   internal static CreateResult CreateRuntime()
@@ -126,6 +133,56 @@ internal static unsafe class NativeTestHost
   {
     EnsureLoaded();
     return getReactNativeReport(testHostRuntime);
+  }
+
+  internal static void StopReactNativeQueue(nint testHostRuntime)
+  {
+    EnsureLoaded();
+    stopReactNativeQueue(testHostRuntime);
+  }
+
+  internal static void EndReactNativeRuntime(nint testHostRuntime, Action? managedTeardown)
+  {
+    EnsureLoaded();
+    if (managedTeardown is null)
+    {
+      endReactNativeRuntime(testHostRuntime, 0, null);
+      return;
+    }
+
+    var teardown = new ManagedTeardown(managedTeardown);
+    var context = GCHandle.Alloc(teardown);
+    try
+    {
+      endReactNativeRuntime(testHostRuntime, GCHandle.ToIntPtr(context), &RunManagedTeardown);
+    }
+    finally
+    {
+      context.Free();
+    }
+    teardown.Failure?.Throw();
+  }
+
+  [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+  private static void RunManagedTeardown(nint context)
+  {
+    var teardown = (ManagedTeardown)GCHandle.FromIntPtr(context).Target!;
+    try
+    {
+      teardown.Body();
+    }
+    catch (Exception error)
+    {
+      // An exception must not cross the native frame. The caller of the end gets it.
+      teardown.Failure = ExceptionDispatchInfo.Capture(error);
+    }
+  }
+
+  private sealed class ManagedTeardown(Action body)
+  {
+    public Action Body { get; } = body;
+
+    public ExceptionDispatchInfo? Failure { get; set; }
   }
 
   internal static void ExecuteThrowingWork(nint testHostRuntime, bool javaScriptError)
@@ -439,6 +496,16 @@ internal static unsafe class NativeTestHost
       (delegate* unmanaged[Cdecl]<nint, ReactNativeReport>)LoadExport(
           library,
           "expo_jsi_testhost_get_react_native_report"
+      );
+    stopReactNativeQueue =
+      (delegate* unmanaged[Cdecl]<nint, void>)LoadExport(
+          library,
+          "expo_jsi_testhost_stop_react_native_queue"
+      );
+    endReactNativeRuntime =
+      (delegate* unmanaged[Cdecl]<nint, nint, delegate* unmanaged[Cdecl]<nint, void>, void>)LoadExport(
+          library,
+          "expo_jsi_testhost_end_react_native_runtime"
       );
     executeThrowingWork =
       (delegate* unmanaged[Cdecl]<nint, byte, ExpoJsiError>)LoadExport(
