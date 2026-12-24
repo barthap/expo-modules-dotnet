@@ -506,6 +506,10 @@ SHALL run these checks in this order, all before any side effect:
 | Directory | `Directory` that does not exist | the destination | `DestinationDoesNotExistException` when its parent is missing |
 | Directory | `File` | none | `CopyOrMoveDirectoryToFileException` |
 
+   In both rows with an existing `Directory`, a source name that the
+   destination cannot hold SHALL fail with `InvalidNameException`, see
+   `### Requirement: Expo File System Dotnet Refuses Windows Device Names`.
+
 4. Source existence. A missing source SHALL fail with the .NET
    `FileNotFoundException` or `DirectoryNotFoundException`, uncoded.
 5. Same item. The stored path of an existing entry is its path with each
