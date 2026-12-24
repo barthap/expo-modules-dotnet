@@ -332,6 +332,8 @@ result.
 
 The step SHALL reach each entry through a `\\?\` path. A tree can hold names such
 as `AUX` or `end.`, and a normal path to them opens a device or another entry.
+A Windows file server can refuse a name such as `AUX` on a network share, and
+the call then fails.
 The module SHALL NOT follow a link: the target of the link SHALL keep its
 contents and its attributes. When the delete fails for another reason, the
 entries that remain can have lost the attribute. Another hard link to a deleted
@@ -346,8 +348,8 @@ the name.
 
 #### Scenario: Delete a tree with names that no location accepts
 
-- **GIVEN** a directory on Windows that holds a folder `AUX` with a file, and a
-  read-only file `NUL.txt`
+- **GIVEN** a directory on a Windows drive that holds a folder `AUX` with a file,
+  and a read-only file `NUL.txt`
 - **WHEN** `delete()` runs on the directory
 - **THEN** the directory and its entries SHALL be gone
 
