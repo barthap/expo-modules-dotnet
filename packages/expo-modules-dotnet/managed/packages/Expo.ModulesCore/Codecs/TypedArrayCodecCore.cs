@@ -84,14 +84,14 @@ internal static class TypedArrayCodecCore
       out int byteLength)
   {
     var obj = value.AsObject();
-    var bufferValue = obj.GetProperty("buffer");
+    var bufferValue = ReadViewProperty(obj, "buffer", expected, receivedName);
     if (!bufferValue.IsArrayBuffer)
     {
       throw FieldError(expected, receivedName, "buffer is not an ArrayBuffer");
     }
 
-    byteOffset = ReadField(obj.GetProperty("byteOffset"), expected, receivedName, "byteOffset");
-    byteLength = ReadField(obj.GetProperty("byteLength"), expected, receivedName, "byteLength");
+    byteOffset = ReadField(ReadViewProperty(obj, "byteOffset", expected, receivedName), expected, receivedName, "byteOffset");
+    byteLength = ReadField(ReadViewProperty(obj, "byteLength", expected, receivedName), expected, receivedName, "byteLength");
     return ArrayBufferCodec.Decode(bufferValue, runtime, context);
   }
 
@@ -178,6 +178,21 @@ internal static class TypedArrayCodecCore
     return prototypes.IsDataView(value, runtime) ? "a DataView" : null;
   }
 
+  // The probe proves the kind by prototype, so an object that only inherits a view prototype, or a
+  // Proxy over a view, passes it, and the inherited getter throws in the engine.
+  private static JavaScriptValueRef ReadViewProperty(
+      JavaScriptObjectRef view, string name, ExpectedView expected, string receivedName)
+  {
+    try
+    {
+      return view.GetProperty(name);
+    }
+    catch (JavaScriptException error)
+    {
+      throw FieldError(expected, receivedName, $"{name} cannot be read", error);
+    }
+  }
+
   private static int ReadField(JavaScriptValueRef field, ExpectedView expected, string receivedName, string fieldName)
   {
     if (field.IsDouble)
@@ -191,8 +206,9 @@ internal static class TypedArrayCodecCore
     throw FieldError(expected, receivedName, $"{fieldName} is not a whole number from 0 to 2147483647");
   }
 
-  private static NotTypedArrayException FieldError(ExpectedView expected, string receivedName, string problem) =>
-      new(expected.Text, $"{WithArticle(receivedName)} whose {problem}");
+  private static NotTypedArrayException FieldError(
+      ExpectedView expected, string receivedName, string problem, Exception? cause = null) =>
+      new(expected.Text, $"{WithArticle(receivedName)} whose {problem}", cause);
 
   internal static JavaScriptFunction? TryGetFunction(JavaScriptObject owner, string name)
   {

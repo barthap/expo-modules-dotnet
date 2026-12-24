@@ -185,6 +185,145 @@ keep its codec's behavior for `undefined`.
 - **THEN** the call SHALL fail with the required-field error naming `count`
 - **AND** the decoded buffer SHALL be released exactly once
 
+### Requirement: Invalid Records Are Build Diagnostics
+
+The generator SHALL report `EXPOJSI007` at error severity, at the field, with
+the message `Record '<record>' field '<field>' <reason>`, for a record field
+whose type holds the record itself. The type holds the record when it is the
+record, or when any type that its codec decodes holds it: a list element, a
+dictionary value, a nullable value, a tuple element, a callback type argument, a
+union case payload, or a field of another record. The reason is `of type
+'<type>' makes the record contain itself, which generated codecs do not
+support`. A record that grows at each step, such as
+`Grow<T>(T V, Grow<IReadOnlyList<T>>? Next)`, has no finite codec either. A field
+whose type leads to a type with more than 128 type nodes SHALL be the same error,
+with the reason `of type '<type>' leads to a type with more than 128 parts, which
+generated codecs do not support`. The record of that field does not always contain
+itself, so the reason SHALL NOT say that it does. A type node is the type, each
+type argument, each array element, and the containing types with their type
+arguments. A walk that never repeats a type must reach such a type, because a
+finite set of type definitions gives a finite number of types up to a given
+size. The first such type SHALL end the whole walk, siblings included, in every
+walk over the field types of a record that runs before the codecs resolve: for
+callbacks, shared objects, event payloads, union payloads, and the cycle check.
+The walk SHALL stop at a cost of at most 128 nodes per type, also for a type
+that doubles at each step, as `Grow<(T, T)>` does, and for a type that grows
+through the type arguments of its containing type. A generic record that holds a
+different construction of itself, such as `Box<Box<int>>`, SHALL stay valid.
+
+The generator SHALL check the field from the symbols, before any other check of
+the field and before it resolves any field codec. This includes a `record
+struct` that contains itself and has a default value: it is the C# error CS0523,
+but the generator still runs on that code. The generator SHALL NOT emit a codec
+for the record, and the using position SHALL report its own unsupported-type
+diagnostic. For a record of a referenced assembly, the diagnostic SHALL be at the
+use site. A cycle that passes through a
+`[Union]` keeps the diagnostics of `### Requirement: Named Unions Decode Cases
+In Declaration Order` (`modules-core-codecs.md`), and a cycle in a typed event
+payload keeps `EXPOJSI019`.
+
+A JavaScript object can be cyclic, and a recursive record codec would need a
+depth rule for it. Generated record codecs therefore support only records of
+finite depth.
+
+Generated code is a different class from the record, so it SHALL use only the
+members that it can reach. A member is reachable when it is public, or when it
+is internal and the record is declared in the module assembly or in an assembly
+that gives the module assembly access with `InternalsVisibleTo`. A record field
+whose property getter is not reachable, or whose property does not exist in the
+compilation, SHALL be a build error: the generator SHALL report `EXPOJSI007`
+with the reason `has no property getter that generated code can read`, and SHALL
+NOT emit a codec for the record. When the property is missing because a base
+record declares it, the reason SHALL be `reads an inherited property, which
+generated codecs do not support`. In a typed event payload the record SHALL
+instead be reported as `EXPOJSI019`, and in a union case payload as
+`EXPOJSI030`, as for a record that contains itself; those reasons do not name the
+getter. The codec SHALL use the constructor with the
+most parameters among the reachable constructors, so a build and an IDE choose
+the same one. A record with no reachable constructor that takes parameters SHALL
+have no codec, and the using position SHALL report its own unsupported-type
+diagnostic. Every walk that reads the constructor of a record, for callbacks,
+shared objects, event payloads, or union payloads, SHALL use the same rule.
+
+#### Scenario: A record contains itself
+- **GIVEN** a record `Node(string Name, IReadOnlyList<Node> Children)` is a
+  `[JS]` method parameter, and `Node(string Name, Node? Next)` is a `[JS]`
+  return value
+- **WHEN** the generator runs
+- **THEN** it SHALL report `EXPOJSI007` for `Children`, and for `Next`, with the
+  reason `makes the record contain itself, which generated codecs do not
+  support`
+- **AND** it SHALL NOT emit a codec for `Node`
+- **AND** the parameter and the return value SHALL report their own diagnostics
+
+#### Scenario: A record contains itself through another type
+- **GIVEN** records `A(B? X)` and `B(A? Y)`, and `C((C? P, int Q)? X)`
+- **WHEN** the generator runs on a method that uses `A` and one that uses `C`
+- **THEN** it SHALL report `EXPOJSI007` for `X` of `A`, and for `X` of `C`
+
+#### Scenario: A growing generic record
+- **GIVEN** a record `Grow<T>(T V, Grow<IReadOnlyList<T>>? Next)` is used as
+  `Grow<int>` as a parameter, a return value, a property type, and an event
+  payload
+- **WHEN** the generator runs
+- **THEN** it SHALL end and report a diagnostic for each position
+- **AND** the record SHALL report `EXPOJSI007` for `Next`
+
+#### Scenario: A getter that generated code cannot read
+- **GIVEN** a record from a referenced assembly, with a field whose property has
+  an internal getter, or is internal or private, and no `InternalsVisibleTo` for
+  the module assembly
+- **WHEN** a `[JS]` method uses the record as a parameter or a return value, in
+  a build or in an IDE project reference
+- **THEN** the generator SHALL report `EXPOJSI007` with `Record '<record>' field
+  '<field>' has no property getter that generated code can read`, at the use
+  site
+- **AND** the generated code SHALL have no C# error
+
+#### Scenario: Internal members with access
+- **GIVEN** records with an internal constructor, an internal getter, or an
+  internal property, declared in the module assembly, or in an assembly that
+  gives the module assembly access
+- **WHEN** a `[JS]` method uses each record
+- **THEN** the generator SHALL report no diagnostic and emit the codec
+
+#### Scenario: Two constructors with different access
+- **GIVEN** a record with a public constructor `(Name)` and an internal
+  constructor `(Name, Age)`
+- **WHEN** the record is declared in another assembly without access for the
+  module assembly
+- **THEN** the codec SHALL use the public constructor and have no `age` field
+- **AND** with access, or in the module assembly, the codec SHALL use the
+  internal constructor and have the `age` field
+
+#### Scenario: A record whose only constructor is out of reach
+- **GIVEN** a record from a referenced assembly with one internal constructor and
+  no access for the module assembly
+- **WHEN** a `[JS]` method uses it as a parameter, and as a return value
+- **THEN** the generator SHALL report `EXPOJSI001`, and `EXPOJSI002`
+- **AND** it SHALL NOT emit a codec for the record
+
+#### Scenario: A record grows in more than one way
+- **GIVEN** `Grow<T>(Grow<IReadOnlyList<T>>? A, Grow<Box<T>>? B)`,
+  `Grow<T>(T V, Grow<(T, T)>? Next)`, and `Inner(string N,
+  Outer<IReadOnlyList<T>>.Inner? Next)` declared in `Outer<T>`
+- **WHEN** the generator runs on a method that uses each one as a parameter, a
+  return value, a property, a constant, a callback type argument, an event
+  payload, and a union case payload
+- **THEN** it SHALL end in each position within the time of a normal run, and
+  report the diagnostics of that position
+
+#### Scenario: A struct contains itself and has a default
+- **GIVEN** `record struct Node(string Name, Node Next = default)`
+- **WHEN** the generator runs on a method that uses `Node`
+- **THEN** it SHALL end and report `EXPOJSI007` for `Next` with the reason that
+  the record contains itself
+
+#### Scenario: A generic record holds a different construction of itself
+- **GIVEN** a record `Box<T>(T Value)` and a parameter of type `Box<Box<int>>`
+- **WHEN** the generator runs
+- **THEN** it SHALL report no diagnostic and emit the codec
+
 ### Requirement: String Enums Cross As Declared JavaScript Values
 
 The effective representation of an enum at a codec position SHALL be the

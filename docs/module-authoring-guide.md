@@ -1075,6 +1075,10 @@ A `JavaScriptValue` field is optional and holds a JavaScript `undefined` value
 when omitted. A default on a `JavaScriptValue` field, or on a `record struct`
 field that holds one, is build error `EXPOJSI007`.
 
+A record cannot contain itself, directly or through a list, a tuple, or another
+record, such as `record Node(string Name, IReadOnlyList<Node> Children)`. The
+generator reports `EXPOJSI007` for the field.
+
 ## Unions
 
 A union is a value that JavaScript passes as one of several shapes, such as

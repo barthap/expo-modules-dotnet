@@ -1507,7 +1507,9 @@ of the buffer, for example `new <Kind>(buffer)` `` for an `ArrayBuffer`, where
 `DataView`; `another object` for any other object; `<a kind> whose buffer is not
 an ArrayBuffer`, `<a kind> whose byteOffset is not a whole number from 0 to
 2147483647`, or the same for `byteLength`, for a value that passed the probe as
-that kind or as `a DataView`; and `undefined`, `null`, `a boolean`, `a number`,
+that kind or as `a DataView`; `<a kind> whose <field> cannot be read`, with the
+engine error as the cause, when reading `buffer`, `byteOffset`, or `byteLength`
+of such a value throws; and `undefined`, `null`, `a boolean`, `a number`,
 `a string`, `a function`, `a symbol`, or `a bigint` otherwise. A symbol and a
 bigint SHALL be named from their value kinds. A view of the wrong kind SHALL
 throw `TypedArrayKindMismatchException` with `Expected` and `Received`. Every
@@ -1565,6 +1567,26 @@ JSI Value` in `runtime-and-abi.md`).
   is not a whole number from 0 to 2147483647`, then the `byteLength` form twice
 - **AND** each SHALL be a `NotTypedArrayException` with `code ===
   'ERR_NOT_TYPED_ARRAY'` and SHALL hold no lease
+
+#### Scenario: Objects that only look like a view
+- **GIVEN** `void Fill(Float32Array samples)` and `void View(DataView view)`
+- **WHEN** JavaScript passes `Object.create(Float32Array.prototype)` to `Fill`,
+  and `Object.create(DataView.prototype)` and `new Proxy(new DataView(new
+  ArrayBuffer(4)), {})` to `View`
+- **THEN** the messages SHALL be `Expected a Float32Array, but got a Float32Array
+  whose buffer cannot be read` and `Expected a DataView, but got a DataView whose
+  buffer cannot be read`
+- **AND** each SHALL be a `NotTypedArrayException` with `code ===
+  'ERR_NOT_TYPED_ARRAY'`, SHALL have the engine error as its cause, and SHALL
+  hold no lease
+
+#### Scenario: A view field whose getter throws
+- **GIVEN** `void Fill(Float32Array samples)` and a `Float32Array` whose own
+  `byteOffset` property is a getter that throws
+- **WHEN** JavaScript passes it, and then one with a throwing `byteLength`
+- **THEN** the messages SHALL be `Expected a Float32Array, but got a Float32Array
+  whose byteOffset cannot be read`, and the same for `byteLength`
+- **AND** each SHALL have the thrown error as its cause and SHALL hold no lease
 
 #### Scenario: Abstract and DataView parameters
 - **GIVEN** `void Any(TypedArray array)` and `void View(DataView view)`

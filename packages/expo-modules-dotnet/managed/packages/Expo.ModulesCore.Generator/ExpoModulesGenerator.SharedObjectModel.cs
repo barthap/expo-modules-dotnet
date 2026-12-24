@@ -134,6 +134,7 @@ public sealed partial class ExpoModulesGenerator
           isParameter: true,
           parameterLocation,
           diagnostics,
+          codecs.Assembly,
           out var sharedParameterCodec))
       {
         if (sharedParameterCodec is null)
