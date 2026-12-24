@@ -816,6 +816,12 @@ are the hand-written form. They have `Dispose` for early release, `Invoke`,
 (awaits a returned thenable). `JavaScriptCallback<(int, int), int>` passes two
 arguments, and names on `TArgs` have no effect.
 
+`Dispose` releases the JavaScript function and its retained entry, on any
+thread. You can call it while a call is not finished. A call that runs completes
+with its result, and a pending `InvokeAndAwaitAsync` still completes when the
+thenable settles. A call that has not started then faults with
+`ObjectDisposedException`.
+
 Leaves follow rules 3 and 4 in Leaf ownership above. A leaf you pass as an
 argument stays yours; with a `Task` delegate, keep it alive until the returned
 task completes. A leaf in the result is yours, so dispose it.
