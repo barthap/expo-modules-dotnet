@@ -333,13 +333,17 @@ result SHALL be a JavaScript `Error`. Its `message` SHALL be the thrown
 exception's `Message`, followed, for each exception in its `InnerException`
 chain from the direct inner exception to the root, by `\n→ Caused by: ` and that
 exception's `Message`. When the thrown exception is a `CodedException` or a
-`JavaScriptException` whose `Code` is not null or empty, the `Error` SHALL have
-a string `code` property with that value; otherwise it SHALL have no `code`
-property. The converter SHALL NOT add `JavaScriptStack`, the .NET type name, the
-stack trace, or the code of a cause to the message, and SHALL NOT filter,
-shorten, or limit the chain. A module that must
-keep data out of JavaScript SHALL keep it out of every exception in the chain it
-throws.
+`JavaScriptException`, the `Error` SHALL have a string `code` property with its
+`Code`, or no `code` property when that `Code` is null or empty. For any other
+exception, `code` SHALL be `ERR_UNEXPECTED`. The published Expo modules wrap
+such an error in `UnexpectedException`, which has this code on iOS and Android,
+so a .NET module that stands in for one of them gives the same `code`. A
+`JavaScriptException` keeps the JavaScript error as it was, so it gets no code
+that the JavaScript code did not set. The converter SHALL NOT add
+`JavaScriptStack`, the .NET type name, the stack trace, or the code of a cause
+to the message, and SHALL NOT filter, shorten, or limit the chain. A module that
+must keep data out of JavaScript SHALL keep it out of every exception in the
+chain it throws.
 
 #### Scenario: Sync member throws a coded exception
 - **GIVEN** a sync module method, property getter, property setter,
@@ -364,10 +368,10 @@ throws.
 - **THEN** the Promise SHALL reject with an `Error` with `code === 'E_NOPE'` and
   the same `message`
 
-#### Scenario: Plain exception has no code
+#### Scenario: Plain exception has the unexpected code
 - **GIVEN** a module member throws `InvalidOperationException("plain")`
 - **WHEN** JavaScript calls it
-- **THEN** `'code' in e` SHALL be `false`
+- **THEN** `e.code` SHALL be `ERR_UNEXPECTED`
 - **AND** `e.message` SHALL be `plain`
 
 #### Scenario: Empty or overridden code
@@ -391,8 +395,8 @@ throws.
 - **WHEN** JavaScript calls it
 - **THEN** `e.message` SHALL be
   `'outer\n→ Caused by: middle\n→ Caused by: root'`
-- **AND** `'code' in e` SHALL be `false`, because only the thrown exception
-  gives the code
+- **AND** `e.code` SHALL be `ERR_UNEXPECTED`, because the code of a cause is
+  not used
 
 #### Scenario: Overridden message keeps the chain
 - **GIVEN** a coded exception whose overridden `Message` returns `rephrased` and

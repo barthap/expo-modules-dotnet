@@ -343,11 +343,11 @@ public sealed class SharedObjectRegistryTests
       }
       using var message = fixture.Evaluate(
           "try { Object.getPrototypeOf(globalThis.__internalShared).release.call({}); 'no error'; } " +
-          "catch (e) { `${e instanceof Error}:${'code' in e}:${e.message}`; }",
+          "catch (e) { `${e instanceof Error}:${e.code}:${e.message}`; }",
           "internal-release-error.js"
       );
       Assert.Equal(
-          "true:false:NativeState entry for SharedObjectNativeState is missing.",
+          "true:ERR_UNEXPECTED:NativeState entry for SharedObjectNativeState is missing.",
           message.AsString()
       );
       return true;

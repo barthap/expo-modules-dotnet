@@ -33,7 +33,8 @@ Precondition failures SHALL surface as subclasses of `FileSystemException`, a
 `CodedException`. Each subclass with an upstream counterpart SHALL carry the
 upstream class name, so JavaScript sees the upstream `code`, and its
 `Exception.Message` SHALL be the upstream message. I/O failures inside an
-operation SHALL reach JavaScript with the .NET message and no `code`.
+operation SHALL reach JavaScript with the .NET message and the `code`
+`ERR_UNEXPECTED`.
 
 #### Scenario: Facade subclasses the native classes
 
@@ -236,16 +237,16 @@ precondition failure of the module, and every error the module builds as a
 `code` and this `Exception.Message`. A code SHALL come from the class name by
 the `CodedException` rule, except where the table marks it explicit. Failures
 of .NET I/O calls inside an operation SHALL NOT be wrapped and SHALL reach
-JavaScript with no `code`. `PlatformNotSupportedException` from the
-unsupported-OS check and the core `AppDirectoryNotConfiguredException` are not
-module errors and SHALL stay uncoded. The one exception to the no-wrap rule is
-the `catch` block of `FileSystemFile.Create`, `FileSystemDirectory.Create`,
-and `FileSystemPath.DeleteCore`: there an `IOException` or
-`UnauthorizedAccessException` SHALL become `UnableToCreateException` or
-`UnableToDeleteException`, with that exception's `Message` as `<reason>`.
-`UnableToCreateException` and `UnableToDeleteException` SHALL have no inner
-exception, so the JavaScript message shows the reason once and has no
-`→ Caused by:` line.
+JavaScript with the `code` `ERR_UNEXPECTED`. `PlatformNotSupportedException`
+from the unsupported-OS check and the core `AppDirectoryNotConfiguredException`
+are not module errors and SHALL have that same `code`. The one exception to the
+no-wrap rule is the `catch` block of `FileSystemFile.Create`,
+`FileSystemDirectory.Create`, and `FileSystemPath.DeleteCore`: there an
+`IOException` or `UnauthorizedAccessException` SHALL become
+`UnableToCreateException` or `UnableToDeleteException`, with that exception's
+`Message` as `<reason>`. `UnableToCreateException` and
+`UnableToDeleteException` SHALL have no inner exception, so the JavaScript
+message shows the reason once and has no `→ Caused by:` line.
 
 | Class | Code | Message |
 | --- | --- | --- |
@@ -294,12 +295,11 @@ exception, so the JavaScript message shows the reason once and has no
   end with the caught exception's `Message`
 - **AND** its JavaScript message SHALL NOT contain `→ Caused by:`
 
-#### Scenario: I/O failures stay uncoded
+#### Scenario: I/O failures have the unexpected code
 
 - **GIVEN** a `File` whose parent directory is missing
 - **WHEN** `writeSync('x')` runs
-- **THEN** the error SHALL have the .NET message and `'code' in error` SHALL
-  be `false`
+- **THEN** the error SHALL have the .NET message and `code` `ERR_UNEXPECTED`
 
 ### Requirement: Expo File System Dotnet Writes Files
 
@@ -389,7 +389,7 @@ Reading SHALL be allowed inside the bundle tree.
 - **GIVEN** an empty file and a missing file
 - **WHEN** `bytesSync()` runs on each
 - **THEN** the empty file SHALL give a zero-length `Uint8Array`
-- **AND** the missing file SHALL throw with no `code`
+- **AND** the missing file SHALL throw with `code` `ERR_UNEXPECTED`
 
 ### Requirement: Expo File System Dotnet Copies And Moves
 
@@ -418,7 +418,8 @@ SHALL run these checks in this order, all before any side effect:
 | Directory | `File` | none | `CopyOrMoveDirectoryToFileException` |
 
 4. Source existence. A missing source SHALL fail with the .NET
-   `FileNotFoundException` or `DirectoryNotFoundException`, uncoded.
+   `FileNotFoundException` or `DirectoryNotFoundException`, with the `code`
+   `ERR_UNEXPECTED`.
 5. Same item. The stored path of an existing entry is its path with each
    segment replaced by the name that the parent directory listing stores for
    it. The source and the target are the same item when the target exists
@@ -485,7 +486,7 @@ SHALL leave the location unchanged.
   existing target
 - **THEN** the calls SHALL fail with `ERR_DESTINATION_DOES_NOT_EXIST`,
   `ERR_COPY_OR_MOVE_DIRECTORY_TO_FILE`, `ERR_DESTINATION_ALREADY_EXISTS`,
-  `ERR_UNABLE_TO_COPY`, `ERR_UNABLE_TO_COPY`, and an uncoded error
+  `ERR_UNABLE_TO_COPY`, `ERR_UNABLE_TO_COPY`, and `ERR_UNEXPECTED`
 - **AND** the filesystem SHALL be unchanged after each call
 
 #### Scenario: Overwrite never deletes a source inside the target

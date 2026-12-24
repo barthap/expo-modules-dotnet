@@ -218,9 +218,9 @@ A value that is not a string SHALL fail as it does for `string`. Encode SHALL
 produce the member's declared string. A value that names no member, including a
 `[Flags]` combination, SHALL throw `InvalidOperationException` with the message
 `<number> is not a member of <Enum>, so it has no JavaScript value.`, where the
-number is the underlying value in the invariant culture. These errors SHALL have
-no code: JavaScript SHALL receive them as catchable `Error`s with no `code`
-property from sync members, and as rejected promises from async members.
+number is the underlying value in the invariant culture. JavaScript SHALL
+receive these errors as catchable `Error`s with the `code` `ERR_UNEXPECTED` from
+sync members, and as rejected promises from async members.
 
 The generated enum codec SHALL compose in every codec position where an enum is
 accepted, SHALL hold no leaves, and SHALL ignore the runtime context. As a union
@@ -237,8 +237,8 @@ declare SHALL fail that case's attempt, so decoding moves to the next case.
 #### Scenario: Only declared strings decode
 - **GIVEN** the same enum
 - **WHEN** JavaScript passes `'SHA1'`, `'sha-1'`, `' SHA-1'`, `'1'`, or `1`
-- **THEN** the call SHALL throw a catchable `Error` with no `code` before
-  authored code runs
+- **THEN** the call SHALL throw a catchable `Error` with `code`
+  `ERR_UNEXPECTED` before authored code runs
 - **AND** for each string, the message SHALL contain the received string,
   `DigestAlgorithm`, `'MD5'`, and `'SHA-1'`
 

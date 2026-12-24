@@ -36,8 +36,9 @@ upstream:
 - Unions are `[Union]` abstract records with nested case records, and an
   integer case takes only whole numbers when a later number case exists. See
   `## Unions`.
-- Errors: a plain exception gives an `Error` without `code`, and `error.message`
-  carries the cause chain in the iOS format. See `## Errors`.
+- Errors: a plain exception gives an `Error` with the `code` `ERR_UNEXPECTED`,
+  and `error.message` carries the cause chain in the iOS format. See
+  `## Errors`.
 - Attributes (`[OnCreate]`, `[OnDestroy]`) take the place of overridable
   methods. See `## Syntax mapping: C# and Swift and Kotlin`.
 - There are no generated TypeScript types. See `## Tooling`.
@@ -1520,10 +1521,11 @@ public sealed class RephrasedException() : CodedException("original")
 
 ### Plain exceptions and cancellation
 
-Any other exception gives an `Error` without a `code` property and with the
-same message rules. So do argument-count, argument-decode and result-encode
-failures. A canceled `Task` rejects with an `Error` without a `code`, whose
-message is the `OperationCanceledException` message.
+Any other exception gives an `Error` with the `code` `ERR_UNEXPECTED` and with
+the same message rules. So do argument-count, argument-decode and result-encode
+failures. A canceled `Task` rejects with the same `code`, and the message is the
+`OperationCanceledException` message. An error that a JavaScript callback throws
+keeps its own `code`, or has none.
 
 ### The cause chain
 

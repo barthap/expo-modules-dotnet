@@ -284,7 +284,7 @@ public sealed partial class LeafReleaseModuleTests
     leaf.Run(FallbackSetup);
 
     leaf.Fixture.ResetCounters();
-    Assert.Equal("undefined|rejected length", leaf.ReadString("err(() => us.describeStrict(new ArrayBuffer(3)))"));
+    Assert.Equal("ERR_UNEXPECTED|rejected length", leaf.ReadString("err(() => us.describeStrict(new ArrayBuffer(3)))"));
     leaf.Fixture.WaitUntilIdle();
     Assert.Equal(1u, leaf.Fixture.Counters.LongLivedArrayBuffersReleased);
 

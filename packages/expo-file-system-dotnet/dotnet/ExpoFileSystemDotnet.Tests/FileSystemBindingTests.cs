@@ -197,10 +197,10 @@ public sealed class FileSystemBindingTests
     Assert.Equal("true,true,true,0,string,1,false", result);
   }
 
-  // Behavior this item must keep: the messages of existing errors, uncoded I/O and host
+  // Behavior this item must keep: the messages of existing errors, the code of I/O and host
   // failures, and the defaults of omitted, undefined, and null options.
   [Fact]
-  public async Task ExistingMessagesAndUncodedFailuresAreKept()
+  public async Task ExistingMessagesAndUnexpectedFailuresAreKept()
   {
     using var platform = PlatformScope.Supported();
     using var temp = new TemporaryDirectory();
@@ -217,7 +217,7 @@ public sealed class FileSystemBindingTests
           const m = _expoDotnet.modules.FileSystem;
           const dir = '{{dir}}';
           const message = (fn) => { try { fn(); return 'no error'; } catch (e) { return e.message; } };
-          const coded = (fn) => { try { fn(); return 'no error'; } catch (e) { return 'code' in e; } };
+          const code = (fn) => { try { fn(); return 'no error'; } catch (e) { return e.code; } };
           return [
             message(() => new m.FileSystemFile(dir + 'a.txt').create()) === "File '" + dir + "a.txt' already exists",
             message(() => new m.FileSystemFile(dir + 'folder').textSync()),
@@ -226,8 +226,8 @@ public sealed class FileSystemBindingTests
             message(() => new m.FileSystemFile(dir + 'a.txt').rename('../b.txt')),
             message(() => new m.FileSystemFile('relative/a.txt')),
             message(() => new m.FileSystemFile('{{root}}').validatePath()),
-            coded(() => new m.FileSystemFile(dir + 'missing.txt').textSync()),
-            coded(() => m.cacheDirectory),
+            code(() => new m.FileSystemFile(dir + 'missing.txt').textSync()),
+            code(() => m.cacheDirectory),
           ].join('\n');
         })()
         """
@@ -245,8 +245,8 @@ public sealed class FileSystemBindingTests
         + "Invalid file name: '../b.txt'\n"
         + "Invalid file system location: 'relative/a.txt'\n"
         + "tried to create a file with a directory path\n"
-        + "false\n"
-        + "false",
+        + "ERR_UNEXPECTED\n"
+        + "ERR_UNEXPECTED",
         sync);
     Assert.Equal("Unsupported digest algorithm: SHA-3", rejected.Message);
   }
@@ -370,7 +370,7 @@ public sealed class FileSystemBindingTests
         """
     );
 
-    Assert.All(result[..3], error => Assert.Matches(@"^\(none\)\|.*Value is not a boolean\.$", error));
+    Assert.All(result[..3], error => Assert.Matches(@"^ERR_UNEXPECTED\|.*Value is not a boolean\.$", error));
     Assert.Equal(new[] { "false", "no error", "true", "null" }, result[3..]);
     Assert.Equal("keep", File.ReadAllText(Path.Combine(temp.Path, "a.txt")));
     Assert.Equal("c", File.ReadAllText(Path.Combine(temp.Path, "d", "child.txt")));
@@ -410,7 +410,7 @@ public sealed class FileSystemBindingTests
         {
           "true:0:256:256:0:255",
           "0:0",
-          $"(none)|Could not find file '{Path.Combine(temp.Path, "missing.bin")}'.",
+          $"ERR_UNEXPECTED|Could not find file '{Path.Combine(temp.Path, "missing.bin")}'.",
           "ERR_INVALID_TYPE_FILE|A folder with the same name already exists in the file location",
           "true:0:256:256:0:255",
         },
@@ -512,7 +512,7 @@ public sealed class FileSystemBindingTests
     const string NotAView = "object\n→ Caused by: Expected a Uint8Array, but got another object";
     const string DataViewNotUint8Array = "object\n→ Caused by: Expected a Uint8Array, but got a DataView";
     const string BadEncoding =
-        "(none)|'hex' is not a valid ExpoFileSystemDotnet.EncodingType value. It must be one of: 'utf8', 'base64'";
+        "ERR_UNEXPECTED|'hex' is not a valid ExpoFileSystemDotnet.EncodingType value. It must be one of: 'utf8', 'base64'";
 
     var sync = EvalList(
         host,
@@ -559,8 +559,8 @@ public sealed class FileSystemBindingTests
           BadEncoding,
         },
         sync[..6]);
-    Assert.Matches(@"^\(none\)\|.*Value is not a boolean\.$", sync[6]);
-    Assert.Matches(@"^\(none\)\|.*Value is not a string\.$", sync[7]);
+    Assert.Matches(@"^ERR_UNEXPECTED\|.*Value is not a boolean\.$", sync[6]);
+    Assert.Matches(@"^ERR_UNEXPECTED\|.*Value is not a string\.$", sync[7]);
     Assert.Equal(new[] { Mismatch + "number", Mismatch + DataViewNotUint8Array, BadEncoding }, rejected);
     Assert.Equal("keep", File.ReadAllText(Path.Combine(temp.Path, "a.txt")));
   }
@@ -642,7 +642,7 @@ public sealed class FileSystemBindingTests
     );
 
     Assert.Equal(
-        $"(none)|Could not find a part of the path '{Path.Combine(temp.Path, "missing", "a.txt")}'.",
+        $"ERR_UNEXPECTED|Could not find a part of the path '{Path.Combine(temp.Path, "missing", "a.txt")}'.",
         result[0]);
     Assert.Equal($"ERR_MISSING_PERMISSION|Missing permission for uri: {dir}app/a.txt", result[1]);
     Assert.Equal("A", File.ReadAllText(Path.Combine(temp.Path, "app", "a.txt")));
