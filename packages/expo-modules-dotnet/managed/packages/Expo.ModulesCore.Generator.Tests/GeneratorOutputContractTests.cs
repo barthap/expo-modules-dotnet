@@ -64,7 +64,7 @@ public sealed class GeneratorOutputContractTests
     Assert.Equal(
         new[]
         {
-          "ExpoModulesProvider_Expo_TestModules.g.cs:FEAFC66BB3DA7115BEC1CA6A5840AA498917469348B59B2E17AECA7374394607",
+          "ExpoModulesProvider_Expo_TestModules.g.cs:E6CE271FC071EDB0B2D6814A5B0A62A8056CAD1B8E19C5FD70CCFC55C9C00854",
           "global__Expo_TestModules_ContractModule_DFCB3B03.Events.g.cs:5EDF4B279587289BFFB6A548BD0C43AF76CA8EF3440A2DB17C6C973139943F79",
         },
         result.GetOutputContract()
@@ -203,7 +203,7 @@ public sealed class GeneratorOutputContractTests
     Assert.Equal(
         new[]
         {
-          "ExpoModulesProvider_Expo_TestModules.g.cs:470D5081A6773B9018363FF9EAD4896627DE8810E12323BA0716852EC3DDBBC7",
+          "ExpoModulesProvider_Expo_TestModules.g.cs:0816EED24A1BC3B6B2D7884F9E9A078AB26236F79C9E624C10F0D6E78B0C2CEF",
           "global__Expo_TestModules_PolicyLeafFreeModule_8D511E8D.Events.g.cs:EB0CCDFABDF861EE54188FA227D628F2A6534E012C2B43EAEF6AFB0C0CA9DE8A",
         },
         result.GetOutputContract()
@@ -258,7 +258,7 @@ public sealed class GeneratorOutputContractTests
     Assert.Equal(
         new[]
         {
-          "ExpoModulesProvider_Expo_TestModules.g.cs:9CC4DC6297B288D1261F2DAAB221752D7CEA56666E7D99A2BDC87C416511DE8F",
+          "ExpoModulesProvider_Expo_TestModules.g.cs:C55C0C67A05F40011882D4A3682BB2DD1047A108570D6E99125A89993E113BE6",
         },
         result.GetOutputContract()
     );
@@ -316,7 +316,7 @@ public sealed class GeneratorOutputContractTests
     Assert.Equal(
         new[]
         {
-          "ExpoModulesProvider_Expo_TestModules.g.cs:5F9E8F25496491872AF6C564A86EF64621D17305767254E6383EBB65E89FDE59",
+          "ExpoModulesProvider_Expo_TestModules.g.cs:7E4EE7933F0578AA66094DCEF2A83FFE39A3A4B96E62C83AEC3D6779D128A75D",
           "global__Expo_TestModules_PolicyEntry_7B42955D.SharedObjectEvents.g.cs:7350FE94400C181F149408B9E9810B59C0B87573FD669DAB1B5D5C808A9A2A92",
         },
         result.GetOutputContract()
@@ -414,7 +414,7 @@ public sealed class GeneratorOutputContractTests
     Assert.Equal(
         new[]
         {
-          "ExpoModulesProvider_Expo_TestModules.g.cs:5D101350AD19F611FB18F45AFCFBCAFA7DC8695E5FD2B5E26184C148D42E994B",
+          "ExpoModulesProvider_Expo_TestModules.g.cs:5525CE38CB4F3245E10B713FE22C2C787E75CF2ABEEBDF071E80922BACB44AA5",
         },
         result.GetOutputContract()
     );
