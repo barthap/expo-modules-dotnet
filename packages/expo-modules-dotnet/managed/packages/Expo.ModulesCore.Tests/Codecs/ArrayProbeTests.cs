@@ -140,6 +140,63 @@ public sealed class ArrayProbeTests
     DisposeOnRuntime(fixture, probe);
   }
 
+  // The verdict of a function that is not Array.isArray can be an object, and the test releases it.
+  // A boolean verdict holds no handle, so only an object shows a verdict that is not released.
+  [Fact]
+  public void TheVerdictIsReleasedAfterEveryTest()
+  {
+    using var fixture = HermesRuntimeFixture.Create();
+    var probe = new ArrayProbe();
+    Run(fixture, "Array.isArray = () => ({}); true");
+    var before = fixture.Counters.OwnedValuesTracked;
+
+    Probe(fixture, probe, "({})", expected: true);
+    Probe(fixture, probe, "[1]", expected: true);
+    Probe(fixture, probe, "({})", expected: true);
+
+    Assert.Equal(before + HeldHandles, fixture.Counters.OwnedValuesTracked);
+    DisposeOnRuntime(fixture, probe);
+  }
+
+  // The getter closes the probe while the first read runs. The read lets its function go, and the
+  // test fails like any use of a closed probe.
+  [Fact]
+  public void ADisposeInsideTheFirstReadReleasesTheFunctionAndFailsTheTest()
+  {
+    using var fixture = HermesRuntimeFixture.Create();
+    var probe = new ArrayProbe();
+    fixture.Runtime.Execute(runtime =>
+    {
+      using var host = runtime.CreateHostFunction(
+          "closeProbe",
+          0,
+          (callbackRuntime, _, _, _) =>
+          {
+            probe.Dispose();
+            return callbackRuntime.CreateBool(true);
+          },
+          new object());
+      using var hostValue = host.AsValue();
+      using var global = runtime.Global();
+      global.SetProperty("closeProbe", hostValue);
+      return 0;
+    });
+    Run(fixture,
+        "(() => { const saved = Array.isArray; Object.defineProperty(Array, 'isArray', "
+        + "{ configurable: true, get() { closeProbe(); return saved; } }); })(); true");
+    var before = fixture.Counters.OwnedValuesTracked;
+
+    fixture.Runtime.Execute(runtime =>
+    {
+      using var value = fixture.Evaluate("[1]", "array-probe-closed-inside.js");
+      Assert.Throws<ObjectDisposedException>(() => probe.IsArray(value.Ref, runtime));
+      return 0;
+    });
+    fixture.WaitUntilIdle();
+
+    Assert.Equal(before, fixture.Counters.OwnedValuesTracked);
+  }
+
   // A failed read holds nothing, and the next test reads again.
   [Fact]
   public void AFailedFirstReadHoldsNothingAndTheNextTestReadsAgain()
