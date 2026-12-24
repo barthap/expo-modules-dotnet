@@ -38,7 +38,8 @@ public sealed class DotnetRuntimeContext : IDisposable
 
   private readonly object gate = new();
   private readonly List<GeneratedHostFunctionRegistration> hostFunctionRegistrations = [];
-  private readonly List<IDisposable> retainedCallbacks = [];
+  // Reference equality: an entry is one registration, whatever Equals its type has.
+  private HashSet<IDisposable> retainedCallbacks = new(ReferenceEqualityComparer.Instance);
   private readonly JavaScriptRuntime runtime;
   private readonly ModuleRegistry moduleRegistry;
   private readonly JavaScriptObjectFactory objects;
@@ -259,27 +260,37 @@ public sealed class DotnetRuntimeContext : IDisposable
       where T : IDisposable
   {
     ArgumentNullException.ThrowIfNull(callback);
-    lock (gate)
+    try
     {
-      try
+      lock (gate)
       {
         ThrowIfNotActiveLocked();
         retainedCallbacks.Add(callback);
       }
-      catch
-      {
-        callback.Dispose();
-        throw;
-      }
+    }
+    catch
+    {
+      callback.Dispose();
+      throw;
     }
 
     return callback;
   }
 
+  // Does nothing for an absent entry: a registration that the context refused, or one that teardown
+  // has already taken. It never throws because of the state of the context.
+  internal void RemoveRetainedCallback(IDisposable callback)
+  {
+    lock (gate)
+    {
+      retainedCallbacks.Remove(callback);
+    }
+  }
+
   /// <summary>
-  /// The number of entries in this context's retained list, for tests. The list holds callbacks and
-  /// shared-object class installations. Explicit callback disposal does not lower it, and context
-  /// teardown clears it.
+  /// The number of entries in this context's retained set, for tests. The set holds callbacks and
+  /// shared-object class installations. Disposing a callback removes its entry when no call of it runs
+  /// and no await of it is pending. Context teardown empties the set.
   /// </summary>
   internal int RetainedCallbackCount
   {
@@ -295,7 +306,7 @@ public sealed class DotnetRuntimeContext : IDisposable
   public void Dispose()
   {
     List<GeneratedHostFunctionRegistration> registrations;
-    List<IDisposable> callbacks;
+    HashSet<IDisposable> callbacks;
 
     lock (gate)
     {
@@ -320,8 +331,11 @@ public sealed class DotnetRuntimeContext : IDisposable
       disposingThreadId = Environment.CurrentManagedThreadId;
       registrations = [.. hostFunctionRegistrations];
       hostFunctionRegistrations.Clear();
-      callbacks = [.. retainedCallbacks];
-      retainedCallbacks.Clear();
+      // @ref docs/specs/modules-core-functions.md "Disposing A Callback Ends Its Retention"
+      // A new set instead of Clear: a cleared set keeps its storage while authored code holds the
+      // context.
+      callbacks = retainedCallbacks;
+      retainedCallbacks = new(ReferenceEqualityComparer.Instance);
     }
 
     List<Exception>? exceptions = null;

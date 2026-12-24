@@ -101,9 +101,6 @@ public sealed class NullableJavaScriptCallbackCodecTests
         Assert.NotNull(callback);
         Assert.Equal(1, context.RetainedCallbackCount);
 
-        callback.Dispose();
-        Assert.Equal(1, context.RetainedCallbackCount);
-
         context.Dispose();
         Assert.Equal(0, context.RetainedCallbackCount);
       }

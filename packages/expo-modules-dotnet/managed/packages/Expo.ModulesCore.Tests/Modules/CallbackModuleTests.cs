@@ -451,7 +451,7 @@ public sealed class GeneratedCallbackModuleTests
       var result = EvaluateString(fixture, CatchExpression("m.callStoredOptional()", withMessage: true));
       Assert.StartsWith("Error:", result);
       Assert.Contains("disposed", result);
-      Assert.Equal(baseline + 1, context.RetainedCallbackCount);
+      Assert.Equal(baseline, context.RetainedCallbackCount);
     }
     finally
     {

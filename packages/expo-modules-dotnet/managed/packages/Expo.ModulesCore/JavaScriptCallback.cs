@@ -53,6 +53,10 @@ public sealed class JavaScriptCallback<TResult> : IDisposable
   public Task<TResult> InvokeAsync(CancellationToken cancellationToken = default) =>
       inner.InvokeAsync(default, cancellationToken);
 
+  /// <summary>
+  /// Releases the function and its entry in the runtime context. See
+  /// <see cref="JavaScriptCallback{TArgs, TResult}.Dispose"/>.
+  /// </summary>
   public void Dispose() => inner.Dispose();
 }
 
@@ -65,8 +69,17 @@ public sealed class JavaScriptCallback<TArgs, TResult> : IDisposable, IRuntimeCo
   private readonly Func<JavaScriptValue, JavaScriptRuntime, DotnetRuntimeContext, TResult> decodeResult;
   private const string RuntimeContextDisposedMessage = "The JavaScript runtime context has been disposed.";
 
-  private bool disposed;
+  // @ref docs/specs/modules-core-functions.md "Disposing A Callback Ends Its Retention"
+  // gate protects the four fields below. No code runs under it that takes another lock, cancels the
+  // teardown token, or releases the function or the context entry.
+  // The two counts stay separate. A running call needs the function. A pending await needs only the
+  // context entry, so that teardown can fault it; one shared count would keep the function, and all
+  // that it captures, alive until the thenable settles.
+  private readonly object gate = new();
+  private volatile bool disposed;
   private volatile bool runtimeContextDisposed;
+  private int runningCalls;
+  private int pendingAwaits;
   private CancellationTokenSource? teardown;
   private int tornDown;
 
@@ -172,60 +185,137 @@ public sealed class JavaScriptCallback<TArgs, TResult> : IDisposable, IRuntimeCo
     }
   }
 
-  public void Dispose()
-  {
-    if (disposed)
-    {
-      return;
-    }
-
-    disposed = true;
-    function.Dispose();
-  }
+  /// <summary>
+  /// Releases the function and removes the callback from its runtime context.
+  /// </summary>
+  /// <remarks>
+  /// Safe on any thread, and while a call or an await of this callback is not finished. A call that
+  /// runs completes, and the function is released after it. A call that has not started fails with
+  /// <see cref="ObjectDisposedException"/>. A pending await still completes when its thenable settles.
+  /// </remarks>
+  public void Dispose() => MarkDisposed(byRuntimeContext: false);
 
   void IRuntimeContextRetainedCallback.DisposeFromRuntimeContext()
   {
     // @ref docs/specs/modules-core-callbacks.md "Task Delegates Await Returned Thenables"
-    // Cancel first: a callback that was disposed explicitly can still have a pending await, and the
-    // disposed check below returns early for it.
+    // Cancel first: a callback that was disposed explicitly can still have a pending await, and
+    // MarkDisposed does nothing for it.
     Interlocked.Exchange(ref tornDown, 1);
     Volatile.Read(ref teardown)?.Cancel();
-    if (disposed)
-    {
-      return;
-    }
+    MarkDisposed(byRuntimeContext: true);
+  }
 
-    runtimeContextDisposed = true;
-    disposed = true;
-    function.Dispose();
+  private void MarkDisposed(bool byRuntimeContext)
+  {
+    lock (gate)
+    {
+      if (disposed)
+      {
+        return;
+      }
+      // Before disposed: ThrowIfDisposed reads the two fields in the opposite order.
+      runtimeContextDisposed = byRuntimeContext;
+      disposed = true;
+    }
+    ReleaseUnused();
+  }
+
+  // The disposed check and the registration are one step. With a gap between them, a Dispose on
+  // another thread could free the function that this call is about to use.
+  private void BeginCall(bool awaitsResult)
+  {
+    lock (gate)
+    {
+      ThrowIfDisposed();
+      runningCalls++;
+      if (awaitsResult)
+      {
+        // Counted before the call, so the entry cannot leave the context between the call and the
+        // start of the await.
+        pendingAwaits++;
+      }
+    }
+  }
+
+  private void End(int calls, int awaits)
+  {
+    lock (gate)
+    {
+      runningCalls -= calls;
+      pendingAwaits -= awaits;
+      if (!disposed)
+      {
+        return;
+      }
+    }
+    ReleaseUnused();
+  }
+
+  // Runs after every change that can meet a release condition. A disposed callback accepts no new
+  // call, so a condition that is met stays met after the lock is left. Both releases are idempotent.
+  private void ReleaseUnused()
+  {
+    bool releaseFunction;
+    bool removeEntry;
+    lock (gate)
+    {
+      releaseFunction = runningCalls == 0;
+      removeEntry = releaseFunction && pendingAwaits == 0;
+    }
+    if (releaseFunction)
+    {
+      function.Dispose();
+    }
+    if (removeEntry)
+    {
+      context.RemoveRetainedCallback(this);
+    }
   }
 
   private TResult InvokeCore(TArgs args, JavaScriptRuntime runtime)
   {
-    ThrowIfDisposed();
-    var encodedArgs = encodeArgs(args, runtime, context);
+    BeginCall(awaitsResult: false);
     try
     {
-      using var result = function.Call(encodedArgs);
+      using var result = CallFunction(args, runtime);
       return decodeResult(result, runtime, context);
     }
     finally
     {
-      foreach (var encodedArg in encodedArgs)
-      {
-        encodedArg.Dispose();
-      }
+      End(calls: 1, awaits: 0);
     }
   }
 
   private Task<TResult> CallAndAwait(TArgs args, JavaScriptRuntime runtime)
   {
-    ThrowIfDisposed();
-    var encodedArgs = encodeArgs(args, runtime, context);
-    JavaScriptValue result;
+    BeginCall(awaitsResult: true);
+    var isPending = false;
     try
     {
-      result = function.Call(encodedArgs);
+      // AwaitAsync does not take ownership of the result.
+      using var result = CallFunction(args, runtime);
+      var awaited = runtime.AwaitAsync(result, DecodeFulfilment, TeardownToken());
+      if (awaited.IsCompleted && !awaited.IsCanceled)
+      {
+        return awaited;
+      }
+
+      var completion = CompleteAfterAwait(awaited);
+      isPending = true;
+      return completion;
+    }
+    finally
+    {
+      End(calls: 1, awaits: isPending ? 0 : 1);
+    }
+  }
+
+  private JavaScriptValue CallFunction(TArgs args, JavaScriptRuntime runtime)
+  {
+    var encodedArgs = encodeArgs(args, runtime, context);
+    try
+    {
+      return function.Call(encodedArgs);
     }
     finally
     {
@@ -233,12 +323,6 @@ public sealed class JavaScriptCallback<TArgs, TResult> : IDisposable, IRuntimeCo
       {
         encodedArg.Dispose();
       }
-    }
-
-    // AwaitAsync does not take ownership of the result.
-    using (result)
-    {
-      return FaultOnTeardown(runtime.AwaitAsync(result, DecodeFulfilment, TeardownToken()));
     }
   }
 
@@ -279,18 +363,17 @@ public sealed class JavaScriptCallback<TArgs, TResult> : IDisposable, IRuntimeCo
     return source.Token;
   }
 
-  // A cancellation by the teardown token is the context teardown; the caller sees it as such.
-  private static Task<TResult> FaultOnTeardown(Task<TResult> awaited)
+  // Ends the pending await when the awaited task completes. A cancellation by the teardown token is
+  // the context teardown; the caller sees it as such.
+  private Task<TResult> CompleteAfterAwait(Task<TResult> awaited)
   {
-    if (awaited.IsCompleted && !awaited.IsCanceled)
-    {
-      return awaited;
-    }
-
     var completion = new TaskCompletionSource<TResult>(TaskCreationOptions.RunContinuationsAsynchronously);
     awaited.ContinueWith(
-        static (task, state) =>
+        (task, state) =>
         {
+          // Before the author's task completes: a Dispose in its continuation must find no pending
+          // await, or the entry would leave the context later than that Dispose.
+          End(calls: 0, awaits: 1);
           var target = (TaskCompletionSource<TResult>)state!;
           if (task.IsCanceled)
           {
@@ -312,13 +395,18 @@ public sealed class JavaScriptCallback<TArgs, TResult> : IDisposable, IRuntimeCo
     return completion.Task;
   }
 
+  // Outside the gate this is only an early answer, for callers that must fail before they schedule or
+  // read the context. BeginCall decides.
   private void ThrowIfDisposed()
   {
+    if (!disposed)
+    {
+      return;
+    }
     if (runtimeContextDisposed)
     {
       throw new InvalidOperationException(RuntimeContextDisposedMessage);
     }
-
-    ObjectDisposedException.ThrowIf(disposed, this);
+    throw new ObjectDisposedException(GetType().FullName);
   }
 }
