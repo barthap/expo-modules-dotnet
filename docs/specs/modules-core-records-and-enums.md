@@ -17,6 +17,10 @@ JavaScript field. A missing lower-camel field SHALL read as JavaScript
 `undefined`. Generated decode SHALL then apply "Record Fields With Defaults Are
 Optional In JavaScript" and "Required Record Fields Name The Missing Field".
 
+A generated record or tuple codec SHALL NOT take the name of any local variable
+from an authored field name. Generated access to an authored property SHALL
+escape the name when it is a C# keyword.
+
 #### Scenario: Record is encoded for JavaScript
 - **GIVEN** a supported C# record has `Name`, `Age`, and `Summary` properties
 - **WHEN** generated glue encodes the record
@@ -29,6 +33,14 @@ Optional In JavaScript" and "Required Record Fields Name The Missing Field".
 - **WHEN** generated glue decodes a JavaScript object
 - **THEN** it SHALL read only the `name` JavaScript property
 - **AND** it SHALL NOT read or fall back to `Name`
+
+#### Scenario: Field is named like a C# keyword or like a codec local
+- **GIVEN** a supported record has a field named `Class`, `Runtime`, or `Obj`,
+  and another has a field named `@class`
+- **WHEN** generated glue encodes and decodes each record
+- **THEN** the generated code SHALL compile
+- **AND** the JavaScript fields SHALL be `class`, `runtime`, `obj`, and `class`
+- **AND** the same SHALL hold for the elements of a labeled tuple
 
 #### Scenario: Lower-camel record field is missing
 - **GIVEN** a JavaScript object supplies only a stale PascalCase field
