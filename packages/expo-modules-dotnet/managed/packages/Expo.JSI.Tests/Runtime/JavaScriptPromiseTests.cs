@@ -88,7 +88,7 @@ public sealed class JavaScriptPromiseTests
     var created = false;
     Task? preparation = null;
     Task creation = Task.CompletedTask;
-    fixture.PauseNextPromiseRegistration();
+    fixture.PauseNextLongLivedRegistration();
     try
     {
       creation = Task.Run(() => fixture.Runtime.Execute(runtime =>
@@ -97,18 +97,18 @@ public sealed class JavaScriptPromiseTests
         catch (InvalidOperationException) { }
         return true;
       }), TestContext.Current.CancellationToken);
-      Assert.True(fixture.WaitUntilPromiseRegistrationPaused());
+      Assert.True(fixture.WaitUntilLongLivedRegistrationPaused());
       preparation = Task.Run(
           fixture.PrepareRuntimeForInvalidation,
           TestContext.Current.CancellationToken
       );
       fixture.WaitUntilRuntimeTaskQueued(JavaScriptTaskPriority.Immediate);
-      fixture.ResumePromiseRegistration();
+      fixture.ResumeLongLivedRegistration();
       await Task.WhenAll(creation, preparation);
     }
     finally
     {
-      fixture.ResumePromiseRegistration();
+      fixture.ResumeLongLivedRegistration();
       await Task.WhenAll(creation, preparation ?? Task.CompletedTask);
     }
 
@@ -130,9 +130,9 @@ public sealed class JavaScriptPromiseTests
       return true;
     });
 
-    fixture.PauseNextPromiseRegistration();
+    fixture.PauseNextLongLivedRegistration();
     var waiter = Task.Run(
-        fixture.WaitUntilPromiseRegistrationPaused,
+        fixture.WaitUntilLongLivedRegistrationPaused,
         TestContext.Current.CancellationToken
     );
     var creation = Task.Run(() => fixture.Runtime.Execute(runtime =>
@@ -144,12 +144,12 @@ public sealed class JavaScriptPromiseTests
     try
     {
       await creation;
-      fixture.ResumePromiseRegistration();
+      fixture.ResumeLongLivedRegistration();
       Assert.False(await waiter.WaitAsync(TimeSpan.FromSeconds(1), TestContext.Current.CancellationToken));
     }
     finally
     {
-      fixture.ResumePromiseRegistration();
+      fixture.ResumeLongLivedRegistration();
       await Task.WhenAll(creation, waiter);
     }
   }
@@ -608,14 +608,14 @@ public sealed class JavaScriptPromiseTests
 
     var gateOperation = operation switch
     {
-      GatedPromiseOperation.AsValue => NativeTestHost.PromiseCallOperation.AsValue,
-      GatedPromiseOperation.Resolve => NativeTestHost.PromiseCallOperation.Resolve,
-      GatedPromiseOperation.Reject => NativeTestHost.PromiseCallOperation.Reject,
+      GatedPromiseOperation.AsValue => NativeTestHost.BridgeCallOperation.AsValue,
+      GatedPromiseOperation.Resolve => NativeTestHost.BridgeCallOperation.Resolve,
+      GatedPromiseOperation.Reject => NativeTestHost.BridgeCallOperation.Reject,
       _ => throw new ArgumentOutOfRangeException(nameof(operation)),
     };
 
     var promise = fixture.Runtime.Execute(runtime => runtime.CreatePromise());
-    fixture.PauseNextPromiseCall(gateOperation);
+    fixture.PauseNextBridgeCall(gateOperation);
 
     var operationTask = Task.Run(() => fixture.Runtime.Execute(runtime =>
     {
@@ -634,7 +634,7 @@ public sealed class JavaScriptPromiseTests
       return true;
     }), TestContext.Current.CancellationToken);
 
-    Assert.True(fixture.WaitUntilPromiseCallBlocked());
+    Assert.True(fixture.WaitUntilBridgeCallBlocked());
 
     Exception? disposeException = null;
     try
@@ -652,7 +652,7 @@ public sealed class JavaScriptPromiseTests
     Exception? drainException = null;
     try
     {
-      fixture.ResumePromiseCall();
+      fixture.ResumeBridgeCall();
     }
     catch (Exception ex)
     {
@@ -910,6 +910,83 @@ public sealed class JavaScriptPromiseTests
     Assert.Equal(0u, fixture.Counters.LongLivedPromisesReleased);
     Assert.Equal(1u, fixture.Counters.LongLivedPromisesAbandoned);
     Assert.Equal(0u, fixture.Counters.LongLivedObjectsRemaining);
+  }
+
+  // The settlement cannot run after the host released the runtime handle. The
+  // error must reach the scheduler, because only its exit path abandons the
+  // value that the result owns.
+  [Fact]
+  public async Task OwnedResultAfterHandleReleaseIsAbandoned()
+  {
+    using var fixture = HermesRuntimeFixture.Create();
+    var settled = false;
+    var (promise, retained) = fixture.Runtime.Execute(runtime =>
+        (runtime.CreatePromise(), runtime.CreateObject()));
+    var probe = new DisposableProbe(retained.Dispose);
+    var operation = new TaskCompletionSource<JavaScriptPromiseResult>(
+        TaskCreationOptions.RunContinuationsAsynchronously
+    );
+    var settlement = JavaScriptPromiseScheduler.SettleAsync(
+        fixture.Runtime, promise, _ => operation.Task, null, CancellationToken.None);
+
+    ReleaseInProductionOrder(fixture);
+    operation.SetResult(JavaScriptPromiseResult.ResolveOwned(
+        probe,
+        (runtime, _) =>
+        {
+          settled = true;
+          return runtime.CreateUndefined();
+        },
+        static state => state.Dispose()
+    ));
+
+    await AssertSettlementFails(settlement);
+    Assert.False(settled);
+    Assert.Equal(1, probe.DisposeCount);
+    promise.Dispose();
+  }
+
+  [Fact]
+  public async Task OperationFailureAfterHandleReleaseDoesNotReject()
+  {
+    using var fixture = HermesRuntimeFixture.Create();
+    var rejected = false;
+    var promise = fixture.Runtime.Execute(runtime => runtime.CreatePromise());
+    var operation = new TaskCompletionSource<JavaScriptPromiseResult>(
+        TaskCreationOptions.RunContinuationsAsynchronously
+    );
+    var settlement = JavaScriptPromiseScheduler.SettleAsync(
+        fixture.Runtime,
+        promise,
+        _ => operation.Task,
+        (runtime, _) =>
+        {
+          rejected = true;
+          return runtime.CreateUndefined();
+        },
+        CancellationToken.None);
+
+    ReleaseInProductionOrder(fixture);
+    operation.SetException(new InvalidOperationException("operation failed"));
+
+    await AssertSettlementFails(settlement);
+    Assert.False(rejected);
+    promise.Dispose();
+  }
+
+  private static void ReleaseInProductionOrder(HermesRuntimeFixture fixture)
+  {
+    fixture.PrepareRuntimeForInvalidation();
+    fixture.InvalidateRuntime();
+    fixture.ReleaseBridgeRuntimeHandle();
+  }
+
+  private static async Task AssertSettlementFails(Task settlement)
+  {
+    var error = await Assert.ThrowsAsync<InvalidOperationException>(
+        () => settlement.WaitAsync(
+            TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken));
+    Assert.Contains("Runtime connector is invalid", error.Message);
   }
 
   private sealed class DisposableProbe : IDisposable

@@ -923,7 +923,24 @@ broken. A final entry release SHALL retain RuntimeState's connector coordination
 through executor enqueue; it SHALL NOT use an executor reference after that
 coordination is released. `RuntimeState` SHALL also track every live owned
 non-primitive value handle without owning it. Each such handle SHALL stay safe
-to release after its `RuntimeState` is destroyed.
+to release after its `RuntimeState` is invalidated.
+
+Releasing the opaque runtime handle SHALL invalidate it and SHALL NOT free it.
+The handle and its `RuntimeState` SHALL stay readable for the life of the
+process, and each later ABI call through the handle SHALL return a structured
+error or, for the sync capability check, `false`. The release operations of the
+ABI SHALL still succeed. Managed wrappers copy the handle pointer and cannot
+report when the last copy is gone, so a freed handle would leave them with a
+stale pointer, or with the address of a newer runtime. A released handle SHALL
+NOT keep JSI values, long-lived entries, managed contexts, or the connector
+alive.
+
+The connector SHALL give out its executor as a shared reference. An ABI task
+call SHALL take that reference while it holds RuntimeState's connector
+coordination, and SHALL keep it until the call returns. It SHALL NOT hold a
+RuntimeState lock while the executor accepts or runs work, because synchronous
+work calls back into the runtime state and a host may run asynchronous work
+inline.
 
 Production adapter teardown SHALL preserve this order while its connector can
 still use JSI:
@@ -943,6 +960,32 @@ prepare runtime handle -> invalidate connector -> tear down managed context
   dereference the connector
 - **AND** the host SHALL destroy the connector only after releasing the runtime
   handle
+
+#### Scenario: Managed code uses a handle after the host released it
+- **GIVEN** a managed wrapper or `JavaScriptRuntime` holds a runtime handle
+- **AND** the host prepared, invalidated, and released that handle
+- **WHEN** managed code reads a value, creates a value, or schedules work
+  through it
+- **THEN** the call SHALL fail with the same error as after connector
+  invalidation, which says that the runtime connector or the runtime handle is
+  invalid
+- **AND** `CanExecuteSync` SHALL be `false`, so `Execute` SHALL throw
+  `NotSupportedException`
+- **AND** `Dispose` of a wrapper SHALL succeed
+
+#### Scenario: A new runtime follows a released one
+- **GIVEN** the host released a runtime handle and created a new runtime
+- **WHEN** managed code calls through the old handle
+- **THEN** the call SHALL fail and SHALL NOT reach the new runtime
+
+#### Scenario: A task call overlaps teardown
+- **GIVEN** managed code calls `ScheduleAsync`, `Execute`, or `CanExecuteSync`
+  on a thread that is not the runtime thread
+- **WHEN** the host tears down the runtime and destroys the connector during
+  that call
+- **THEN** the call SHALL complete, fail with an error, or be canceled
+- **AND** it SHALL NOT use a destroyed executor
+- **AND** the managed task context SHALL be released exactly once
 
 ### Requirement: Runtime-owned ArrayBuffer ABI
 

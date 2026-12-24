@@ -568,6 +568,35 @@ public sealed class JavaScriptArrayBufferTests
     Assert.Equal(1u, fixture.Counters.LongLivedArrayBuffersAbandoned);
   }
 
+  // Teardown can close the collection after the handle check of a retain. An
+  // entry added after that point would never be released or abandoned.
+  [Fact]
+  public async Task RetainFailsWhenTheCollectionClosesBeforeRegistration()
+  {
+    using var fixture = HermesRuntimeFixture.Create();
+    fixture.ResetCounters();
+    using var value = fixture.Evaluate("new ArrayBuffer(4)", "retain-after-close.js");
+
+    fixture.PauseNextLongLivedRegistration();
+    var retain = Task.Run(
+        () => fixture.Runtime.Execute(_ =>
+            Record.Exception(() => value.Ref.AsArrayBuffer().Retain())),
+        TestContext.Current.CancellationToken);
+    try
+    {
+      Assert.True(fixture.WaitUntilLongLivedRegistrationPaused());
+      fixture.InvalidateBridgeRuntimeStateWithoutDeletingHandle();
+    }
+    finally
+    {
+      fixture.ResumeLongLivedRegistration();
+    }
+
+    var error = Assert.IsType<InvalidOperationException>(await retain);
+    Assert.Contains("Runtime connector is invalid", error.Message);
+    Assert.Equal(0u, fixture.Counters.LongLivedObjectsRemaining);
+  }
+
   [Fact]
   public async Task TeardownSweepWinsWhenLastLeaseIsDisposedDuringClosing()
   {

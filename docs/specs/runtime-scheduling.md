@@ -91,6 +91,17 @@ priorities.
 - **THEN** the scheduled work SHALL fail, cancel, or release without touching
   stale JSI
 
+#### Scenario: Synchronous work reaches an invalidated runtime
+- **GIVEN** a thread that is not the JavaScript thread calls `Execute` through a
+  React Native connector
+- **AND** the host invalidates the connector before the work runs, or the host
+  scheduler drops the work
+- **WHEN** `CallInvoker::invokeSync` returns
+- **THEN** the caller SHALL get an error
+- **AND** no exception SHALL leave the callable inside the host scheduler,
+  because React Native reports such an exception as a fatal JavaScript error and
+  the caller would see success
+
 #### Scenario: React Native macOS registers sync modules from the host function
 - **GIVEN** React Native macOS exposes the installer TurboModule to JavaScript
 - **WHEN** JavaScript calls `ExpoModulesDotnetInstaller.installModules()`

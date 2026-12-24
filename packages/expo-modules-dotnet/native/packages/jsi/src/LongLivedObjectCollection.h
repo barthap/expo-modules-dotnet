@@ -37,7 +37,8 @@ public:
   LongLivedObjectCollection() = default;
 
   void setRuntimeState(std::weak_ptr<RuntimeState> state) noexcept;
-  uint64_t add(std::shared_ptr<LongLivedObject> object);
+  // Returns no id when the collection is closed. This is the only way to add
+  // an entry, so no entry can enter after a sweep or an invalidation.
   std::optional<uint64_t> tryAdd(std::shared_ptr<LongLivedObject> object);
 
   void requestRelease(uint64_t id, JsiRuntimeExecutor &executor) noexcept;

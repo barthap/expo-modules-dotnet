@@ -249,7 +249,7 @@ void wait_for_showcase_settlement(expo::dotnet::HermesConsoleRuntimeConnector &c
   for (;;) {
     bool settled = false;
     std::string rejection;
-    connector.runtimeExecutor().executeSync([&](jsi::Runtime &rt) {
+    connector.runtimeExecutor()->executeSync([&](jsi::Runtime &rt) {
       auto outcome = rt.global().getPropertyAsObject(rt, "__consoleShowcase");
       settled = outcome.getProperty(rt, "settled").asNumber() == kShowcasePromiseCount;
       auto reason = outcome.getProperty(rt, "rejection");
@@ -345,16 +345,16 @@ std::string run_checks(expo::dotnet::HermesConsoleRuntimeConnector &connector,
   std::string failure;
   try {
     int rc = 0;
-    connector.runtimeExecutor().executeSync([&](jsi::Runtime &rt) {
+    connector.runtimeExecutor()->executeSync([&](jsi::Runtime &rt) {
       create_managed_session(rt, cs);
       run_generated_module_checks(rt);
       start_showcase_checks(rt);
     });
     connector.waitUntilIdle();
     wait_for_showcase_settlement(connector);
-    connector.runtimeExecutor().executeSync([&](jsi::Runtime &rt) { verify_showcase_checks(rt); });
+    connector.runtimeExecutor()->executeSync([&](jsi::Runtime &rt) { verify_showcase_checks(rt); });
 
-    connector.runtimeExecutor().executeSync(
+    connector.runtimeExecutor()->executeSync(
       [&](jsi::Runtime &) { rc = managed.run_proof(&release_counter.api, runtime_handle); });
     if (rc != 0) {
       throw std::runtime_error("Managed JSI proof failed with code " + std::to_string(rc));

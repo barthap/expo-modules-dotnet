@@ -32,6 +32,11 @@ namespace expo::dotnet {
 
 // Opaque ABI owner of shared RuntimeState. The host owns the connector and its
 // JSI runtime; RuntimeState only borrows that connector until invalidation.
+//
+// A handle is never freed. Managed wrappers copy its pointer and cannot report
+// when the last copy is gone, so a freed handle would leave them with a stale
+// pointer, or with the address of a newer runtime.
+// @ref docs/specs/runtime-and-abi.md "Native runtime lifetime ownership"
 class RuntimeHandle final {
 public:
   explicit RuntimeHandle(JsiRuntimeConnector &connector)
@@ -44,7 +49,7 @@ public:
     return state_->runtime();
   }
 
-  JsiRuntimeExecutor &runtimeExecutor()
+  std::shared_ptr<JsiRuntimeExecutor> runtimeExecutor()
   {
     return state_->executor();
   }
@@ -79,8 +84,26 @@ public:
     return *state_;
   }
 
+  // Invalidates the handle and keeps it readable for the life of the process.
+  // The released handles form a list, so leak checkers still see them as
+  // reachable. The link is inside the handle because this must not allocate.
+  // Two runtimes can be released on different threads, so the push is atomic.
+  void releaseAndKeep() noexcept
+  {
+    invalidateWithoutRuntime();
+    nextReleased_ = releasedHandles_.load(std::memory_order_relaxed);
+    while (!releasedHandles_.compare_exchange_weak(
+      nextReleased_, this, std::memory_order_release, std::memory_order_relaxed)) {
+    }
+  }
+
 private:
+  ~RuntimeHandle() = default;
+
+  static inline std::atomic<RuntimeHandle *> releasedHandles_{nullptr};
+
   std::shared_ptr<RuntimeState> state_;
+  RuntimeHandle *nextReleased_ = nullptr;
 };
 
 class ArgumentsHandle final {
@@ -149,7 +172,10 @@ namespace {
 
 namespace jsi = facebook::jsi;
 
-struct PromiseRegistrationGate {
+#ifdef EXPO_JSI_TESTHOST
+// Blocks one registration of a long-lived entry after the handle check of its
+// ABI call, so a test can close the collection at that point.
+struct RegistrationGate {
   std::mutex mutex;
   std::condition_variable condition;
   expo_jsi_runtime_handle armedRuntime = nullptr;
@@ -162,29 +188,45 @@ struct PromiseRegistrationGate {
   bool resumed = false;
 };
 
-PromiseRegistrationGate promiseRegistrationGate;
-std::atomic<bool> failNextPromiseHandleAllocation{false};
+RegistrationGate registrationGate;
 
-void waitForPromiseRegistrationGate(expo_jsi_runtime_handle runtime)
+void waitForRegistrationGate(expo_jsi_runtime_handle runtime)
 {
-  std::unique_lock<std::mutex> lock(promiseRegistrationGate.mutex);
-  if (promiseRegistrationGate.armedRuntime != runtime) {
+  std::unique_lock<std::mutex> lock(registrationGate.mutex);
+  if (registrationGate.armedRuntime != runtime) {
     return;
   }
-  const auto attempt = promiseRegistrationGate.armedAttempt;
-  promiseRegistrationGate.armedRuntime = nullptr;
-  promiseRegistrationGate.blockedRuntime = runtime;
-  promiseRegistrationGate.blockedAttempt = attempt;
-  promiseRegistrationGate.blocked = true;
-  promiseRegistrationGate.condition.notify_all();
-  promiseRegistrationGate.condition.wait(lock, [runtime, attempt] {
-    return promiseRegistrationGate.resumed && promiseRegistrationGate.blockedRuntime == runtime &&
-           promiseRegistrationGate.resumedAttempt == attempt;
+  const auto attempt = registrationGate.armedAttempt;
+  registrationGate.armedRuntime = nullptr;
+  registrationGate.blockedRuntime = runtime;
+  registrationGate.blockedAttempt = attempt;
+  registrationGate.blocked = true;
+  registrationGate.condition.notify_all();
+  registrationGate.condition.wait(lock, [runtime, attempt] {
+    return registrationGate.resumed && registrationGate.blockedRuntime == runtime &&
+           registrationGate.resumedAttempt == attempt;
   });
-  promiseRegistrationGate.blocked = false;
-  promiseRegistrationGate.blockedRuntime = nullptr;
-  promiseRegistrationGate.resumed = false;
-  promiseRegistrationGate.condition.notify_all();
+  registrationGate.blocked = false;
+  registrationGate.blockedRuntime = nullptr;
+  registrationGate.resumed = false;
+  registrationGate.condition.notify_all();
+}
+#endif
+
+std::atomic<bool> failNextPromiseHandleAllocation{false};
+
+// Every long-lived entry registers here. Teardown on another thread can close
+// the collection after the handle check of the ABI call. Then this returns no
+// id, and the caller must return an error: an entry in a closed collection
+// would stay in the released handle for the life of the process.
+// @ref docs/specs/promises.md "Terminal Promise Registration"
+std::optional<uint64_t> registerLongLivedObject(
+  expo_jsi_runtime_handle runtime, std::shared_ptr<expo::dotnet::LongLivedObject> object)
+{
+#ifdef EXPO_JSI_TESTHOST
+  waitForRegistrationGate(runtime);
+#endif
+  return runtime->stateRef().longLivedObjects().tryAdd(std::move(object));
 }
 
 constexpr uint32_t kApiVersion = 27;
@@ -1400,9 +1442,12 @@ expo_jsi_array_buffer_result retainArrayBuffer(expo_jsi_runtime_handle runtime,
       state,
       std::make_unique<jsi::ArrayBuffer>(std::move(arrayBuffer)),
       static_cast<size_t>(byteLength));
-    auto entryId = state->longLivedObjects().add(entry);
+    auto entryId = registerLongLivedObject(runtime, entry);
+    if (!entryId.has_value()) {
+      return makeArrayBufferErrorResult(145, "Runtime connector is invalid.");
+    }
     return makeArrayBufferResult(
-      std::make_unique<expo::dotnet::ArrayBufferHandle>(state, std::move(entry), entryId),
+      std::make_unique<expo::dotnet::ArrayBufferHandle>(state, std::move(entry), *entryId),
       byteLength);
   } catch (const jsi::JSError &ex) {
     return makeArrayBufferErrorResult(EXPO_JSI_ERROR_JAVASCRIPT_EXCEPTION,
@@ -1521,9 +1566,17 @@ expo_jsi_weak_object_result createWeakObject(expo_jsi_runtime_handle runtime,
     return expo_jsi_weak_object_result{0, nullptr, error};
   }
   try {
-    auto object = checkedObject(runtimeHandle->runtime(), value);
-    return makeWeakObjectResult(expo::dotnet::createWeakObjectHandle(
-      runtimeHandle->runtime(), runtimeHandle->state(), std::move(object)));
+    auto &jsRuntime = runtimeHandle->runtime();
+    auto object = checkedObject(jsRuntime, value);
+    auto state = runtimeHandle->state();
+    auto entry = std::make_shared<expo::dotnet::WeakObjectEntry>(
+      state, expo::dotnet::detail::createWeakObjectPayload(jsRuntime, std::move(object)));
+    auto entryId = registerLongLivedObject(runtime, entry);
+    if (!entryId.has_value()) {
+      return makeWeakObjectErrorResult(178, "Runtime connector is invalid.");
+    }
+    return makeWeakObjectResult(
+      std::make_unique<expo::dotnet::WeakObjectHandle>(state, std::move(entry), *entryId));
   } catch (const jsi::JSError &ex) {
     return makeWeakObjectErrorResult(EXPO_JSI_ERROR_JAVASCRIPT_EXCEPTION,
                                      javaScriptExceptionMessage(runtimeHandle, ex).c_str());
@@ -1878,8 +1931,7 @@ expo_jsi_promise_result createPromise(expo_jsi_runtime_handle runtime)
       std::make_unique<jsi::Object>(promiseValue.asObject(jsRuntime)),
       std::make_unique<jsi::Function>(std::move(*resolveFunction)),
       std::make_unique<jsi::Function>(std::move(*rejectFunction)));
-    waitForPromiseRegistrationGate(runtime);
-    auto entryId = state->longLivedObjects().tryAdd(entry);
+    auto entryId = registerLongLivedObject(runtime, entry);
     if (!entryId.has_value())
       return makePromiseErrorResult(85, "Promise runtime is no longer active.");
     try {
@@ -2847,6 +2899,27 @@ void releasePromise(expo_jsi_runtime_handle, expo_jsi_promise_handle promise)
   delete promise;
 }
 
+#ifdef EXPO_JSI_TESTHOST
+std::atomic<expo::dotnet::TaskCallHookForTesting> taskCallHook{nullptr};
+#endif
+
+// Every task call uses the executor through this copy, with no RuntimeState lock
+// held: synchronous work calls back into the runtime state, and a host may run
+// asynchronous work inline. The copy keeps the executor alive until the call
+// returns, also when the host destroys the connector meanwhile.
+// @ref docs/specs/runtime-and-abi.md "Native runtime lifetime ownership"
+std::shared_ptr<expo::dotnet::JsiRuntimeExecutor> takeExecutor(
+  expo::dotnet::RuntimeHandle &runtimeHandle)
+{
+  auto executor = runtimeHandle.runtimeExecutor();
+#ifdef EXPO_JSI_TESTHOST
+  if (auto *hook = taskCallHook.load(std::memory_order_acquire); hook != nullptr) {
+    hook(&runtimeHandle);
+  }
+#endif
+  return executor;
+}
+
 expo_jsi_error scheduleTask(expo_jsi_runtime_handle runtime,
                             expo_jsi_task_priority priority,
                             expo_jsi_task_callback_fn callback,
@@ -2868,8 +2941,9 @@ expo_jsi_error scheduleTask(expo_jsi_runtime_handle runtime,
       return error;
     }
 
-    runtimeHandle->runtimeExecutor().executeAsync(toRuntimeTaskPriority(priority),
-                                                  [task](jsi::Runtime &) { task->invoke(); });
+    auto executor = takeExecutor(*runtimeHandle);
+    executor->executeAsync(toRuntimeTaskPriority(priority),
+                           [task](jsi::Runtime &) { task->invoke(); });
     return makeOk();
   } catch (const std::exception &ex) {
     return makeError(55, ex.what());
@@ -2880,12 +2954,20 @@ expo_jsi_error scheduleTask(expo_jsi_runtime_handle runtime,
 
 uint8_t canExecuteSync(expo_jsi_runtime_handle runtime)
 {
-  expo_jsi_error error{};
-  auto *runtimeHandle = tryRuntimeHandleWithoutAccess(runtime, &error);
-  if (runtimeHandle == nullptr) {
+  // This entry has no error output, so every failure is a plain "no". The
+  // handle check gets no error to fill: nothing here would release its message.
+  // The connector can become invalid after that check, and then the executor
+  // accessor throws. No exception may leave the C ABI.
+  try {
+    auto *runtimeHandle = tryRuntimeHandleWithoutAccess(runtime, nullptr);
+    if (runtimeHandle == nullptr) {
+      return 0;
+    }
+    auto executor = takeExecutor(*runtimeHandle);
+    return executor->canExecuteSync() ? 1 : 0;
+  } catch (...) {
     return 0;
   }
-  return runtimeHandle->runtimeExecutor().canExecuteSync() ? 1 : 0;
 }
 
 expo_jsi_error executeSync(expo_jsi_runtime_handle runtime,
@@ -2907,11 +2989,12 @@ expo_jsi_error executeSync(expo_jsi_runtime_handle runtime,
     if (runtimeHandle == nullptr) {
       return error;
     }
-    if (!runtimeHandle->runtimeExecutor().canExecuteSync()) {
+    auto executor = takeExecutor(*runtimeHandle);
+    if (!executor->canExecuteSync()) {
       return makeError(58, "Synchronous runtime execution is not supported.");
     }
 
-    runtimeHandle->runtimeExecutor().executeSync([task](jsi::Runtime &) { task->invoke(); });
+    executor->executeSync([task](jsi::Runtime &) { task->invoke(); });
     return makeOk();
   } catch (const std::exception &ex) {
     return makeError(59, ex.what());
@@ -3038,42 +3121,48 @@ void failNextPromiseHandleAllocationForTesting() noexcept
   failNextPromiseHandleAllocation.store(true, std::memory_order_release);
 }
 
-void pauseNextPromiseRegistrationForTesting(expo_jsi_runtime_handle runtime) noexcept
+#ifdef EXPO_JSI_TESTHOST
+void pauseNextLongLivedRegistrationForTesting(expo_jsi_runtime_handle runtime) noexcept
 {
-  std::lock_guard<std::mutex> lock(promiseRegistrationGate.mutex);
-  if (promiseRegistrationGate.blocked || promiseRegistrationGate.armedRuntime != nullptr)
+  std::lock_guard<std::mutex> lock(registrationGate.mutex);
+  if (registrationGate.blocked || registrationGate.armedRuntime != nullptr)
     return;
-  promiseRegistrationGate.armedRuntime = runtime;
-  promiseRegistrationGate.armedAttempt = ++promiseRegistrationGate.nextAttempt;
-  promiseRegistrationGate.blocked = false;
-  promiseRegistrationGate.resumed = false;
-  promiseRegistrationGate.blockedRuntime = nullptr;
+  registrationGate.armedRuntime = runtime;
+  registrationGate.armedAttempt = ++registrationGate.nextAttempt;
+  registrationGate.blocked = false;
+  registrationGate.resumed = false;
+  registrationGate.blockedRuntime = nullptr;
 }
 
-bool waitUntilPromiseRegistrationPausedForTesting(expo_jsi_runtime_handle runtime) noexcept
+bool waitUntilLongLivedRegistrationPausedForTesting(expo_jsi_runtime_handle runtime) noexcept
 {
-  std::unique_lock<std::mutex> lock(promiseRegistrationGate.mutex);
-  promiseRegistrationGate.condition.wait(lock, [runtime] {
-    return promiseRegistrationGate.blockedRuntime == runtime ||
-           promiseRegistrationGate.armedRuntime != runtime;
+  std::unique_lock<std::mutex> lock(registrationGate.mutex);
+  registrationGate.condition.wait_for(lock, kGateWaitLimitForTesting, [runtime] {
+    return registrationGate.blockedRuntime == runtime || registrationGate.armedRuntime != runtime;
   });
-  return promiseRegistrationGate.blocked && promiseRegistrationGate.blockedRuntime == runtime;
+  return registrationGate.blocked && registrationGate.blockedRuntime == runtime;
 }
 
-void resumePromiseRegistrationForTesting(expo_jsi_runtime_handle runtime) noexcept
+void resumeLongLivedRegistrationForTesting(expo_jsi_runtime_handle runtime) noexcept
 {
-  std::lock_guard<std::mutex> lock(promiseRegistrationGate.mutex);
-  if (promiseRegistrationGate.armedRuntime == runtime) {
-    promiseRegistrationGate.armedRuntime = nullptr;
-    promiseRegistrationGate.armedAttempt = 0;
-    promiseRegistrationGate.condition.notify_all();
-  } else if (promiseRegistrationGate.blockedRuntime == runtime) {
-    promiseRegistrationGate.armedRuntime = nullptr;
-    promiseRegistrationGate.resumedAttempt = promiseRegistrationGate.blockedAttempt;
-    promiseRegistrationGate.resumed = true;
-    promiseRegistrationGate.condition.notify_all();
+  std::lock_guard<std::mutex> lock(registrationGate.mutex);
+  if (registrationGate.armedRuntime == runtime) {
+    registrationGate.armedRuntime = nullptr;
+    registrationGate.armedAttempt = 0;
+    registrationGate.condition.notify_all();
+  } else if (registrationGate.blockedRuntime == runtime) {
+    registrationGate.armedRuntime = nullptr;
+    registrationGate.resumedAttempt = registrationGate.blockedAttempt;
+    registrationGate.resumed = true;
+    registrationGate.condition.notify_all();
   }
 }
+
+void setTaskCallHookForTesting(TaskCallHookForTesting hook) noexcept
+{
+  taskCallHook.store(hook, std::memory_order_release);
+}
+#endif
 
 void invalidateRuntimeStateWithoutDeletingHandleForTesting(expo_jsi_runtime_handle runtime) noexcept
 {
@@ -3122,10 +3211,8 @@ RuntimeLongLivedCounters releaseRuntimeHandleAndGetLongLivedCounters(
   if (runtime == nullptr) {
     return {};
   }
-  runtime->invalidateWithoutRuntime();
-  auto counters = getRuntimeLongLivedCounters(runtime);
-  delete runtime;
-  return counters;
+  runtime->releaseAndKeep();
+  return getRuntimeLongLivedCounters(runtime);
 }
 
 void releaseRuntimeHandle(expo_jsi_runtime_handle runtime)

@@ -53,7 +53,29 @@ typedef struct expo_jsi_testhost_counters {
   uint64_t external_memory_pressure_last_amount;
 } expo_jsi_testhost_counters;
 
+typedef struct expo_jsi_testhost_react_native_report {
+  uint32_t fatal_errors;
+  uint32_t call_invokers_destroyed_under_lock;
+} expo_jsi_testhost_react_native_report;
+
 EXPO_JSI_TESTHOST_EXPORT expo_jsi_testhost_create_result expo_jsi_testhost_create_runtime(void);
+
+// Creates a runtime whose bridge handle uses the React Native connector with a
+// fake call invoker. The Hermes connector stays the owner of the runtime and of
+// the queue, so the queue controls also control the fake host. The controls that
+// invalidate or destroy the connector act on the React Native connector.
+EXPO_JSI_TESTHOST_EXPORT expo_jsi_testhost_create_result
+expo_jsi_testhost_create_react_native_runtime(void);
+
+// What the fake React Native host reported since the runtime was created.
+EXPO_JSI_TESTHOST_EXPORT expo_jsi_testhost_react_native_report
+expo_jsi_testhost_get_react_native_report(expo_jsi_testhost_runtime_handle testhost_runtime);
+
+// Runs work that throws through executeSync of the React Native connector and
+// returns the error that the caller gets. Managed work cannot do this, because it
+// keeps its exceptions on the managed side.
+EXPO_JSI_TESTHOST_EXPORT expo_jsi_error expo_jsi_testhost_execute_throwing_work(
+  expo_jsi_testhost_runtime_handle testhost_runtime, uint8_t javascript_error);
 
 EXPO_JSI_TESTHOST_EXPORT expo_jsi_value_result
 expo_jsi_testhost_evaluate_script(expo_jsi_testhost_runtime_handle testhost_runtime,
@@ -112,24 +134,29 @@ EXPO_JSI_TESTHOST_EXPORT void expo_jsi_testhost_set_sync_execution_supported(
   expo_jsi_testhost_runtime_handle testhost_runtime, uint8_t supported);
 EXPO_JSI_TESTHOST_EXPORT void expo_jsi_testhost_invalidate_runtime(
   expo_jsi_testhost_runtime_handle testhost_runtime);
+// Destroys the connector as a host does after it released the bridge runtime
+// handle. The counters and the API table stay alive, so a call that is still
+// running can return. Controls that need the connector then fail or do nothing.
+EXPO_JSI_TESTHOST_EXPORT void expo_jsi_testhost_destroy_connector(
+  expo_jsi_testhost_runtime_handle testhost_runtime);
 EXPO_JSI_TESTHOST_EXPORT void expo_jsi_testhost_prepare_runtime_for_invalidation(
   expo_jsi_testhost_runtime_handle testhost_runtime);
 EXPO_JSI_TESTHOST_EXPORT void expo_jsi_testhost_fail_next_promise_handle_allocation(
   expo_jsi_testhost_runtime_handle testhost_runtime);
-EXPO_JSI_TESTHOST_EXPORT void expo_jsi_testhost_pause_next_promise_registration(
+EXPO_JSI_TESTHOST_EXPORT void expo_jsi_testhost_pause_next_long_lived_registration(
   expo_jsi_testhost_runtime_handle testhost_runtime);
-EXPO_JSI_TESTHOST_EXPORT expo_jsi_error expo_jsi_testhost_wait_until_promise_registration_paused(
+EXPO_JSI_TESTHOST_EXPORT expo_jsi_error expo_jsi_testhost_wait_until_long_lived_registration_paused(
   expo_jsi_testhost_runtime_handle testhost_runtime);
-EXPO_JSI_TESTHOST_EXPORT void expo_jsi_testhost_resume_promise_registration(
+EXPO_JSI_TESTHOST_EXPORT void expo_jsi_testhost_resume_long_lived_registration(
   expo_jsi_testhost_runtime_handle testhost_runtime);
 EXPO_JSI_TESTHOST_EXPORT void
 expo_jsi_testhost_invalidate_bridge_runtime_state_without_deleting_handle(
   expo_jsi_testhost_runtime_handle testhost_runtime);
-EXPO_JSI_TESTHOST_EXPORT void expo_jsi_testhost_pause_next_promise_call(
+EXPO_JSI_TESTHOST_EXPORT void expo_jsi_testhost_pause_next_bridge_call(
   expo_jsi_testhost_runtime_handle testhost_runtime, int32_t operation);
-EXPO_JSI_TESTHOST_EXPORT expo_jsi_error expo_jsi_testhost_wait_until_promise_call_blocked(
-  expo_jsi_testhost_runtime_handle testhost_runtime);
-EXPO_JSI_TESTHOST_EXPORT void expo_jsi_testhost_resume_promise_call(
+EXPO_JSI_TESTHOST_EXPORT expo_jsi_error
+expo_jsi_testhost_wait_until_bridge_call_blocked(expo_jsi_testhost_runtime_handle testhost_runtime);
+EXPO_JSI_TESTHOST_EXPORT void expo_jsi_testhost_resume_bridge_call(
   expo_jsi_testhost_runtime_handle testhost_runtime);
 EXPO_JSI_TESTHOST_EXPORT expo_jsi_error
 expo_jsi_testhost_validate_array_buffer_snapshot(expo_jsi_testhost_runtime_handle testhost_runtime,

@@ -28,9 +28,21 @@ public sealed unsafe class HermesRuntimeFixture : IDisposable
 
   internal NativeTestHost.Counters Counters => NativeTestHost.GetCounters(testHostRuntime);
 
-  public static HermesRuntimeFixture Create()
+  internal NativeTestHost.ReactNativeReport ReactNativeReport =>
+      NativeTestHost.GetReactNativeReport(testHostRuntime);
+
+  public static HermesRuntimeFixture Create() => Create(NativeTestHost.CreateRuntime());
+
+  /// <summary>
+  /// Creates a runtime behind the React Native connector and a fake call invoker. The queue
+  /// controls act on the queue of the fake host. <see cref="InvalidateRuntime"/> and
+  /// <see cref="DestroyConnector"/> act on the React Native connector.
+  /// </summary>
+  public static HermesRuntimeFixture CreateReactNative() =>
+      Create(NativeTestHost.CreateReactNativeRuntime());
+
+  private static HermesRuntimeFixture Create(NativeTestHost.CreateResult result)
   {
-    var result = NativeTestHost.CreateRuntime();
     if (result.Ok == 0 || result.Api == 0 || result.Runtime == 0 || result.TestHostRuntime == 0)
     {
       var message = result.Error.GetMessageAndRelease();
@@ -133,25 +145,25 @@ public sealed unsafe class HermesRuntimeFixture : IDisposable
   public void FailNextPromiseHandleAllocation() =>
       NativeTestHost.FailNextPromiseHandleAllocation(testHostRuntime);
 
-  public void PauseNextPromiseRegistration() =>
-      NativeTestHost.PauseNextPromiseRegistration(testHostRuntime);
+  public void PauseNextLongLivedRegistration() =>
+      NativeTestHost.PauseNextLongLivedRegistration(testHostRuntime);
 
-  public bool WaitUntilPromiseRegistrationPaused() =>
-      NativeTestHost.WaitUntilPromiseRegistrationPaused(testHostRuntime);
+  public bool WaitUntilLongLivedRegistrationPaused() =>
+      NativeTestHost.WaitUntilLongLivedRegistrationPaused(testHostRuntime);
 
-  public void ResumePromiseRegistration() =>
-      NativeTestHost.ResumePromiseRegistration(testHostRuntime);
+  public void ResumeLongLivedRegistration() =>
+      NativeTestHost.ResumeLongLivedRegistration(testHostRuntime);
 
   public void InvalidateBridgeRuntimeStateWithoutDeletingHandle() =>
       NativeTestHost.InvalidateBridgeRuntimeStateWithoutDeletingHandle(testHostRuntime);
 
-  internal void PauseNextPromiseCall(NativeTestHost.PromiseCallOperation operation) =>
-      NativeTestHost.PauseNextPromiseCall(testHostRuntime, operation);
+  internal void PauseNextBridgeCall(NativeTestHost.BridgeCallOperation operation) =>
+      NativeTestHost.PauseNextBridgeCall(testHostRuntime, operation);
 
-  internal bool WaitUntilPromiseCallBlocked() =>
-      NativeTestHost.WaitUntilPromiseCallBlocked(testHostRuntime);
+  internal bool WaitUntilBridgeCallBlocked() =>
+      NativeTestHost.WaitUntilBridgeCallBlocked(testHostRuntime);
 
-  public void ResumePromiseCall() => NativeTestHost.ResumePromiseCall(testHostRuntime);
+  public void ResumeBridgeCall() => NativeTestHost.ResumeBridgeCall(testHostRuntime);
 
   public void ValidateArrayBufferSnapshot(bool detached, int currentLength, int capturedLength) =>
       NativeTestHost.ValidateArrayBufferSnapshot(
@@ -164,7 +176,17 @@ public sealed unsafe class HermesRuntimeFixture : IDisposable
   public void ValidateArrayBufferLength(ulong length) =>
       NativeTestHost.ValidateArrayBufferLength(testHostRuntime, length);
 
+  /// <summary>
+  /// Runs native work that throws through the React Native connector, and throws the error that the
+  /// native caller gets.
+  /// </summary>
+  public void ExecuteThrowingWork(bool javaScriptError) =>
+      NativeTestHost.ExecuteThrowingWork(testHostRuntime, javaScriptError);
+
   public void InvalidateRuntime() => NativeTestHost.InvalidateRuntime(testHostRuntime);
+
+  /// <summary>Destroys only the connector. The counters and the API table stay alive.</summary>
+  public void DestroyConnector() => NativeTestHost.DestroyConnector(testHostRuntime);
 
   public JavaScriptValue Evaluate(string source, string sourceUrl = "expo-jsi-test.js")
   {

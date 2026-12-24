@@ -19,7 +19,9 @@ public:
   static std::shared_ptr<RuntimeState> create(JsiRuntimeConnector &connector);
 
   jsi::Runtime &runtime();
-  JsiRuntimeExecutor &executor();
+  // Copies the connector's executor reference under mutex_. The caller uses the
+  // copy after the unlock, so the host may destroy the connector meanwhile.
+  std::shared_ptr<JsiRuntimeExecutor> executor();
   void drainDeferredReleases(jsi::Runtime &runtime) noexcept;
   void prepareForInvalidation();
   bool tryInvalidateWithoutRuntime() noexcept;

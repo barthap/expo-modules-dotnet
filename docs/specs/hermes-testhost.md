@@ -324,12 +324,44 @@ specific to an authored module SHALL live in that package's `.Tests` project.
 ### Requirement: Deterministic Runtime Queue Controls
 
 The Hermes testhost SHALL expose test-only pause/resume, queue-observation,
-drop-next, drop-queued, and bridge-handle-release controls. These controls
-SHALL use condition-variable barriers rather than sleeps or polling so lifetime
-tests can force release-versus-teardown orderings. The testhost counters SHALL
+drop-next, drop-queued, bridge-handle-release, and connector-destruction
+controls. These controls SHALL use condition-variable barriers rather than
+sleeps or polling so lifetime tests can force release-versus-teardown
+orderings. The testhost counters SHALL
 report ArrayBuffer release and abandonment separately from generic collection
 metrics. They SHALL also report owned value handles swept at preparation, owned
 value handles abandoned, and owned value handles still tracked.
+
+The testhost SHALL also expose a registration gate. It SHALL pause the next
+registration of a long-lived entry, which is an ArrayBuffer, a weak-object, or
+a Promise entry, after the handle check of its ABI call. A call that starts
+after the collection closes stops at that check, so only the gate can test a
+registration that the collection refuses. The gate SHALL NOT be compiled into
+apps.
+
+The connector-destruction control SHALL destroy only the connector. The counters
+and the API table SHALL stay alive, so a task call that is still running can
+return. The testhost SHALL also expose a gate that pauses one task call after it
+took the executor and before it uses it. The time between these two steps is too
+short for a test that only repeats the teardown, so the gate and the control
+together prove that the call keeps the executor alive. The gate SHALL NOT be
+compiled into apps.
+
+A wait for a queued task or for a call at a gate SHALL end with an error after a
+limit, so a call that fails too early fails its test instead of blocking the run.
+
+The testhost SHALL also create a runtime whose bridge handle uses the React
+Native connector. The connector compiles against a stub
+`ReactCommon/CallInvoker.h` that lives in the testhost, and no other automated
+test compiles it. A fake call invoker SHALL act as React Native does: it runs
+synchronous work on the calling thread while the runtime thread waits, and it
+catches an exception that leaves a callable, counts one fatal error, and returns
+normally. When the queue drops synchronous work, the fake call returns. React
+Native returns only when its scheduler is already gone, and otherwise its call
+never returns, so these tests do not prove that a call ends when React Native
+stops its JavaScript queue.
+The queue controls SHALL act on the queue behind the fake call invoker.
+The connector controls SHALL act on the React Native connector.
 
 #### Scenario: A queued release is dropped
 - **GIVEN** the executor is paused and a release task is observed in its queue
@@ -343,6 +375,29 @@ value handles abandoned, and owned value handles still tracked.
 - **WHEN** the test releases the bridge handle before resuming the executor
 - **THEN** invocation or destruction of the callable SHALL abandon stale JSI
   payloads without dereferencing the connector or runtime
+
+#### Scenario: The collection closes while a registration waits
+- **GIVEN** an ArrayBuffer retain or a weak-object creation waits at the
+  registration gate
+- **WHEN** the test invalidates the runtime state and then opens the gate
+- **THEN** the call SHALL return an error
+- **AND** the counters SHALL report zero remaining long-lived entries
+
+#### Scenario: The connector is destroyed while a task call waits
+- **GIVEN** a task call waits at the gate between taking and using the executor
+- **WHEN** the test tears the runtime down, destroys only the connector, and
+  then opens the gate
+- **THEN** the call SHALL return without use of freed memory
+- **AND** the counters SHALL report one released task context for each scheduled
+  or synchronous task
+
+#### Scenario: The React Native host drops or refuses synchronous work
+- **GIVEN** a synchronous task call waits in the queue of the fake React Native
+  host
+- **WHEN** the test drops the work, or invalidates or destroys the React Native
+  connector before the work runs
+- **THEN** the call SHALL return an error and SHALL release its task context once
+- **AND** the fake host SHALL report zero fatal errors
 
 #### Scenario: Fixture disposal models abrupt scheduler shutdown
 - **GIVEN** an active runtime callback and queued managed work

@@ -30,9 +30,9 @@ internal static unsafe class NativeTestHost
   private static delegate* unmanaged[Cdecl]<nint, byte, void> setSyncExecutionSupported;
   private static delegate* unmanaged[Cdecl]<nint, void> prepareRuntimeForInvalidation;
   private static delegate* unmanaged[Cdecl]<nint, void> failNextPromiseHandleAllocation;
-  private static delegate* unmanaged[Cdecl]<nint, void> pauseNextPromiseRegistration;
-  private static delegate* unmanaged[Cdecl]<nint, ExpoJsiError> waitUntilPromiseRegistrationPaused;
-  private static delegate* unmanaged[Cdecl]<nint, void> resumePromiseRegistration;
+  private static delegate* unmanaged[Cdecl]<nint, void> pauseNextLongLivedRegistration;
+  private static delegate* unmanaged[Cdecl]<nint, ExpoJsiError> waitUntilLongLivedRegistrationPaused;
+  private static delegate* unmanaged[Cdecl]<nint, void> resumeLongLivedRegistration;
   private static delegate* unmanaged[Cdecl]<nint, void> invalidateRuntime;
   private static delegate* unmanaged[Cdecl]<nint, void> releaseRuntime;
 
@@ -363,20 +363,20 @@ internal static unsafe class NativeTestHost
           library,
           "expo_jsi_testhost_fail_next_promise_handle_allocation"
       );
-    pauseNextPromiseRegistration =
+    pauseNextLongLivedRegistration =
       (delegate* unmanaged[Cdecl]<nint, void>)LoadExport(
           library,
-          "expo_jsi_testhost_pause_next_promise_registration"
+          "expo_jsi_testhost_pause_next_long_lived_registration"
       );
-    waitUntilPromiseRegistrationPaused =
+    waitUntilLongLivedRegistrationPaused =
       (delegate* unmanaged[Cdecl]<nint, ExpoJsiError>)LoadExport(
           library,
-          "expo_jsi_testhost_wait_until_promise_registration_paused"
+          "expo_jsi_testhost_wait_until_long_lived_registration_paused"
       );
-    resumePromiseRegistration =
+    resumeLongLivedRegistration =
       (delegate* unmanaged[Cdecl]<nint, void>)LoadExport(
           library,
-          "expo_jsi_testhost_resume_promise_registration"
+          "expo_jsi_testhost_resume_long_lived_registration"
       );
     releaseRuntime =
       (delegate* unmanaged[Cdecl]<nint, void>)LoadExport(

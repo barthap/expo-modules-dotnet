@@ -1,6 +1,7 @@
 #pragma once
 
 #include <functional>
+#include <memory>
 
 #include <jsi/jsi.h>
 
@@ -40,7 +41,11 @@ public:
   virtual ~JsiRuntimeConnector() = default;
 
   virtual jsi::Runtime &runtime() = 0;
-  virtual JsiRuntimeExecutor &runtimeExecutor() = 0;
+  // A shared reference, because a task call on another thread can still use the
+  // executor when the host destroys the connector. An executor that outlives its
+  // connector must drop async work and throw for sync work.
+  // @ref docs/specs/runtime-and-abi.md "Native runtime lifetime ownership"
+  virtual std::shared_ptr<JsiRuntimeExecutor> runtimeExecutor() = 0;
   virtual bool isRuntimeValid() const = 0;
   virtual void invalidate() = 0;
 };

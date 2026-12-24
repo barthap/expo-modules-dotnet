@@ -8,8 +8,9 @@ namespace expo::dotnet {
 class RuntimeState;
 class ValueHandle;
 
-// Guards the link state of every owned value handle in the process. A handle
-// can outlive its RuntimeState, so this lock cannot belong to the state.
+// Guards the link state of every owned value handle in the process. Teardown
+// clears a handle's link to its list, so a release can read that link only under
+// a lock that it finds without the link. The lock cannot belong to the state.
 //
 // Lock order: this mutex first, RuntimeState::mutex_ second, and then any lock
 // the connector takes in isRuntimeValid() (the Hermes console executor locks

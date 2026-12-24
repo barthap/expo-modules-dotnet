@@ -64,6 +64,34 @@ public sealed class JavaScriptWeakObjectTests
     fixture.ReleaseBridgeRuntimeHandle();
   }
 
+  // Teardown can close the collection after the handle check of a creation. An
+  // entry added after that point would never be released or abandoned.
+  [Fact]
+  public async Task CreateWeakFailsWhenTheCollectionClosesBeforeRegistration()
+  {
+    using var fixture = HermesRuntimeFixture.Create();
+    fixture.ResetCounters();
+    using var strong = fixture.Runtime.Execute(runtime => runtime.CreateObject());
+
+    fixture.PauseNextLongLivedRegistration();
+    var creation = Task.Run(
+        () => fixture.Runtime.Execute(_ => Record.Exception(() => strong.CreateWeak())),
+        TestContext.Current.CancellationToken);
+    try
+    {
+      Assert.True(fixture.WaitUntilLongLivedRegistrationPaused());
+      fixture.InvalidateBridgeRuntimeStateWithoutDeletingHandle();
+    }
+    finally
+    {
+      fixture.ResumeLongLivedRegistration();
+    }
+
+    var error = Assert.IsType<InvalidOperationException>(await creation);
+    Assert.Contains("Runtime connector is invalid", error.Message);
+    Assert.Equal(0u, fixture.Counters.LongLivedObjectsRemaining);
+  }
+
   [Fact]
   public void LockReturnsIndependentOwnedObjectsForALiveReferent()
   {

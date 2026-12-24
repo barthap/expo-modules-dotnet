@@ -30,7 +30,7 @@ jsi::Runtime &RuntimeState::runtime()
   return connector_->runtime();
 }
 
-JsiRuntimeExecutor &RuntimeState::executor()
+std::shared_ptr<JsiRuntimeExecutor> RuntimeState::executor()
 {
   std::lock_guard<std::mutex> lock(mutex_);
   if (state_.load(std::memory_order_acquire) != State::Active || connector_ == nullptr ||
@@ -63,7 +63,7 @@ void RuntimeState::prepareForInvalidation()
   }
 
   try {
-    connector->runtimeExecutor().executeSync([this](jsi::Runtime &runtime) {
+    connector->runtimeExecutor()->executeSync([this](jsi::Runtime &runtime) {
       longLivedObjects_.sweep(runtime);
       ownedValues_.sweep();
     });
@@ -97,7 +97,7 @@ void RuntimeState::releaseLongLivedObject(uint64_t id) noexcept
     if (state_.load(std::memory_order_acquire) == State::Active) {
       try {
         if (connector_ != nullptr && connector_->isRuntimeValid()) {
-          longLivedObjects_.requestRelease(id, connector_->runtimeExecutor());
+          longLivedObjects_.requestRelease(id, *connector_->runtimeExecutor());
           return;
         }
       } catch (...) {
@@ -271,7 +271,9 @@ OwnedValueList::OwnedValueList(RuntimeState &state) noexcept
 
 OwnedValueList::~OwnedValueList()
 {
-  // Handles can outlive the runtime state. Leave none pointing at this list.
+  // A state that reached a runtime handle is never destroyed, and its
+  // invalidation already emptied this list. If a state is destroyed for another
+  // reason, no value handle may keep a pointer to this list.
   abandonAll();
 }
 
