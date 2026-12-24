@@ -380,12 +380,12 @@ public sealed class GeneratedCallbackModuleTests
     try
     {
       var prelude = "globalThis.s = globalThis._expoDotnet.modules.GeneratedCallbacks;";
-      Assert.Contains(
-          "not a function",
+      Assert.Matches(
+          @"^Error:.*Value is not a function\.",
           EvaluateString(fixture, prelude + CatchExpression("s.callNoArgs(null)", withMessage: true))
       );
-      Assert.Contains(
-          "not a function",
+      Assert.Matches(
+          @"^Error:.*Value is not a function\.",
           EvaluateString(fixture, CatchExpression("s.callNoArgs(undefined)", withMessage: true))
       );
       Assert.Equal(baseline, context.RetainedCallbackCount);
@@ -427,7 +427,10 @@ public sealed class GeneratedCallbackModuleTests
       );
       Assert.Equal(baseline + 2, context.RetainedCallbackCount);
 
-      Assert.Equal("Error", EvaluateString(fixture, CatchExpression("new m.NullableCallbackEntry(5)")));
+      Assert.Matches(
+          @"^Error:.*Value is not a function\.",
+          EvaluateString(fixture, CatchExpression("new m.NullableCallbackEntry(5)", withMessage: true))
+      );
       Assert.Equal(baseline + 2, context.RetainedCallbackCount);
     }
     finally

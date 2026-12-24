@@ -375,9 +375,8 @@ public sealed class ModuleRegistryTests
 
       using var result = fixture.Evaluate(
           "const events = globalThis._expoDotnet.modules.Events;" +
-          "const before = Reflect.ownKeys(events).length;" +
           "events.addListener('onChange', () => {});" +
-          "Reflect.ownKeys(events).length !== before",
+          "Reflect.ownKeys(events).length !== 0",
           "event-emitter-no-emitter-id.js"
       );
 
