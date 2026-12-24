@@ -63,7 +63,9 @@ function generateCsproj(projects: DotnetProjectRef[], options: GenerateOptions):
     .join('\n');
 
   // The Android ItemGroup exports the init of the .NET cryptography library. The function has
-  // hidden visibility, so the alias through --defsym is the export.
+  // hidden visibility, so the alias through --defsym is the export. --undefined links the Java_
+  // function also when no module uses TLS. --no-undefined-version makes the link fail for a missing
+  // function, whatever the default of the linker is.
   // @ref docs/specs/dotnet-autolinking.md "Android Hosts Export The .NET Cryptography Init"
   return `${xmlBanner}
 <Project Sdk="Microsoft.NET.Sdk">

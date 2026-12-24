@@ -179,8 +179,8 @@ nativeaot platforms, and for `android` also the .NET cryptography jar
 Desktop staging SHALL also write an `ExpoDotnetHost.loader` marker containing
 the staged loader mode so packaged apps can select HostFXR or NativeAOT without
 relying on shell environment propagation. Environment variables MAY override
-the staged marker for local debugging. For `windows` and `macos`, staging also writes `app.config` when a
-resolved module declares `dotnet.appConfig`
+the staged marker for local debugging. For `windows` and `macos`, staging also
+writes `app.config` when a resolved module declares `dotnet.appConfig`
 (`### Requirement: Staging Writes The App Config For Modules That Declare It`).
 Staging SHALL skip byte-identical files.
 
