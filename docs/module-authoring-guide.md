@@ -1136,6 +1136,13 @@ that its type holds. With `Whole(int)` and then `Fraction(double)`, `3`
 decodes as `Whole`, and `2.5` and `3e9` as `Fraction`. The last number case
 decodes like its codec, so a lone `int` case still truncates `2.5` to `2`.
 
+When a later case has the same kind, a case is tested before it is decoded. A
+record is tested for its required properties, a list for `Array.isArray`, a
+`Uri` or a `Guid` for a valid string, and an enum for its declared values. A
+refused case is skipped at no cost. A case that a later case does not share a
+kind with is decoded without a test. Because of this, a property getter on the
+argument can run twice, once for the test and once for the decode.
+
 When no case takes the value, JavaScript gets an `Error` with `code`
 `ERR_UNION_CASE_MISMATCH` and a message such as
 `'NonceInput' expected string or byte[] or int, but received boolean`. If a

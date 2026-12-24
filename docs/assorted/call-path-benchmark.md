@@ -204,11 +204,13 @@ The shared control means the case selection is part of the bridge cost.
 | list case next to record case, 100 numbers | list, record | a list of 100 numbers | `parameter: list, 100 numbers` |
 | list of 100, same-kind cases | `int`, `double` | 100 numbers, alternating whole and fractional | `parameter: list, 100 numbers` |
 | TypedArray case before a record case, record argument | `TypedArray`, record | `{ a, b, c, d }` | `parameter: record, 4 fields` |
+| list case before a record case, record argument | list, record | `{ a, b, c, d }` | `parameter: record, 4 fields` |
 
 The module methods of the union rows report the number of the case that
 decoded, counted from 1, and a checksum of its payload. A row that picks another
-case does not verify. The TypedArray row reports the count and checksum of the
-record, like its plain row, so a TypedArray result does not verify there either.
+case does not verify. The TypedArray row and the list row that refuses a record
+report the count and checksum of the record, like their plain row, so a result
+of the first case does not verify there either.
 
 ## The Uncounted Handles
 
