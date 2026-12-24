@@ -131,6 +131,29 @@ public abstract record PlaceOrText
   public sealed record Named(UnionEntry Value) : PlaceOrText;
 }
 
+// The number enum is the last number case of Inner, so the enum codec rounds a fraction. A test from
+// outside that refused a fraction would change the winning case.
+[Union]
+public abstract record InnerLevel
+{
+  public sealed record Text(string Value) : InnerLevel;
+  public sealed record Level(UnionLevel Value) : InnerLevel;
+}
+
+[Union]
+public abstract record NestedLevelOrNumber
+{
+  public sealed record In(InnerLevel Value) : NestedLevelOrNumber;
+  public sealed record Num(double Value) : NestedLevelOrNumber;
+}
+
+[Union]
+public abstract record ShapeOrNamed
+{
+  public sealed record In(UnionShape Value) : ShapeOrNamed;
+  public sealed record Named(UnionEntry Value) : ShapeOrNamed;
+}
+
 public sealed record UnionSourceOptions(string Path);
 
 [Union]
@@ -320,6 +343,25 @@ public sealed partial class UnionScenariosModule
     PlaceOrText.Place => "place",
     PlaceOrText.Text => "text",
     PlaceOrText.Named => "named",
+    _ => throw new ArgumentOutOfRangeException(nameof(value)),
+  };
+
+  [JS]
+  public string DescribeNestedLevel(NestedLevelOrNumber value) => value switch
+  {
+    NestedLevelOrNumber.In(InnerLevel.Text(var text)) => $"in:text:{text}",
+    NestedLevelOrNumber.In(InnerLevel.Level(var level)) => $"in:level:{level}",
+    NestedLevelOrNumber.Num(var number) => $"num:{number.ToString(CultureInfo.InvariantCulture)}",
+    _ => throw new ArgumentOutOfRangeException(nameof(value)),
+  };
+
+  [JS]
+  public string DescribeNestedShape(ShapeOrNamed value) => value switch
+  {
+    ShapeOrNamed.In(UnionShape.Round) => "in:round",
+    ShapeOrNamed.In(UnionShape.Dot(var point)) =>
+        $"in:dot:{point.X.ToString(CultureInfo.InvariantCulture)},{point.Y.ToString(CultureInfo.InvariantCulture)}",
+    ShapeOrNamed.Named(var entry) => $"named:{entry.Name}",
     _ => throw new ArgumentOutOfRangeException(nameof(value)),
   };
 

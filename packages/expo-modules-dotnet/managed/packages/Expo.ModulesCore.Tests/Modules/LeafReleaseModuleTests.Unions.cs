@@ -336,8 +336,6 @@ public sealed partial class LeafReleaseModuleTests
   [InlineData("us.describePart(new DataView(new ArrayBuffer(1)))", "frame")]
   [InlineData("us.describePart({ title: 'a' })", "note:a:null:3")]
   [InlineData("us.describePart({ name: 'a' })", "named")]
-  [InlineData("us.describePlace('hello')", "text")]
-  [InlineData("us.describePlace({ name: 'a' })", "named")]
   public void ARefusedCaseThrowsNoException(string call, string expected)
   {
     using var leaf = LeafReleaseFixture.Create();
@@ -357,6 +355,8 @@ public sealed partial class LeafReleaseModuleTests
   [InlineData("us.describeLevel(2.5)", "number")]
   [InlineData("us.describePart([1, 2])", "pair")]
   [InlineData("us.describePlace('https://expo.dev')", "place")]
+  [InlineData("us.describePlace('hello')", "text")]
+  [InlineData("us.describePlace({ name: 'a' })", "named")]
   [InlineData("us.describePlace({ x: 1, y: 2 })", "place")]
   [InlineData("us.describeShape(Object.create({ x: 1, y: 1, radius: 2 }))", "round:2")]
   [InlineData("us.describeShape(new Proxy({}, { get: (t, k) => ({ x: 1, y: 1, radius: 2 })[k], has: () => false }))", "round:2")]
@@ -416,5 +416,33 @@ public sealed partial class LeafReleaseModuleTests
               }
             })()
             """));
+  }
+
+  // A nested union has no test. Its codec rounds a fraction for its last number case and takes the
+  // last case of each kind with no test, so a test from outside would change the case that wins.
+  [Theory]
+  [InlineData("0.6", "in:level:Low")]
+  [InlineData("1.4", "in:level:Low")]
+  [InlineData("1.5", "in:level:High")]
+  [InlineData("2.4", "in:level:High")]
+  [InlineData("2.5", "in:level:High")]
+  public void ANestedUnionDecidesForItself(string input, string expected)
+  {
+    using var leaf = LeafReleaseFixture.Create();
+    leaf.Run(ScenarioSetup);
+
+    Assert.Equal(expected, leaf.ReadString($"us.describeNestedLevel({input})"));
+  }
+
+  // The Round case of the nested union throws on its getter, and the nested codec goes on to Dot.
+  [Fact]
+  public void AGetterThatThrowsInsideANestedUnionMovesToItsNextCase()
+  {
+    using var leaf = LeafReleaseFixture.Create();
+    leaf.Run(ScenarioSetup);
+
+    Assert.Equal(
+        "in:dot:1,2",
+        leaf.ReadString("us.describeNestedShape({ x: 1, y: 2, name: 'a', get radius() { throw new Error('no'); } })"));
   }
 }

@@ -724,10 +724,10 @@ public sealed partial class ExpoModulesGeneratorTests
     Assert.DoesNotContain("Guid.TryParse", codec, StringComparison.Ordinal);
   }
 
-  // A nested union is tested through its own cases, so a string that no inner case takes does not
-  // attempt the inner codec.
+  // A nested union has no test. Its codec decides for itself, so the outer case is attempted when
+  // its kind condition holds, as it was before the tests existed.
   [Fact]
-  public void GeneratorTestsANestedUnionByItsCases()
+  public void GeneratorEmitsNoTestForANestedUnion()
   {
     var result = GeneratorTestHost.Run(ModuleSource(
         TestDeclarations +
@@ -738,28 +738,13 @@ public sealed partial class ExpoModulesGeneratorTests
     Assert.Empty(GeneratorDiagnosticIds(result));
     AssertNoCompilerDiagnostics(result);
     var outer = UnionCodecText(GeneratedText(result), "Outer");
-    // Only the String kind is shared with the later case, so another kind skips the test.
     Assert.Contains(
-        "if (!(__expoKind == global::Expo.JSI.JavaScriptValueKind.String) || ",
+        "if (__expoKind == global::Expo.JSI.JavaScriptValueKind.String || __expoKind == global::Expo.JSI.JavaScriptValueKind.Object)\n      {\n        var __expoDecoded0 = false;\n        global::Expo.TestModules.Inner __expoPayload0 = default!;\n        try\n        {\n          __expoPayload0 = InnerUnionCodec_",
         outer,
         StringComparison.Ordinal);
-    Assert.Contains("global::System.Uri.TryCreate(" + Text + ", global::System.UriKind.Absolute, out _)", outer, StringComparison.Ordinal);
-  }
-
-  // A JavaScriptValue case takes every value, so no test of the nested union can refuse a value.
-  [Fact]
-  public void GeneratorEmitsNoTestForANestedUnionThatTakesEveryKind()
-  {
-    var result = GeneratorTestHost.Run(ModuleSource(
-        TestDeclarations +
-        "[Union] public abstract record Inner { public sealed record Address(Uri Value) : Inner; public sealed record Any(JavaScriptValue Value) : Inner; } " +
-        "[Union] public abstract record Outer { public sealed record Place(Inner Value) : Outer; public sealed record Text(string Value) : Outer; }",
-        "[JS] public int M(Outer value) => 0;"));
-
-    Assert.Empty(GeneratorDiagnosticIds(result));
-    AssertNoCompilerDiagnostics(result);
-    var outer = UnionCodecText(GeneratedText(result), "Outer");
-    Assert.DoesNotContain("TryCreate", outer, StringComparison.Ordinal);
-    Assert.DoesNotContain("UnionCaseProbe", outer, StringComparison.Ordinal);
+    foreach (var forbidden in new[] { "UnionCaseProbe", "TryCreate", "__expoText" })
+    {
+      Assert.DoesNotContain(forbidden, outer, StringComparison.Ordinal);
+    }
   }
 }

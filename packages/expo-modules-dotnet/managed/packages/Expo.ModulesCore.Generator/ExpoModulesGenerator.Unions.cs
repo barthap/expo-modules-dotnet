@@ -550,9 +550,12 @@ public sealed partial class ExpoModulesGenerator
     var type = item.Payload.Type;
     var name = type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
 
+    // A nested union has no test. Its codec attempts the last case of each kind with no test and
+    // goes on after a case that throws, so a test from outside would have to repeat its decode to
+    // keep the winning case.
     if (IsUnionType(type))
     {
-      return GetNestedUnionTest(name, codecs);
+      return string.Empty;
     }
 
     if (type.TypeKind == TypeKind.Enum)
@@ -640,34 +643,6 @@ public sealed partial class ExpoModulesGenerator
         .Select(number => number.ToString("R", CultureInfo.InvariantCulture) + "d")
         .ToArray();
     return values.Length == 0 ? string.Empty : $"__expoNumber is {string.Join(" or ", values)}";
-  }
-
-  // The nested codec accepts a value only through one of its cases, so the test passes when one case
-  // passes its kind, its integer gate, and its own test. A case that takes every kind, or a union
-  // where no case has a gate or a test, has no test that could refuse a value.
-  private static string GetNestedUnionTest(string unionTypeName, ExpoCodecCollector codecs)
-  {
-    var union = codecs.Unions.FirstOrDefault(model => model.UnionTypeName == unionTypeName);
-    if (union is null)
-    {
-      return string.Empty;
-    }
-
-    var parts = new List<string>();
-    var refines = false;
-    foreach (var unionCase in union.Cases.Values)
-    {
-      if (unionCase.Kinds == ExpoJavaScriptKinds.All)
-      {
-        return string.Empty;
-      }
-
-      var condition = GetUnionKindCondition(unionCase);
-      refines |= unionCase.IntegerGate.Length > 0 || unionCase.PayloadTest.Length > 0;
-      parts.Add(unionCase.PayloadTest.Length == 0 ? $"({condition})" : $"({condition}) && ({unionCase.PayloadTest})");
-    }
-
-    return refines ? string.Join(" || ", parts) : string.Empty;
   }
 
   private sealed record IntegerRange(string Min, string Max, bool ExclusiveMax, decimal Low, decimal High);

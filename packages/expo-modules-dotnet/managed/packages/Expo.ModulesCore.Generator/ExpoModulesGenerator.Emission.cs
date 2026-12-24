@@ -1664,17 +1664,13 @@ public sealed partial class ExpoModulesGenerator
     builder.AppendLine();
   }
 
-  private static string GetKindCondition(ExpoJavaScriptKinds kinds) =>
-      string.Join(
-          " || ",
-          Enum.GetValues(typeof(ExpoJavaScriptKinds))
-              .Cast<ExpoJavaScriptKinds>()
-              .Where(kind => kind is not (ExpoJavaScriptKinds.None or ExpoJavaScriptKinds.All) && (kinds & kind) == kind)
-              .Select(kind => $"__expoKind == global::Expo.JSI.JavaScriptValueKind.{kind}"));
-
   private static string GetUnionKindCondition(ExpoGeneratedUnionCaseModel unionCase)
   {
-    var condition = GetKindCondition(unionCase.Kinds);
+    var kinds = Enum.GetValues(typeof(ExpoJavaScriptKinds))
+        .Cast<ExpoJavaScriptKinds>()
+        .Where(kind => kind is not (ExpoJavaScriptKinds.None or ExpoJavaScriptKinds.All) && (unionCase.Kinds & kind) == kind)
+        .Select(kind => $"__expoKind == global::Expo.JSI.JavaScriptValueKind.{kind}");
+    var condition = string.Join(" || ", kinds);
     return unionCase.IntegerGate.Length == 0 ? condition : $"{condition} && {unionCase.IntegerGate}";
   }
 
@@ -1682,8 +1678,7 @@ public sealed partial class ExpoModulesGenerator
   // The test that runs before a case is attempted, or the empty string. A case is tested when a later
   // case shares a kind with it, because a value of that kind would otherwise cost one thrown and
   // caught exception for each earlier case. The last case of a kind has no test, so its own error is
-  // the cause of the mismatch error. A case that has other kinds as well passes the kinds that no
-  // later case shares without a test. Only a nested union has such kinds.
+  // the cause of the mismatch error. A case with a test has one kind, so the kind is shared or not.
   private static string GetUnionCaseTest(IReadOnlyList<ExpoGeneratedUnionCaseModel> cases, int index)
   {
     var unionCase = cases[index];
@@ -1698,15 +1693,7 @@ public sealed partial class ExpoModulesGenerator
       later |= cases[next].Kinds;
     }
 
-    var shared = unionCase.Kinds & later;
-    if (shared == ExpoJavaScriptKinds.None)
-    {
-      return string.Empty;
-    }
-
-    return shared == unionCase.Kinds
-        ? unionCase.PayloadTest
-        : $"!({GetKindCondition(shared)}) || {unionCase.PayloadTest}";
+    return (unionCase.Kinds & later) == ExpoJavaScriptKinds.None ? string.Empty : unionCase.PayloadTest;
   }
 
   // One emitter for every union codec: a fixed sequence of typed payload-codec calls, with no
