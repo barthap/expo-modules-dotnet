@@ -658,10 +658,10 @@ public sealed partial class ExpoModulesGeneratorTests
   // test is the one thing that the codec of the first case would throw on, and it appears once,
   // because the later case is the last of its kind and has no test.
   [Theory]
-  [InlineData("public sealed record A(Point Value) : Choice; public sealed record B(Entry Value) : Choice;", Probe + ".HasProperties(value, \"x\", \"y\")")]
-  [InlineData("public sealed record A(Note Value) : Choice; public sealed record B(Entry Value) : Choice;", Probe + ".HasProperties(value, \"title\")")]
-  [InlineData("public sealed record A((int X, int Y) Value) : Choice; public sealed record B(Entry Value) : Choice;", Probe + ".HasProperties(value, \"x\", \"y\")")]
-  [InlineData("public sealed record A((int X, int? Y) Value) : Choice; public sealed record B(Entry Value) : Choice;", Probe + ".HasProperties(value, \"x\")")]
+  [InlineData("public sealed record A(Point Value) : Choice; public sealed record B(Entry Value) : Choice;", Probe + ".HasProperties(value, [\"x\", \"y\"])")]
+  [InlineData("public sealed record A(Note Value) : Choice; public sealed record B(Entry Value) : Choice;", Probe + ".HasProperties(value, [\"title\"])")]
+  [InlineData("public sealed record A((int X, int Y) Value) : Choice; public sealed record B(Entry Value) : Choice;", Probe + ".HasProperties(value, [\"x\", \"y\"])")]
+  [InlineData("public sealed record A((int X, int? Y) Value) : Choice; public sealed record B(Entry Value) : Choice;", Probe + ".HasProperties(value, [\"x\"])")]
   [InlineData("public sealed record A((int, int) Value) : Choice; public sealed record B(IReadOnlyList<int> Value) : Choice;", Probe + ".IsArray(value, runtime, context)")]
   [InlineData("public sealed record A(IReadOnlyList<int> Value) : Choice; public sealed record B(Entry Value) : Choice;", Probe + ".IsArray(value, runtime, context)")]
   [InlineData("public sealed record A(Float32Array Value) : Choice; public sealed record B(Entry Value) : Choice;", Probe + ".IsTypedArray(value, runtime, context, global::Expo.ModulesCore.TypedArrayKind.Float32Array)")]

@@ -39,7 +39,7 @@ public sealed class UnionCaseProbeTests
   [InlineData("new Proxy({}, { get: () => 1, has: () => false })", true)]
   public void HasPropertiesAcceptsEveryPropertyThatReadsAsDefined(string source, bool expected)
   {
-    Assert.Equal(expected, Test(source, (value, _, _) => UnionCaseProbe.HasProperties(value, "x", "y")));
+    Assert.Equal(expected, Test(source, (value, _, _) => UnionCaseProbe.HasProperties(value, ["x", "y"])));
   }
 
   // The properties are read in order and the read stops at the first undefined one, so a getter
@@ -52,7 +52,7 @@ public sealed class UnionCaseProbeTests
     {
       using var value = fixture.Evaluate(
           "globalThis.ran = false; ({ get y() { globalThis.ran = true; return 1; } })", "union-case-probe-order.js");
-      Assert.False(UnionCaseProbe.HasProperties(value.Ref, "x", "y"));
+      Assert.False(UnionCaseProbe.HasProperties(value.Ref, ["x", "y"]));
       using var result = fixture.Evaluate("globalThis.ran", "union-case-probe-ran.js");
       return result.AsBool();
     });
@@ -63,7 +63,7 @@ public sealed class UnionCaseProbeTests
   [Fact]
   public void HasPropertiesWithNoNamePasses()
   {
-    Assert.True(Test("({})", (value, _, _) => UnionCaseProbe.HasProperties(value)));
+    Assert.True(Test("({})", (value, _, _) => UnionCaseProbe.HasProperties(value, [])));
   }
 
   [Theory]

@@ -617,7 +617,7 @@ public sealed partial class ExpoModulesGenerator
         .Where(field => field.Kind == ExpoRecordFieldKind.Required)
         .Select(field => $"\"{EscapeString(field.JavaScriptName)}\"")
         .ToArray();
-    return names.Length == 0 ? string.Empty : $"{UnionCaseProbeName}.HasProperties(value, {string.Join(", ", names)})";
+    return names.Length == 0 ? string.Empty : $"{UnionCaseProbeName}.HasProperties(value, [{string.Join(", ", names)}])";
   }
 
   // The string enum codec is a switch over the declared strings.

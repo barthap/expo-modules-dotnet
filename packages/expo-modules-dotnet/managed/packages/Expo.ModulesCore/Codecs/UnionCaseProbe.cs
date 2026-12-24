@@ -16,9 +16,10 @@ public static class UnionCaseProbe
   /// <remarks>
   /// The names are read in the given order, and the check stops at the first <c>undefined</c>. A read
   /// is the same <c>GetProperty</c> call that a record codec makes, so inherited properties and
-  /// Proxy properties count as present, and a getter runs.
+  /// Proxy properties count as present, and a getter runs. Generated code passes the names as a
+  /// collection expression, which needs C# 12, and which allocates nothing for constants.
   /// </remarks>
-  public static bool HasProperties(JavaScriptValueRef value, params ReadOnlySpan<string> names)
+  public static bool HasProperties(JavaScriptValueRef value, ReadOnlySpan<string> names)
   {
     var obj = value.AsObject();
     foreach (var name in names)
