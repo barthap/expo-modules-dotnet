@@ -174,11 +174,12 @@ NOT be loaded into one app.
 `stage` SHALL copy the artifacts each platform loader expects into app-owned
 locations: managed assemblies, runtime config, deps file, and platform
 `nethost` runtime library for hostfxr platforms; the single native library for
-nativeaot platforms. Desktop staging SHALL also write an
-`ExpoDotnetHost.loader` marker containing the staged loader mode so packaged
-apps can select HostFXR or NativeAOT without relying on shell environment
-propagation. Environment variables MAY override the staged marker for local
-debugging. For `windows` and `macos`, staging also writes `app.config` when a
+nativeaot platforms, and for `android` also the .NET cryptography jar
+(`### Requirement: Android Apps Contain The .NET Cryptography Classes`).
+Desktop staging SHALL also write an `ExpoDotnetHost.loader` marker containing
+the staged loader mode so packaged apps can select HostFXR or NativeAOT without
+relying on shell environment propagation. Environment variables MAY override
+the staged marker for local debugging. For `windows` and `macos`, staging also writes `app.config` when a
 resolved module declares `dotnet.appConfig`
 (`### Requirement: Staging Writes The App Config For Modules That Declare It`).
 Staging SHALL skip byte-identical files.
@@ -302,16 +303,47 @@ hide an outdated host from the adapter.
 - **WHEN** the host is linked
 - **THEN** the link SHALL fail, and the error SHALL name the function
 
+### Requirement: Android Apps Contain The .NET Cryptography Classes
+
+`stage --platform android` SHALL copy
+`libSystem.Security.Cryptography.Native.Android.jar` from the publish folder into
+the staging folder, next to the host. The Android adapter SHALL add the staged
+jar to the runtime classpath of the app, with a dependency on the
+`expoDotnetLink` task. It SHALL ship a consumer R8 rule that keeps the package
+`net.dot.android.crypto` with all members.
+
+`dotnet publish` takes the jar and the native library from the same runtime
+package. A copy of the jar in this repository, or a version number in Gradle,
+could differ from the host. The keep rule is necessary, because only native code
+uses these classes, by name. R8 removes them without it.
+
+#### Scenario: Clean Android build
+- **GIVEN** an Android project with an empty staging folder
+- **WHEN** Gradle builds the app
+- **THEN** the link task SHALL run before the tasks that read the jar
+- **AND** the app SHALL contain the three classes
+
+#### Scenario: Release build with R8
+- **GIVEN** a release build with minification
+- **WHEN** a module uses cryptography and HTTPS
+- **THEN** both SHALL work with no R8 rule in the app
+
+#### Scenario: Publish folder without the jar
+- **GIVEN** a publish folder that does not contain the jar
+- **WHEN** `stage --platform android` runs
+- **THEN** it SHALL fail with an error that names the file
+
 ### Requirement: Mobile Staging Destinations Are Loader-Owned
 `stage --platform ios` SHALL copy only the native library
 `ExpoDotnetHost.dylib` as `<appRoot>/ios/Managed/libExpoDotnetHost.dylib` and
 SHALL set its install name to `@rpath/libExpoDotnetHost.dylib` with
 `install_name_tool -id`. `stage --platform android` SHALL copy
 `ExpoDotnetHost.so` to
-`<appRoot>/android/app/src/main/jniLibs/arm64-v8a/libExpoDotnetHost.so`.
-NativeAOT staging SHALL NOT stage `nethost` or managed `.dll` files. Mobile
-staging SHALL remove stale files and skip byte-identical files consistently
-with desktop staging.
+`<appRoot>/android/app/src/main/jniLibs/arm64-v8a/libExpoDotnetHost.so`, and the
+.NET cryptography jar into the same folder. The Android build packages only the
+`.so` files of that folder as native libraries. NativeAOT staging SHALL NOT
+stage `nethost` or managed `.dll` files. Mobile staging SHALL remove stale
+files and skip byte-identical files consistently with desktop staging.
 
 #### Scenario: iOS staging
 - **GIVEN** `link --platform ios --project-root apps/mobile-app`
