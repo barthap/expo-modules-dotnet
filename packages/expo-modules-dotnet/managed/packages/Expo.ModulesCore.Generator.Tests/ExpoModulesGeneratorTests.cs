@@ -738,10 +738,8 @@ public sealed partial class ExpoModulesGeneratorTests
     Assert.Contains("NumberCodec<int>.Encode", source);
     Assert.Contains("var __expoArg0 = NumberCodec<int>.Decode(arguments.GetValue(0), jsRuntime, __expoRuntimeContext);", source);
     Assert.Contains("using var __expoPromiseValue = jsRuntime.CreatePromise(", source);
-    Assert.Contains("var __expoTask = module.CompleteAsync(__expoArg0);", source);
-    Assert.Contains("var __expoTask = module.GetValueAsync(__expoArg0);", source);
-    Assert.Contains("await __expoTask.ConfigureAwait(false)", source);
-    Assert.Contains("var __expoResult = await __expoTask.ConfigureAwait(false)", source);
+    Assert.Contains("            await module.CompleteAsync(__expoArg0).ConfigureAwait(false);", source);
+    Assert.Contains("            var __expoResult = await module.GetValueAsync(__expoArg0).ConfigureAwait(false);", source);
     Assert.Contains("return GeneratedFunction.CreateRejectedPromise(jsRuntime, exception);", source);
     Assert.Contains("NumberCodec<int>.Encode(__expoState.Value.Item1, runtime, __expoState.Value.Item2)", source);
     Assert.DoesNotContain("var promiseValue =", source);
@@ -1117,7 +1115,7 @@ public sealed partial class ExpoModulesGeneratorTests
     Assert.DoesNotContain("using var __expoResult = module.Echo(__expoArg0);", source);
     Assert.DoesNotContain("using var __expoArg", source);
     Assert.Contains("__expoArg0 = JavaScriptValueCodec.Decode(arguments.GetValue(0), jsRuntime, __expoRuntimeContext);", source);
-    Assert.Contains("var __expoTask = module.EchoAsync(__expoArg0);", source);
+    Assert.Contains("__expoResult = await module.EchoAsync(__expoArg0).ConfigureAwait(false);", source);
     Assert.Contains(
         "StrongBox<(global::Expo.JSI.JavaScriptValue, global::Expo.ModulesCore.DotnetRuntimeContext, global::Expo.JSI.JavaScriptValue)>((__expoResult, __expoRuntimeContext, __expoArg0))",
         source
@@ -5552,8 +5550,15 @@ public sealed partial class ExpoModulesGeneratorTests
     // arguments in a StrongBox to the factory or the abandon callback.
     Assert.Equal(carriesState, body.Contains("StrongBox", StringComparison.Ordinal));
 
-    // A leaf-bearing argument is declared before the outer try, so a failure before CreatePromise
-    // returns can release it in the outer catch. AsValue runs after that catch, so the host frame
+    // The lambda calls the method, so the method cannot run before the Promise exists.
+    var lambda = body.IndexOf("async _ =>", StringComparison.Ordinal);
+    var call = body.IndexOf("await module.M(", StringComparison.Ordinal);
+    var lambdaEnd = body.IndexOf("createError: ", StringComparison.Ordinal);
+    Assert.Equal(1, CountOccurrences(body, "module.M("));
+    Assert.True(lambda >= 0 && lambda < call && call < lambdaEnd);
+
+    // A leaf-bearing argument is declared before the outer try, so a failure before the lambda
+    // starts can release it in the outer catch. AsValue runs after that catch, so the host frame
     // never touches the arguments once the Promise lambda owns them.
     if (body.Contains("__expoArg0 = default!;", StringComparison.Ordinal))
     {
@@ -5566,6 +5571,10 @@ public sealed partial class ExpoModulesGeneratorTests
       Assert.True(outerCatch >= 0 && outerRelease > outerCatch && outerRelease < rejected);
       var asValue = body.IndexOf("return __expoPromiseValue.AsValue();", StringComparison.Ordinal);
       Assert.True(asValue > rejected);
+      // The lambda calls the method inside the try whose finally or catch releases the argument.
+      var lambdaTry = body.IndexOf("            try", lambda, StringComparison.Ordinal);
+      var lambdaRelease = body.IndexOf("(__expoArg0, ref __expoReleaseFailures);", call, StringComparison.Ordinal);
+      Assert.True(lambdaTry > lambda && lambdaTry < call && lambdaRelease > call && lambdaRelease < lambdaEnd);
     }
   }
 

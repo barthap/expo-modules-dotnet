@@ -323,11 +323,10 @@ public sealed class GeneratedAsyncModuleTests
       {
         GeneratedFunction.RequireArgumentCount("Async.complete", arguments, 0);
         var module = (AsyncModule)context;
-        var __expoTask = module.CompleteAsync();
         using var __expoPromiseValue = jsRuntime.CreatePromise(
             async _ =>
             {
-              await __expoTask.ConfigureAwait(false);
+              await module.CompleteAsync().ConfigureAwait(false);
               return JavaScriptPromiseResult.Resolve(static runtime => runtime.CreateUndefined());
             }
         );
@@ -350,11 +349,10 @@ public sealed class GeneratedAsyncModuleTests
         GeneratedFunction.RequireArgumentCount("Async.getValue", arguments, 0);
         var __expoRuntimeContext = GeneratedFunction.CurrentRuntimeContext;
         var module = (AsyncModule)context;
-        var __expoTask = module.GetValueAsync();
         using var __expoPromiseValue = jsRuntime.CreatePromise(
             async _ =>
             {
-              var __expoResult = await __expoTask.ConfigureAwait(false);
+              var __expoResult = await module.GetValueAsync().ConfigureAwait(false);
               return JavaScriptPromiseResult.ResolveOwned(
                   new StrongBox<(int, DotnetRuntimeContext)>((__expoResult, __expoRuntimeContext)),
                   static (runtime, __expoState) =>
@@ -387,11 +385,10 @@ public sealed class GeneratedAsyncModuleTests
         var __expoRuntimeContext = GeneratedFunction.CurrentRuntimeContext;
         var module = (AsyncModule)context;
         var __expoArg0 = NumberCodec<int>.Decode(arguments.GetValue(0), jsRuntime, __expoRuntimeContext);
-        var __expoTask = module.RequiresIntAsync(__expoArg0);
         using var __expoPromiseValue = jsRuntime.CreatePromise(
             async _ =>
             {
-              var __expoResult = await __expoTask.ConfigureAwait(false);
+              var __expoResult = await module.RequiresIntAsync(__expoArg0).ConfigureAwait(false);
               return JavaScriptPromiseResult.ResolveOwned(
                   new StrongBox<(int, DotnetRuntimeContext)>((__expoResult, __expoRuntimeContext)),
                   static (runtime, __expoState) =>
@@ -422,11 +419,10 @@ public sealed class GeneratedAsyncModuleTests
       {
         GeneratedFunction.RequireArgumentCount("Async.throwBeforeTask", arguments, 0);
         var module = (AsyncModule)context;
-        var __expoTask = module.ThrowBeforeTaskAsync();
         using var __expoPromiseValue = jsRuntime.CreatePromise(
             async _ =>
             {
-              await __expoTask.ConfigureAwait(false);
+              await module.ThrowBeforeTaskAsync().ConfigureAwait(false);
               return JavaScriptPromiseResult.Resolve(static runtime => runtime.CreateUndefined());
             }
         );
@@ -448,11 +444,10 @@ public sealed class GeneratedAsyncModuleTests
       {
         GeneratedFunction.RequireArgumentCount("Async.faulted", arguments, 0);
         var module = (AsyncModule)context;
-        var __expoTask = module.FaultedAsync();
         using var __expoPromiseValue = jsRuntime.CreatePromise(
             async _ =>
             {
-              await __expoTask.ConfigureAwait(false);
+              await module.FaultedAsync().ConfigureAwait(false);
               return JavaScriptPromiseResult.Resolve(static runtime => runtime.CreateUndefined());
             }
         );
@@ -474,11 +469,10 @@ public sealed class GeneratedAsyncModuleTests
       {
         GeneratedFunction.RequireArgumentCount("Async.canceled", arguments, 0);
         var module = (AsyncModule)context;
-        var __expoTask = module.CanceledAsync();
         using var __expoPromiseValue = jsRuntime.CreatePromise(
             async _ =>
             {
-              await __expoTask.ConfigureAwait(false);
+              await module.CanceledAsync().ConfigureAwait(false);
               return JavaScriptPromiseResult.Resolve(static runtime => runtime.CreateUndefined());
             }
         );

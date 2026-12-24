@@ -249,7 +249,7 @@ public sealed partial class LeafReleaseModuleTests
     await leaf.WaitForOutcomeAsync();
     leaf.Fixture.WaitUntilIdle();
 
-    // The method throws before it returns a Task, so the outer catch releases the argument.
+    // The method throws before it returns a Task, so the Promise lambda releases the argument.
     Assert.Equal(
         "rejected:Error:true",
         leaf.ReadString("`${__outcome.status}:${__outcome.name}:${__outcome.message.includes('before task')}`")
@@ -2137,7 +2137,7 @@ public sealed partial class LeafReleaseModuleTests
     {
       Run(
           $$"""
-          globalThis.__outcome = { status: 'pending', value: undefined, name: null, message: null };
+          globalThis.__outcome = { status: 'pending', value: undefined, name: null, message: null, code: null };
           {{expression}}.then(
             value => {
               globalThis.__outcome.status = 'fulfilled';
@@ -2146,6 +2146,7 @@ public sealed partial class LeafReleaseModuleTests
             error => {
               globalThis.__outcome.status = 'rejected';
               globalThis.__outcome.name = error && error.name;
+              globalThis.__outcome.code = error && error.code;
               globalThis.__outcome.message = error && error.message ? error.message : String(error);
             }
           );

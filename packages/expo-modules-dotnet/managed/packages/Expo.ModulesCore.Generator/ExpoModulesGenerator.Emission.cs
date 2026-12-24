@@ -937,8 +937,9 @@ public sealed partial class ExpoModulesGenerator
       string argumentList,
       IReadOnlyList<LeafValue> leafArguments)
   {
-    // Leaf-bearing arguments exist before the outer try, so a failure before CreatePromise returns
-    // can release them there. The Promise value is assigned inside the try and returned after it.
+    // Leaf-bearing arguments exist before the outer try, so a failure before the Promise lambda
+    // starts can release them there. The Promise value is assigned inside the try and returned
+    // after it.
     var hasLeafArguments = leafArguments.Count > 0;
     if (hasLeafArguments)
     {
@@ -962,7 +963,10 @@ public sealed partial class ExpoModulesGenerator
       builder.AppendLine($"      {GetLocalDeclaration(parameter.Codec, GetParameterLocalName(index), GetParameterExpression(parameter, index, runtimeParameterName))}");
     }
 
-    builder.AppendLine($"      var __expoTask = module.{function.MethodName}({argumentList});");
+    // The lambda calls the authored method, so the method never runs when the Promise cannot be
+    // created. CreatePromise runs the lambda inline as its last step that can fail.
+    // @ref docs/specs/modules-core-functions.md "Async Function Generation Returns Promises"
+    var invocation = $"module.{function.MethodName}({argumentList})";
     builder.AppendLine(hasLeafArguments
         ? $"      __expoPromiseValue = {runtimeParameterName}.CreatePromise("
         : $"      using var __expoPromiseValue = {runtimeParameterName}.CreatePromise(");
@@ -970,14 +974,15 @@ public sealed partial class ExpoModulesGenerator
     builder.AppendLine("          {");
     if (!function.AsyncReturnsVoid)
     {
-      EmitAsyncResultSettlement(builder, function, leafArguments);
+      EmitAsyncResultSettlement(builder, function, invocation, leafArguments);
     }
     else if (hasLeafArguments)
     {
-      // From here the Promise lambda owns the arguments and releases them when the Task finishes.
+      // From here the Promise lambda owns the arguments. It releases them when the Task finishes or
+      // when the method throws before it returns one.
       builder.AppendLine("            try");
       builder.AppendLine("            {");
-      EmitAsyncSettlement(builder, "              ");
+      EmitAsyncSettlement(builder, "              ", invocation);
       builder.AppendLine("            }");
       builder.AppendLine("            finally");
       builder.AppendLine("            {");
@@ -986,7 +991,7 @@ public sealed partial class ExpoModulesGenerator
     }
     else
     {
-      EmitAsyncSettlement(builder, "            ");
+      EmitAsyncSettlement(builder, "            ", invocation);
     }
     builder.AppendLine("          },");
     builder.AppendLine("          createError: GeneratedFunction.CreateJavaScriptError");
@@ -1015,21 +1020,22 @@ public sealed partial class ExpoModulesGenerator
     }
   }
 
-  // Awaits a void result and resolves the Promise with undefined.
-  private static void EmitAsyncSettlement(StringBuilder builder, string indent)
+  // Calls the method, awaits its void result, and resolves the Promise with undefined.
+  private static void EmitAsyncSettlement(StringBuilder builder, string indent, string invocation)
   {
-    builder.AppendLine($"{indent}await __expoTask.ConfigureAwait(false);");
+    builder.AppendLine($"{indent}await {invocation}.ConfigureAwait(false);");
     builder.AppendLine($"{indent}return global::Expo.JSI.JavaScriptPromiseResult.Resolve(static runtime => runtime.CreateUndefined());");
   }
 
   // The result travels to the Promise result in a StrongBox, together with the runtime context and
   // the leaf-bearing arguments: the factory encodes the result with that context and then releases
-  // the leaves, and the abandon callback releases them without encoding. A fault or cancel releases
-  // them in the lambda's catch.
+  // the leaves, and the abandon callback releases them without encoding. A fault, a cancel, or a
+  // throw before the Task releases them in the lambda's catch.
   // @ref docs/specs/modules-core-codecs.md "Generated Bindings Release Leaves After Each Call"
   private static void EmitAsyncResultSettlement(
       StringBuilder builder,
       ExpoFunctionModel function,
+      string invocation,
       IReadOnlyList<LeafValue> leafArguments)
   {
     const string contextTypeName = "global::Expo.ModulesCore.DotnetRuntimeContext";
@@ -1058,7 +1064,7 @@ public sealed partial class ExpoModulesGenerator
       builder.AppendLine($"{indent}{function.AsyncResultType} __expoResult = default!;");
       builder.AppendLine($"{indent}try");
       builder.AppendLine($"{indent}{{");
-      builder.AppendLine($"{indent}  __expoResult = await __expoTask.ConfigureAwait(false);");
+      builder.AppendLine($"{indent}  __expoResult = await {invocation}.ConfigureAwait(false);");
       EmitAsyncResolveOwned(builder, indent + "  ", resultCodec, stateType, stateValue, stateReleases);
       builder.AppendLine($"{indent}}}");
       builder.AppendLine($"{indent}catch");
@@ -1069,7 +1075,7 @@ public sealed partial class ExpoModulesGenerator
       return;
     }
 
-    builder.AppendLine($"{indent}var __expoResult = await __expoTask.ConfigureAwait(false);");
+    builder.AppendLine($"{indent}var __expoResult = await {invocation}.ConfigureAwait(false);");
     EmitAsyncResolveOwned(builder, indent, resultCodec, stateType, stateValue, stateReleases);
   }
 

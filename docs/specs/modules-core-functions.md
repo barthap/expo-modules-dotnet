@@ -164,6 +164,26 @@ Generated async function glue SHALL expose authored `[JS]` methods returning
 `Task<T>` result types SHALL use the same generated return-codec support as
 synchronous return values.
 
+Generated glue SHALL create the Promise before it calls the authored method, and
+SHALL call the method inline on the JavaScript thread, before the JavaScript
+call returns. When the Promise cannot be created, the authored method SHALL NOT
+run, because JavaScript must not see a failure for work that continues.
+
+#### Scenario: Promise creation fails
+- **GIVEN** the first call of the global `Promise` constructor throws
+- **WHEN** JavaScript calls a generated async function
+- **THEN** the authored method SHALL NOT run
+- **AND** each decoded leaf SHALL release exactly once
+- **AND** the call SHALL return a Promise that rejects with the constructor
+  error
+
+#### Scenario: Synchronous part of an async method has runtime access
+- **GIVEN** a host where `CanExecuteSync` is false
+- **AND** an async method that calls a `JavaScriptCallback` with `Invoke` before
+  its first `await`
+- **WHEN** JavaScript calls the generated function
+- **THEN** the callback SHALL run before the JavaScript call returns
+
 #### Scenario: Task async function resolves undefined
 - **GIVEN** a generated provider registers a module with an authored `[JS]`
   method returning `Task`

@@ -146,9 +146,11 @@ leaf-bearing arguments and result before one `try`. Its `finally` SHALL release
 each of them once. An argument that never decoded is still default and
 releases nothing. The span lease SHALL keep its own `using`.
 
-Async: the outer `catch` SHALL release leaf-bearing arguments until
-`CreatePromise` returns. After that, only the Promise lambda SHALL release
-them. With a void result, the lambda SHALL release them when the `Task`
+Async: the outer `catch` SHALL release leaf-bearing arguments until the Promise
+lambda starts. After that, only the Promise lambda SHALL release them. The
+lambda SHALL call the authored method inside the scope that releases them, so a
+method that throws before it returns its `Task` releases them once. With a void
+result, the lambda SHALL release them when the `Task`
 completes. A non-void result SHALL travel to the factory in a `StrongBox` with
 the runtime context and the leaf-bearing arguments. The factory SHALL be a
 `static` lambda and SHALL read the context only from that state. The factory
@@ -159,7 +161,8 @@ the lambda's `catch`.
 
 A `Release` failure SHALL replace the original outcome. In a sync `finally` it
 replaces the result or the authored exception. In the async outer `catch` the
-host function throws it instead of returning a rejected Promise.
+host function throws it instead of returning a rejected Promise. In the Promise
+lambda the Promise rejects with it.
 
 `ExpoResourceOwnership` is `Borrowed`, `HoldsLeaves`, or `ContextRetained`.
 `ExpoCodecShape` is `JavaScriptCodec` or `StaticHelper`. `ExpoCodecDescriptor`
@@ -239,7 +242,7 @@ codec call passes the context.
 - **GIVEN** an async method with leaf-bearing arguments throws before it
   returns its `Task`
 - **WHEN** JavaScript calls it
-- **THEN** the outer `catch` SHALL release each argument exactly once
+- **THEN** the Promise lambda SHALL release each argument exactly once
 - **AND** the Promise SHALL reject
 
 ### Requirement: Module-facing ArrayBuffer And Binary Codecs
