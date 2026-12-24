@@ -86,6 +86,36 @@ public sealed class JavaScriptCallbackLifetimeTests
   }
 
   [Fact]
+  public async Task TeardownDuringACallKeepsTheFunctionUntilTheCallReturns()
+  {
+    using var fixture = HermesRuntimeFixture.Create();
+    var baseline = Tracked(fixture);
+    var context = CreateContext(fixture);
+    var callback = CreateCallback(fixture, context, "() => 5", encode: () => DisposeOnAnotherThread(context));
+
+    var task = callback.InvokeAsync(default, TestContext.Current.CancellationToken);
+
+    Assert.Equal(5, await Wait(task));
+    Assert.Equal(baseline, Tracked(fixture));
+  }
+
+  // The teardown is over when the await starts, so the start of the await must detect it.
+  [Fact]
+  public async Task TeardownDuringACallFaultsTheAwaitThatStartsAfterIt()
+  {
+    using var fixture = HermesRuntimeFixture.Create();
+    var baseline = Tracked(fixture);
+    var context = CreateContext(fixture);
+    var callback = CreateCallback(fixture, context, PendingPromise, encode: () => DisposeOnAnotherThread(context));
+
+    var task = callback.InvokeAndAwaitAsync(default);
+
+    var error = await Assert.ThrowsAsync<InvalidOperationException>(() => Wait(task));
+    Assert.Equal(ContextDisposed, error.Message);
+    Assert.Equal(baseline, Tracked(fixture));
+  }
+
+  [Fact]
   public void AFunctionThatDisposesItsOwnCallbackCompletesTheCall()
   {
     using var fixture = HermesRuntimeFixture.Create();
@@ -328,6 +358,7 @@ public sealed class JavaScriptCallbackLifetimeTests
   {
     using var fixture = HermesRuntimeFixture.Create();
     var baseline = Tracked(fixture);
+    var completed = 0;
 
     for (var round = 0; round < 300; round++)
     {
@@ -343,7 +374,7 @@ public sealed class JavaScriptCallbackLifetimeTests
       var teardown = Task.Run(() =>
       {
         start.SignalAndWait();
-        Thread.SpinWait(round * 7 % 500);
+        Thread.SpinWait(round * 7 % 1000);
         if (round % 2 == 0)
         {
           Teardown(fixture, context);
@@ -356,10 +387,11 @@ public sealed class JavaScriptCallbackLifetimeTests
       var workers = Enumerable.Range(0, 2).Select(_ => Task.Run(() =>
       {
         start.SignalAndWait();
-        var tasks = new List<Task<int>>();
+        var tasks = callbacks.Select(callback => callback.InvokeAndAwaitAsync(default)).ToList();
+        // Time for some of the calls to start before their callback is disposed.
+        Thread.SpinWait(round * 11 % 700);
         foreach (var callback in callbacks)
         {
-          tasks.Add(callback.InvokeAndAwaitAsync(default));
           callback.Dispose();
         }
         return tasks;
@@ -374,6 +406,9 @@ public sealed class JavaScriptCallbackLifetimeTests
           Assert.True(
               error is null or ObjectDisposedException or InvalidOperationException { Message: ContextDisposed },
               error?.ToString());
+          // As in the race above: a call that began must not find its function released.
+          Assert.NotEqual(typeof(JavaScriptFunction).FullName, (error as ObjectDisposedException)?.ObjectName);
+          completed += error is null ? 1 : 0;
         }
       }
       Assert.Equal(0, context.RetainedCallbackCount);
@@ -382,6 +417,8 @@ public sealed class JavaScriptCallbackLifetimeTests
     Run(fixture, "globalThis.kept = undefined;");
     fixture.CollectGarbageForTesting();
     Assert.Equal(baseline, Tracked(fixture));
+    // Without a completed call this test would not race teardown with a running call at all.
+    Assert.True(completed > 0, "No call returned a result.");
   }
 
   private static Task<T> Wait<T>(Task<T> task) =>
