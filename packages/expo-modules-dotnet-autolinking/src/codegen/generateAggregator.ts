@@ -62,6 +62,9 @@ function generateCsproj(projects: DotnetProjectRef[], options: GenerateOptions):
     .map((target) => `    <ProjectReference Include="${escapeXmlAttribute(target)}" />`)
     .join('\n');
 
+  // The Android ItemGroup exports the init of the .NET cryptography library. The function has
+  // hidden visibility, so the alias through --defsym is the export.
+  // @ref docs/specs/dotnet-autolinking.md "Android Hosts Export The .NET Cryptography Init"
   return `${xmlBanner}
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
@@ -77,6 +80,13 @@ function generateCsproj(projects: DotnetProjectRef[], options: GenerateOptions):
   <PropertyGroup Condition="'$(PublishAot)' == 'true'">
     <NativeLib>Shared</NativeLib>
   </PropertyGroup>
+  <ItemGroup Condition="'$(PublishAot)' == 'true' and $(RuntimeIdentifier.StartsWith('android-'))">
+    <IlcArg Include="--export-dynamic-symbol:expo_dotnet_initialize_android_crypto" />
+    <IlcArg Include="--export-dynamic-symbol:Java_net_dot_android_crypto_DotnetProxyTrustManager_verifyRemoteCertificate" />
+    <LinkerArg Include="-Wl,--defsym=expo_dotnet_initialize_android_crypto=AndroidCryptoNative_InitLibraryOnLoad" />
+    <LinkerArg Include="-Wl,--undefined=Java_net_dot_android_crypto_DotnetProxyTrustManager_verifyRemoteCertificate" />
+    <LinkerArg Include="-Wl,--no-undefined-version" />
+  </ItemGroup>
   <ItemGroup>
     <Compile Include="LinkedExpoModulesProvider.g.cs" />
     <Compile Include="EntryPoints.g.cs" />

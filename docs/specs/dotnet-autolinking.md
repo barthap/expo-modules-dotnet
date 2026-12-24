@@ -272,6 +272,36 @@ build hooks.
 - **THEN** it SHALL fail with an error naming the Android NDK discovery
   environment variables
 
+### Requirement: Android Hosts Export The .NET Cryptography Init
+
+For NativeAOT and an `android-*` runtime identifier, the generated
+`ExpoDotnetHost.csproj` SHALL export `expo_dotnet_initialize_android_crypto` as
+an alias of `AndroidCryptoNative_InitLibraryOnLoad`, and
+`Java_net_dot_android_crypto_DotnetProxyTrustManager_verifyRemoteCertificate`
+by its own name. The link SHALL fail with an error that names the symbol when
+the .NET runtime package has no such function. Other platforms SHALL NOT get
+these arguments.
+
+The alias is necessary. The init function has hidden visibility in the static
+library, so an export by its own name has no effect and gives no error. The
+function is not a public .NET API, so a .NET update can rename it, and the link
+step is the first place that can report this.
+
+The export is unconditional. It costs about 46 KB in the stripped library of an
+app that uses no cryptography, and 11 KB compressed. A conditional export would
+hide an outdated host from the adapter.
+
+#### Scenario: Android host
+- **GIVEN** `build --platform android`
+- **WHEN** the dynamic symbols of `ExpoDotnetHost.so` are listed
+- **THEN** both names SHALL be in the list, also when no module uses
+  cryptography
+
+#### Scenario: .NET renames a function
+- **GIVEN** a runtime package without one of the two functions
+- **WHEN** the host is linked
+- **THEN** the link SHALL fail, and the error SHALL name the function
+
 ### Requirement: Mobile Staging Destinations Are Loader-Owned
 `stage --platform ios` SHALL copy only the native library
 `ExpoDotnetHost.dylib` as `<appRoot>/ios/Managed/libExpoDotnetHost.dylib` and

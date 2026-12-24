@@ -336,6 +336,34 @@ describe('generateAggregator', () => {
     }
   });
 
+  it('exports the .NET cryptography init only from Android NativeAOT hosts', () => {
+    const { adapterPackageRoot, manifest, outputDir } = makeFixture();
+
+    generateAggregator(manifest, { outputDir, adapterPackageRoot });
+
+    const csproj = readGenerated(outputDir, 'ExpoDotnetHost.csproj');
+    const groups = [...csproj.matchAll(/<ItemGroup Condition="([^"]*android-[^"]*)">([\s\S]*?)<\/ItemGroup>/g)];
+    expect(groups).toHaveLength(1);
+    const [group, condition, body] = groups[0];
+
+    expect(condition).toBe(
+      "'$(PublishAot)' == 'true' and $(RuntimeIdentifier.StartsWith('android-'))"
+    );
+    const verifyName = 'Java_net_dot_android_crypto_DotnetProxyTrustManager_verifyRemoteCertificate';
+    expect(body).toContain('--export-dynamic-symbol:expo_dotnet_initialize_android_crypto"');
+    // The .NET init function has hidden visibility, so only an alias through --defsym exports it.
+    expect(body).toContain(
+      '--defsym=expo_dotnet_initialize_android_crypto=AndroidCryptoNative_InitLibraryOnLoad'
+    );
+    expect(body).toContain(`--export-dynamic-symbol:${verifyName}"`);
+    expect(body).toContain(`--undefined=${verifyName}"`);
+    expect(body).toContain('--no-undefined-version');
+
+    const outside = csproj.replace(group, '');
+    expect(outside).not.toContain('AndroidCryptoNative');
+    expect(outside).not.toContain('verifyRemoteCertificate');
+  });
+
   it('emits a valid empty provider for zero modules', () => {
     const root = makeTempRoot();
     const outputDir = path.join(root, 'generated');
