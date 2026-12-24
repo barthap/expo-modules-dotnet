@@ -106,11 +106,10 @@ public sealed class JavaScriptValueTeardownTests
   {
     using var fixture = HermesRuntimeFixture.Create();
     var retained = (JavaScriptObject)CreateRetained(fixture, "object");
-    fixture.PrepareRuntimeForInvalidation();
+    PrepareAndAssertPropertyReadFails(fixture, retained);
     fixture.InvalidateRuntime();
 
-    var error = Assert.Throws<InvalidOperationException>(() => retained.GetProperty("payload"));
-    Assert.Contains("Runtime handle is invalid", error.Message);
+    AssertPropertyReadFails(retained);
     retained.Dispose();
   }
 
@@ -140,7 +139,7 @@ public sealed class JavaScriptValueTeardownTests
     var (number, value) = fixture.Runtime.Execute(runtime =>
         (runtime.CreateNumber(42), runtime.CreateObject()));
 
-    fixture.PrepareRuntimeForInvalidation();
+    PrepareAndAssertPropertyReadFails(fixture, value);
     fixture.InvalidateRuntime();
     fixture.ReleaseBridgeRuntimeHandle();
 
@@ -201,6 +200,26 @@ public sealed class JavaScriptValueTeardownTests
     }
   }
 
+  // A property read reports the same error for a wrong thread as for a teardown.
+  // Only a read on the runtime thread, where it works until the preparation,
+  // proves that the teardown makes it fail.
+  private static void PrepareAndAssertPropertyReadFails(
+      HermesRuntimeFixture fixture,
+      JavaScriptObject value) =>
+    fixture.Runtime.Execute(_ =>
+    {
+      value.GetProperty("payload").Dispose();
+      fixture.PrepareRuntimeForInvalidation();
+      AssertPropertyReadFails(value);
+      return true;
+    });
+
+  private static void AssertPropertyReadFails(JavaScriptObject value)
+  {
+    var error = Assert.Throws<InvalidOperationException>(() => value.GetProperty("payload"));
+    Assert.Contains("Runtime handle is invalid", error.Message);
+  }
+
   private static void AssertValueCallsFail(
       JavaScriptRuntime runtime,
       JavaScriptValue number,
@@ -208,8 +227,7 @@ public sealed class JavaScriptValueTeardownTests
   {
     var readError = Assert.Throws<InvalidOperationException>(() => number.AsDouble());
     Assert.Contains("Runtime connector is invalid", readError.Message);
-    var propertyError = Assert.Throws<InvalidOperationException>(() => value.GetProperty("payload"));
-    Assert.Contains("Runtime handle is invalid", propertyError.Message);
+    AssertPropertyReadFails(value);
     var createError = Assert.Throws<InvalidOperationException>(() => runtime.CreateNumber(1));
     Assert.Contains("Runtime connector is invalid", createError.Message);
   }

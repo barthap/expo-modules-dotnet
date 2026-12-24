@@ -923,7 +923,7 @@ broken. A final entry release SHALL retain RuntimeState's connector coordination
 through executor enqueue; it SHALL NOT use an executor reference after that
 coordination is released. `RuntimeState` SHALL also track every live owned
 non-primitive value handle without owning it. Each such handle SHALL stay safe
-to release after its `RuntimeState` is destroyed.
+to release after its `RuntimeState` is invalidated.
 
 Releasing the opaque runtime handle SHALL invalidate it and SHALL NOT free it.
 The handle and its `RuntimeState` SHALL stay readable for the life of the

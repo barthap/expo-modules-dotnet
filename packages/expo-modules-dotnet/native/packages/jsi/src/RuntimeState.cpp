@@ -271,7 +271,9 @@ OwnedValueList::OwnedValueList(RuntimeState &state) noexcept
 
 OwnedValueList::~OwnedValueList()
 {
-  // Handles can outlive the runtime state. Leave none pointing at this list.
+  // A state that reached a runtime handle is never destroyed, and its
+  // invalidation already emptied this list. If a state is destroyed for another
+  // reason, no value handle may keep a pointer to this list.
   abandonAll();
 }
 
