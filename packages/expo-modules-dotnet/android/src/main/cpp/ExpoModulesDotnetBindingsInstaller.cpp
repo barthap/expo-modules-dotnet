@@ -4,6 +4,7 @@
 #include <fbjni/fbjni.h>
 #include <memory>
 #include <mutex>
+#include <stdexcept>
 #include <string>
 
 #include "ReactNativeRuntimeConnector.h"
@@ -12,6 +13,9 @@
 namespace {
 
 constexpr const char *kLogTag = "ExpoModulesDotnet";
+constexpr const char *kRebuildHint =
+  " Run the expo-modules-dotnet-autolinking link command (or a full app build, which runs it as a "
+  "Gradle task) before launching the Android app.";
 
 struct InstalledRuntime {
   std::unique_ptr<expo::dotnet::ReactNativeRuntimeConnector> connector;
@@ -99,6 +103,41 @@ expo::modules::dotnet::TeardownRuntimeContextFn resolveTeardownRuntimeContext(st
   return reinterpret_cast<expo::modules::dotnet::TeardownRuntimeContextFn>(symbol);
 }
 
+// The .NET cryptography library calls Java classes. NativeAOT links it without its JNI_OnLoad, so
+// this adapter gives it the VM. Call it only from a native method of a class of the app: FindClass
+// then uses the class loader of the app. Throws when the host or the app lacks a part.
+// @ref docs/specs/runtime-and-abi.md "Android Adapter Initializes .NET Cryptography"
+void initializeAndroidCrypto()
+{
+  // Once per process. An exception leaves it open for the next call.
+  static const bool initialized = [] {
+    std::string error;
+    auto *initialize = resolveDotnetAppSymbol("expo_dotnet_initialize_android_crypto", error);
+    auto *verifyRemoteCertificate =
+      initialize == nullptr
+        ? nullptr
+        : resolveDotnetAppSymbol(
+            "Java_net_dot_android_crypto_DotnetProxyTrustManager_verifyRemoteCertificate", error);
+    if (verifyRemoteCertificate == nullptr) {
+      throw std::runtime_error(error + "." + kRebuildHint);
+    }
+
+    // The .NET function aborts the process when a class is missing, so look them up first.
+    auto trustManager =
+      facebook::jni::findClassLocal("net/dot/android/crypto/DotnetProxyTrustManager");
+    facebook::jni::findClassLocal("net/dot/android/crypto/DotnetX509KeyManager");
+    facebook::jni::findClassLocal("net/dot/android/crypto/PalPbkdf2");
+
+    JavaVM *vm = nullptr;
+    facebook::jni::Environment::current()->GetJavaVM(&vm);
+    reinterpret_cast<jint (*)(JavaVM *, void *)>(initialize)(vm, nullptr);
+    // ART finds native methods by name only in libraries that Java loaded.
+    trustManager->registerNatives({{"verifyRemoteCertificate", "(J)Z", verifyRemoteCertificate}});
+    return true;
+  }();
+  (void)initialized;
+}
+
 bool registerDotnetModules(InstalledRuntime &installedRuntime, std::string &lastError)
 {
   if (installedRuntime.registered) {
@@ -113,9 +152,19 @@ bool registerDotnetModules(InstalledRuntime &installedRuntime, std::string &last
     auto detail = createRuntimeContextV3 == nullptr ? createError : teardownError;
     setLastError(lastError,
                  "Failed to resolve structured expo_dotnet_create/teardown_runtime_context. " +
-                   detail +
-                   " Run the expo-modules-dotnet-autolinking link command (or a full app build, "
-                   "which runs it as a Gradle task) before launching the Android app.");
+                   detail + kRebuildHint);
+    return false;
+  }
+
+  constexpr const char *kCryptoError = "Failed to initialize .NET cryptography. ";
+  try {
+    initializeAndroidCrypto();
+  } catch (const facebook::jni::JniException &exception) {
+    // what() has the whole Java stack.
+    setLastError(lastError, kCryptoError + exception.getThrowable()->toString());
+    return false;
+  } catch (const std::exception &exception) {
+    setLastError(lastError, kCryptoError + std::string(exception.what()));
     return false;
   }
 

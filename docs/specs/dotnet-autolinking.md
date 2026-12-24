@@ -737,9 +737,10 @@ The iOS installer SHALL `dlopen` `libExpoDotnetHost.dylib` from the app
 bundle `Frameworks` directory with `RTLD_NOW | RTLD_GLOBAL` before resolving
 entry point symbols, and MAY fall back to `dlsym(RTLD_DEFAULT, ...)` for
 compatibility. iOS loader errors SHALL reference the autolinking CLI. The
-Android loader SHALL load `ExpoDotnetHost` through SoLoader, and its C++
-fallback SHALL `dlopen` `libExpoDotnetHost.so`. Mobile loaders SHALL resolve
-the generated `expo_dotnet_create_runtime_context_result_v3` and
+Android adapter SHALL open `libExpoDotnetHost.so` from C++ with `dlopen`, and
+Kotlin SHALL NOT load it, so that a missing or outdated host gives an error
+through `getLastError()`. Mobile loaders SHALL resolve the generated
+`expo_dotnet_create_runtime_context_result_v3` and
 `expo_dotnet_teardown_runtime_context` symbols from the generated aggregator.
 If the structured create-runtime-context symbol or HostFXR method cannot be
 resolved, loaders SHALL fail with a diagnostic that tells the developer to

@@ -1030,6 +1030,79 @@ without an answer, so a wait can last forever.
 - **WHEN** the old instance ends
 - **THEN** only its record SHALL end, and calls on the new runtime SHALL work
 
+### Requirement: Android Adapter Initializes .NET Cryptography
+
+The Android adapter SHALL initialize the .NET cryptography library before it
+creates the first managed runtime context, inside a native method that Java
+calls. After all steps succeed, it SHALL NOT do them again in the same process.
+It SHALL do these steps in this order:
+
+1. Resolve `expo_dotnet_initialize_android_crypto` and
+   `Java_net_dot_android_crypto_DotnetProxyTrustManager_verifyRemoteCertificate`
+   from the host.
+2. Look up `DotnetProxyTrustManager`, `DotnetX509KeyManager`, and `PalPbkdf2` in
+   the package `net.dot.android.crypto`.
+3. Call the init function with the `JavaVM`.
+4. Register `verifyRemoteCertificate` with `RegisterNatives`.
+
+When a step fails, `installModules()` SHALL return `false`, `getLastError()` SHALL
+name the missing symbol or class, and the adapter SHALL NOT create a runtime
+context.
+
+The .NET cryptography library calls Java classes. Its shared form gets the
+`JavaVM` from `JNI_OnLoad`. NativeAOT links the static form, which has no
+`JNI_OnLoad`. Without the init, the first use of cryptography or TLS reads a
+null pointer and ends the process.
+
+The class lookup comes first, because the init function ends the process when a
+class is missing. The lookup does not find a class with another content, for
+example from another .NET version that the app also contains. The init function
+ends the process when a member of such a class is missing. The call runs in a
+native method that Java calls, because `FindClass` then uses the class loader of
+the app. An attached .NET thread does not have it. The registration is necessary
+for HTTPS: ART finds native methods by name only in libraries that Java loaded,
+and the adapter opens the host with `dlopen`.
+
+HTTPS uses the trust rules of .NET and not those of the app: it trusts
+certificate authorities that the user of the device added, and it ignores the
+network security configuration of the app. The adapter SHALL NOT change these
+rules, and the authoring guide SHALL state them.
+
+The `JavaVM` and the Java class are host-owned handles under
+`### Requirement: ABI Carries Only Host Knowledge`. The create ABI does not carry
+them, because only the native .NET library uses them and managed code does not.
+
+#### Scenario: Module uses cryptography
+- **GIVEN** an Android app with a current host
+- **WHEN** a module calls a .NET hash, random, or cipher API, on the JavaScript
+  thread or on a .NET thread
+- **THEN** the call SHALL return its result
+
+#### Scenario: Module uses HTTPS
+- **GIVEN** an Android app with a current host
+- **WHEN** a module requests an `https:` URL with `HttpClient`
+- **THEN** the request SHALL succeed for a server with a valid certificate
+- **AND** it SHALL fail with a catchable exception for a self-signed, expired,
+  or wrong-host certificate
+
+#### Scenario: JavaScript reloads
+- **GIVEN** an app that already initialized the library
+- **WHEN** a new React Native instance installs the modules in the same process
+- **THEN** the init SHALL NOT run again, and cryptography SHALL work
+
+#### Scenario: Host without the export
+- **GIVEN** a staged host that does not export
+  `expo_dotnet_initialize_android_crypto`
+- **WHEN** JavaScript installs the modules
+- **THEN** the install SHALL fail with an error that names the symbol and the
+  link command
+
+#### Scenario: App without the Java classes
+- **GIVEN** an app that does not contain the .NET cryptography classes
+- **WHEN** JavaScript installs the modules
+- **THEN** the install SHALL fail with an error that names the class
+- **AND** the adapter SHALL NOT call the init function
+
 ### Requirement: Runtime-owned ArrayBuffer ABI
 
 The ABI SHALL expose ArrayBuffer and MutableBuffer storage through opaque
