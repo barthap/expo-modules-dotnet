@@ -7,6 +7,8 @@ namespace Expo.JSI.Interop;
 
 internal sealed unsafe class HostObjectContext
 {
+  private static readonly CallbackContextRegistry<HostObjectContext> activeContexts = new();
+
   public HostObjectContext(JsiContext jsiContext, JavaScriptHostObjectDescriptor descriptor)
   {
     JsiContext = jsiContext;
@@ -16,7 +18,10 @@ internal sealed unsafe class HostObjectContext
   public JsiContext JsiContext { get; }
   public JavaScriptHostObjectDescriptor Descriptor { get; }
 
-  public ExpoJsiError CaptureException(Exception exception)
+  internal static int ActiveCount => activeContexts.Count;
+
+  // Static, because a callback with a released token has no context but must still report an error.
+  public static ExpoJsiError CaptureException(Exception exception)
   {
     var message = exception.ToString();
     if (string.IsNullOrEmpty(message))
@@ -35,26 +40,11 @@ internal sealed unsafe class HostObjectContext
     return new ExpoJsiError(100, errorMessage, length, (nint)errorMessage, &ReleaseErrorMessage);
   }
 
-  public nint ToIntPtr()
-  {
-    return GCHandle.ToIntPtr(GCHandle.Alloc(this));
-  }
+  public nint ToIntPtr() => activeContexts.Add(this);
 
-  public static HostObjectContext FromIntPtr(nint pointer)
-  {
-    return (HostObjectContext)GCHandle.FromIntPtr(pointer).Target!;
-  }
+  public static HostObjectContext FromIntPtr(nint pointer) => activeContexts.Get(pointer);
 
-  public static void Release(nint pointer)
-  {
-    if (pointer == 0)
-    {
-      return;
-    }
-
-    var handle = GCHandle.FromIntPtr(pointer);
-    handle.Free();
-  }
+  public static void Release(nint pointer) => activeContexts.TryRemove(pointer, out _);
 
   public static string DecodePropertyName(byte* name, int length)
   {
