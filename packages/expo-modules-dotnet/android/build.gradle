@@ -72,6 +72,7 @@ android {
   defaultConfig {
     versionCode 1
     versionName "0.1.0"
+    consumerProguardFiles 'proguard-rules.pro'
 
     externalNativeBuild {
       cmake {
@@ -98,4 +99,8 @@ android {
 dependencies {
   implementation 'com.facebook.react:react-android'
   compileOnly 'com.facebook.fbjni:fbjni:0.5.1'
+  // The link step stages this jar next to the host, from the same .NET runtime package.
+  runtimeOnly files(stagedJniLibsDir.get().file('libSystem.Security.Cryptography.Native.Android.jar')) {
+    builtBy expoDotnetLinkTask
+  }
 }

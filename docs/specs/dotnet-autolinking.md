@@ -708,10 +708,10 @@ resolved from the Gradle project layout and SHALL NOT use hardcoded machine
 paths. The task SHALL declare the loader-owned
 `android/app/src/main/jniLibs/arm64-v8a` staging directory as an output and
 run before every application `merge*JniLibFolders` and `merge*NativeLibs` task
-that consumes that directory. Loader selection SHALL come from a Gradle
-property or the `EXPO_DOTNET_LOADER` environment variable, and build
-configuration SHALL map from the Gradle build type to the CLI `--configuration`
-value.
+that consumes that directory. It SHALL also run before the tasks that read the
+staged jar. Loader selection SHALL come from a Gradle property or the
+`EXPO_DOTNET_LOADER` environment variable, and build configuration SHALL map
+from the Gradle build type to the CLI `--configuration` value.
 
 #### Scenario: Gradle build stages the aggregator
 - **GIVEN** `./gradlew :app:assembleDebug` runs in `apps/mobile-app/android`
