@@ -74,4 +74,58 @@ public sealed class FileSystemDirectoryTests
     Assert.Throws<FileAlreadyExistsException>(() => directory.CreateFile("a b.txt", null));
     Assert.Throws<InvalidNameException>(() => directory.CreateDirectory("../escape"));
   }
+
+  [Theory]
+  [InlineData("NUL.txt")]
+  [InlineData("AUX")]
+  [InlineData("CONIN$")]
+  [InlineData("end.")]
+  public void ListSkipsNamesThatTheModuleCannotAddress(string name)
+  {
+    Assert.SkipUnless(OperatingSystem.IsWindows(), "Only Windows has names that a listing returns and a path cannot use.");
+    using var platform = PlatformScope.Supported();
+    using var temp = new TemporaryDirectory();
+    File.WriteAllText(Path.Combine(temp.Path, "ok.txt"), "ok");
+    // The prefix turns off the Win32 name rules, so the entry really exists.
+    var raw = @"\\?\" + Path.Combine(temp.Path, name);
+    File.WriteAllText(raw, "data");
+    try
+    {
+      var directory = NewDirectory(temp.Path);
+
+      var record = Assert.Single(directory.ListAsRecords());
+      Assert.Equal(directory.Uri + "ok.txt", record.Uri);
+      Assert.Equal(new[] { name, "ok.txt" }.Order(), directory.Info().Files!.Order());
+      Assert.Equal("data", File.ReadAllText(raw));
+    }
+    finally
+    {
+      File.Delete(raw);
+    }
+  }
+
+  [Fact]
+  public void AFileInAFolderWithADeviceNameStaysUsable()
+  {
+    using var platform = PlatformScope.Supported();
+    using var temp = new TemporaryDirectory();
+    var raw = (OperatingSystem.IsWindows() ? @"\\?\" : "") + Path.Combine(temp.Path, "AUX");
+    Directory.CreateDirectory(raw);
+    try
+    {
+      var path = Path.Combine(temp.Path, "AUX", "in.txt");
+      File.WriteAllText(path, "in");
+      var file = new FileSystemFile(FileSystemLocation.Parse(path, isDirectory: false, PathFlavors.Current));
+
+      Assert.Equal("in", file.TextSync());
+      file.Rename("out.txt");
+      Assert.True(file.Exists);
+      file.Delete();
+      Assert.False(File.Exists(path));
+    }
+    finally
+    {
+      Directory.Delete(raw, recursive: true);
+    }
+  }
 }

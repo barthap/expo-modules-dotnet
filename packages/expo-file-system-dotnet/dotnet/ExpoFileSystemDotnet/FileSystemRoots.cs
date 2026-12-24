@@ -2,8 +2,10 @@ namespace ExpoFileSystemDotnet;
 
 internal static class FileSystemRoots
 {
-  private static readonly Lazy<string> processBundleDirectory = new(() =>
-      BundleDirectoryFromProcessPath(
+  // A location, not a path: parsing the path again would refuse an app folder with a Windows device
+  // name, and then every write would fail.
+  private static readonly Lazy<FileSystemLocation> processBundleLocation = new(() =>
+      BundleLocationFromProcessPath(
           Environment.ProcessPath
               ?? throw new UnableToDetermineBundleDirectoryException(),
           PathFlavors.Current
@@ -12,12 +14,14 @@ internal static class FileSystemRoots
 
   private static string? bundleOverride;
 
-  internal static string BundleDirectory => bundleOverride ?? processBundleDirectory.Value;
+  internal static string BundleDirectory => BundleLocation.NativePath;
 
   internal static FileSystemLocation BundleLocation =>
-      FileSystemLocation.Parse(BundleDirectory, isDirectory: true, PathFlavors.Current);
+      bundleOverride is null
+          ? processBundleLocation.Value
+          : FileSystemLocation.Parse(bundleOverride, isDirectory: true, PathFlavors.Current);
 
-  internal static string BundleDirectoryFromProcessPath(string processPath, PathFlavor flavor)
+  internal static FileSystemLocation BundleLocationFromProcessPath(string processPath, PathFlavor flavor)
   {
     var directory = FileSystemLocation.Parse(processPath, isDirectory: false, flavor).Parent;
     if (flavor == PathFlavor.Posix && directory.Name == "MacOS")
@@ -32,7 +36,7 @@ internal static class FileSystemRoots
         }
       }
     }
-    return directory.NativePath;
+    return directory;
   }
 
   internal static IDisposable OverrideBundleForTests(string nativePath)

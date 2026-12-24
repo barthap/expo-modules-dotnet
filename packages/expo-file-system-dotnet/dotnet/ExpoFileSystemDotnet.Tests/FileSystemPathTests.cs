@@ -297,4 +297,29 @@ public sealed class FileSystemPathTests
     Assert.Null(deleteError.InnerException);
     Assert.True(File.Exists(stuck));
   }
+
+  [Theory]
+  [InlineData("NUL")]
+  [InlineData("NUL.txt")]
+  public void ADeviceNameNeverReplacesOrLosesAFile(string name)
+  {
+    Assert.SkipUnless(OperatingSystem.IsWindows(), "Device names are a Windows rule.");
+    using var platform = PlatformScope.Supported();
+    using var temp = new TemporaryDirectory();
+    var path = Path.Combine(temp.Path, "c.txt");
+    File.WriteAllText(path, "0123456789");
+    var file = NewFile(path);
+    var uri = file.Uri;
+    var directory = NewDirectory(temp.Path);
+
+    Assert.Throws<InvalidNameException>(() => file.Rename(name));
+    Assert.Throws<InvalidNameException>(() => directory.CreateFile(name, null));
+    Assert.Throws<InvalidNameException>(() => directory.CreateDirectory(name));
+    Assert.Throws<InvalidLocationException>(() => new FileSystemFile(Path.Combine(temp.Path, name)));
+    Assert.Throws<InvalidLocationException>(() => new FileSystemDirectory(directory.Uri + name));
+
+    Assert.Equal(uri, file.Uri);
+    Assert.Equal("0123456789", File.ReadAllText(path));
+    Assert.Equal(path, Assert.Single(Directory.GetFileSystemEntries(temp.Path)));
+  }
 }

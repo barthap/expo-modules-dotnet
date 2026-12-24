@@ -134,8 +134,11 @@ internal sealed partial class FileSystemDirectory : FileSystemPath
   {
     var target = Location;
     EnsureCorrectType(target.NativePath);
+    // An entry with a name that no location accepts is left out: no member could use it.
+    // @ref docs/specs/modules/expo-file-system.md "Expo File System Dotnet Lists Only Usable Entries"
     return Directory
         .EnumerateFileSystemEntries(target.NativePath, "*", AllEntries)
+        .Where(entry => target.AcceptsName(Path.GetFileName(entry)))
         .Select(entry =>
         {
           var isDirectory = Directory.Exists(entry);

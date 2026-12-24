@@ -201,7 +201,7 @@ internal static class FileSystemRelocation
     {
       if (source.IsDirectory)
       {
-        CopyDirectory(source.NativePath, target.NativePath);
+        CopyDirectory(source.NativePath, target);
       }
       else
       {
@@ -222,12 +222,16 @@ internal static class FileSystemRelocation
     }
   }
 
-  private static void CopyDirectory(string source, string target)
+  private static void CopyDirectory(string source, FileSystemLocation target)
   {
-    Directory.CreateDirectory(target);
+    Directory.CreateDirectory(target.NativePath);
     foreach (var entry in new DirectoryInfo(source).EnumerateFileSystemInfos("*", AllEntries))
     {
-      var destination = Path.Join(target, entry.Name);
+      // Child refuses a name that the target cannot hold. Without it, File.Copy from a network
+      // share writes `NUL.txt` to a device and reports success.
+      // @ref docs/specs/modules/expo-file-system.md "Expo File System Dotnet Refuses Windows Device Names"
+      var child = target.Child(entry.Name, isDirectory: entry is DirectoryInfo);
+      var destination = child.NativePath;
       if (entry.LinkTarget is { } linkTarget)
       {
         if (entry is DirectoryInfo)
@@ -241,7 +245,7 @@ internal static class FileSystemRelocation
       }
       else if (entry is DirectoryInfo)
       {
-        CopyDirectory(entry.FullName, destination);
+        CopyDirectory(entry.FullName, child);
       }
       else
       {

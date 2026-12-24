@@ -742,4 +742,47 @@ public sealed class FileSystemRelocationTests
     Assert.Equal(directory.Uri + "a.txt", file.Uri);
     Assert.Equal("ERR_DESTINATION_DOES_NOT_EXIST", error.Code);
   }
+
+  // From a network share, Windows would copy the entry into the device without an error, and a move
+  // would then delete the source. The name check does not depend on where the source is.
+  [Theory]
+  [InlineData(false)]
+  [InlineData(true)]
+  public void ADirectoryCopyRefusesAnEntryWithADeviceName(bool move)
+  {
+    Assert.SkipUnless(OperatingSystem.IsWindows(), "Device names are a Windows rule.");
+    using var platform = PlatformScope.Supported();
+    using var temp = new TemporaryDirectory();
+    Write(Path.Combine(temp.Path, "s", "a.txt"), "A");
+    Directory.CreateDirectory(Path.Combine(temp.Path, "s", "z"));
+    // The prefix turns off the Win32 name rules, so the entry really exists.
+    var raw = @"\\?\" + Path.Combine(temp.Path, "s", "z", "NUL.txt");
+    File.WriteAllText(raw, "data");
+    try
+    {
+      var source = FileSystemLocation.Parse(Path.Combine(temp.Path, "s"), isDirectory: true, PathFlavors.Current);
+      var destination = FileSystemLocation.Parse(Path.Combine(temp.Path, "m"), isDirectory: true, PathFlavors.Current);
+
+      var error = Assert.Throws<InvalidNameException>(() =>
+      {
+        if (move)
+        {
+          FileSystemRelocation.Move(source, destination, overwrite: false, (_, _) => false);
+        }
+        else
+        {
+          FileSystemRelocation.Copy(source, destination, overwrite: false);
+        }
+      });
+
+      Assert.Equal("Invalid file name: 'NUL.txt'", error.Message);
+      Assert.False(Directory.Exists(destination.NativePath));
+      Assert.Equal("data", File.ReadAllText(raw));
+      Assert.True(File.Exists(Path.Combine(temp.Path, "s", "a.txt")));
+    }
+    finally
+    {
+      File.Delete(raw);
+    }
+  }
 }

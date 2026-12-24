@@ -192,7 +192,7 @@ internal sealed class FileSystemLocation
 
   public FileSystemLocation Child(string name, bool isDirectory)
   {
-    ValidateName(name, _flavor);
+    ValidateName(name, _flavor, IsUnc);
     return new FileSystemLocation(
         _flavor,
         _host,
@@ -225,20 +225,27 @@ internal sealed class FileSystemLocation
     return true;
   }
 
-  public static void ValidateName(string name, PathFlavor flavor)
+  /// <summary>Returns whether <see cref="Child"/> accepts the name.</summary>
+  public bool AcceptsName(string name) => IsValidName(name, _flavor, IsUnc);
+
+  public static void ValidateName(string name, PathFlavor flavor, bool isUnc = false)
   {
-    if (
-        string.IsNullOrEmpty(name)
-        || !IsEncodable(name)
-        || name is "." or ".."
-        || name.Contains('/')
-        || name.Contains('\0')
-        || (flavor == PathFlavor.Windows && (name.Contains('\\') || IsInvalidWindowsSegment(name)))
-    )
+    if (!IsValidName(name, flavor, isUnc))
     {
       throw new InvalidNameException(name ?? "");
     }
   }
+
+  private static bool IsValidName(string name, PathFlavor flavor, bool isUnc) =>
+      !string.IsNullOrEmpty(name)
+      && IsEncodable(name)
+      && name is not "." and not ".."
+      && !name.Contains('/')
+      && !name.Contains('\0')
+      && (
+          flavor != PathFlavor.Windows
+          || (!name.Contains('\\') && !IsInvalidWindowsSegment(name) && (isUnc || !IsWindowsDeviceName(name)))
+      );
 
   private static FileSystemLocation Build(
       PathFlavor flavor,
@@ -287,6 +294,12 @@ internal sealed class FileSystemLocation
         segments.Add(segment);
       }
     }
+    // Only the last segment: a file in a folder with a device name is a normal file.
+    // @ref docs/specs/modules/expo-file-system.md "Expo File System Dotnet Refuses Windows Device Names"
+    if (drive is not null && segments.Count > 0 && IsWindowsDeviceName(segments[^1]))
+    {
+      throw new InvalidLocationException(input);
+    }
     return new FileSystemLocation(flavor, host, drive, [.. segments], isDirectory);
   }
 
@@ -296,6 +309,19 @@ internal sealed class FileSystemLocation
   // segment, so it never reaches this check.
   private static bool IsInvalidWindowsSegment(string segment) =>
       segment[^1] is '.' or ' ' || segment.Any(c => c < ' ' || c is '<' or '>' or ':' or '"' or '|' or '?' or '*');
+
+  // Win32 opens a device for these names, also with an extension and with spaces before it.
+  // @ref docs/specs/modules/expo-file-system.md "Expo File System Dotnet Refuses Windows Device Names"
+  private static bool IsWindowsDeviceName(string segment)
+  {
+    var stem = segment.Split('.')[0].TrimEnd(' ').ToUpperInvariant();
+    return stem is "CON" or "PRN" or "AUX" or "NUL" or "CONIN$" or "CONOUT$"
+        || (
+            stem.Length == 4
+            && (stem.StartsWith("COM", StringComparison.Ordinal) || stem.StartsWith("LPT", StringComparison.Ordinal))
+            && stem[3] is (>= '1' and <= '9') or '\u00B9' or '\u00B2' or '\u00B3'
+        );
+  }
 
   private static int SchemeEnd(string input)
   {
