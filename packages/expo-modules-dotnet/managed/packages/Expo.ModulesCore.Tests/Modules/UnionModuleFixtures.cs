@@ -69,6 +69,68 @@ public abstract record OuterChoice
   public sealed record Nested(InnerChoice Value) : OuterChoice;
 }
 
+// Two members share the value 1, so a test that lists the declared values lists it once.
+[JSEnum(EnumRepresentation.Number)]
+public enum UnionLevel
+{
+  Low = 1,
+  Lowest = 1,
+  High = 2,
+}
+
+public sealed record UnionNote(string Title, string? Detail, int Count = 3);
+
+// The dictionary case comes first and takes every object, an array included.
+[Union]
+public abstract record MapOrItems
+{
+  public sealed record Map(Dictionary<string, int> Value) : MapOrItems;
+  public sealed record Items(IReadOnlyList<int> Value) : MapOrItems;
+}
+
+[Union]
+public abstract record LevelOrNumber
+{
+  public sealed record Level(UnionLevel Value) : LevelOrNumber;
+  public sealed record Number(double Value) : LevelOrNumber;
+}
+
+// Four cases that decode a string, each by its own parse, then the plain string case.
+[Union]
+public abstract record MomentOrText
+{
+  public sealed record Id(Guid Value) : MomentOrText;
+  public sealed record Length(TimeSpan Value) : MomentOrText;
+  public sealed record Moment(DateTimeOffset Value) : MomentOrText;
+  public sealed record Text(string Value) : MomentOrText;
+}
+
+[Union]
+public abstract record PartOrNamed
+{
+  public sealed record Pair((double, double) Value) : PartOrNamed;
+  public sealed record Bytes(Uint8Array Value) : PartOrNamed;
+  public sealed record Frame(DataView Value) : PartOrNamed;
+  public sealed record Note(UnionNote Value) : PartOrNamed;
+  public sealed record Named(UnionEntry Value) : PartOrNamed;
+}
+
+[Union]
+public abstract record InnerPlace
+{
+  public sealed record Address(Uri Value) : InnerPlace;
+  public sealed record Dot(UnionPoint Value) : InnerPlace;
+}
+
+// The nested union is tested by its own cases, so a string passes only when the Uri case takes it.
+[Union]
+public abstract record PlaceOrText
+{
+  public sealed record Place(InnerPlace Value) : PlaceOrText;
+  public sealed record Text(string Value) : PlaceOrText;
+  public sealed record Named(UnionEntry Value) : PlaceOrText;
+}
+
 public sealed record UnionSourceOptions(string Path);
 
 [Union]
@@ -214,6 +276,52 @@ public sealed partial class UnionScenariosModule
       _ => throw new ArgumentOutOfRangeException(nameof(value)),
     };
   }
+
+  [JS]
+  public string DescribeMap(MapOrItems value) => value switch
+  {
+    MapOrItems.Map => "map",
+    MapOrItems.Items => "items",
+    _ => throw new ArgumentOutOfRangeException(nameof(value)),
+  };
+
+  [JS]
+  public string DescribeLevel(LevelOrNumber value) => value switch
+  {
+    LevelOrNumber.Level => "level",
+    LevelOrNumber.Number => "number",
+    _ => throw new ArgumentOutOfRangeException(nameof(value)),
+  };
+
+  [JS]
+  public string DescribeMoment(MomentOrText value) => value switch
+  {
+    MomentOrText.Id => "id",
+    MomentOrText.Length => "length",
+    MomentOrText.Moment => "moment",
+    MomentOrText.Text => "text",
+    _ => throw new ArgumentOutOfRangeException(nameof(value)),
+  };
+
+  [JS]
+  public string DescribePart(PartOrNamed value) => value switch
+  {
+    PartOrNamed.Pair => "pair",
+    PartOrNamed.Bytes => "bytes",
+    PartOrNamed.Frame => "frame",
+    PartOrNamed.Note(var note) => $"note:{note.Title}:{note.Detail ?? "null"}:{note.Count}",
+    PartOrNamed.Named => "named",
+    _ => throw new ArgumentOutOfRangeException(nameof(value)),
+  };
+
+  [JS]
+  public string DescribePlace(PlaceOrText value) => value switch
+  {
+    PlaceOrText.Place => "place",
+    PlaceOrText.Text => "text",
+    PlaceOrText.Named => "named",
+    _ => throw new ArgumentOutOfRangeException(nameof(value)),
+  };
 
   [JS]
   public string DescribeNested(OuterChoice value)

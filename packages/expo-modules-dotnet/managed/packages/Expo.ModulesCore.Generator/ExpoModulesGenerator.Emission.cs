@@ -1664,21 +1664,58 @@ public sealed partial class ExpoModulesGenerator
     builder.AppendLine();
   }
 
+  private static string GetKindCondition(ExpoJavaScriptKinds kinds) =>
+      string.Join(
+          " || ",
+          Enum.GetValues(typeof(ExpoJavaScriptKinds))
+              .Cast<ExpoJavaScriptKinds>()
+              .Where(kind => kind is not (ExpoJavaScriptKinds.None or ExpoJavaScriptKinds.All) && (kinds & kind) == kind)
+              .Select(kind => $"__expoKind == global::Expo.JSI.JavaScriptValueKind.{kind}"));
+
   private static string GetUnionKindCondition(ExpoGeneratedUnionCaseModel unionCase)
   {
-    var kinds = Enum.GetValues(typeof(ExpoJavaScriptKinds))
-        .Cast<ExpoJavaScriptKinds>()
-        .Where(kind => kind is not (ExpoJavaScriptKinds.None or ExpoJavaScriptKinds.All) && (unionCase.Kinds & kind) == kind)
-        .Select(kind => $"__expoKind == global::Expo.JSI.JavaScriptValueKind.{kind}");
-    var condition = string.Join(" || ", kinds);
+    var condition = GetKindCondition(unionCase.Kinds);
     return unionCase.IntegerGate.Length == 0 ? condition : $"{condition} && {unionCase.IntegerGate}";
+  }
+
+  // @ref docs/specs/modules-core-codecs.md "Union Cases Are Tested Before They Are Attempted"
+  // The test that runs before a case is attempted, or the empty string. A case is tested when a later
+  // case shares a kind with it, because a value of that kind would otherwise cost one thrown and
+  // caught exception for each earlier case. The last case of a kind has no test, so its own error is
+  // the cause of the mismatch error. A case that has other kinds as well passes the kinds that no
+  // later case shares without a test. Only a nested union has such kinds.
+  private static string GetUnionCaseTest(IReadOnlyList<ExpoGeneratedUnionCaseModel> cases, int index)
+  {
+    var unionCase = cases[index];
+    if (unionCase.PayloadTest.Length == 0)
+    {
+      return string.Empty;
+    }
+
+    var later = ExpoJavaScriptKinds.None;
+    for (var next = index + 1; next < cases.Count; next++)
+    {
+      later |= cases[next].Kinds;
+    }
+
+    var shared = unionCase.Kinds & later;
+    if (shared == ExpoJavaScriptKinds.None)
+    {
+      return string.Empty;
+    }
+
+    return shared == unionCase.Kinds
+        ? unionCase.PayloadTest
+        : $"!({GetKindCondition(shared)}) || {unionCase.PayloadTest}";
   }
 
   // One emitter for every union codec: a fixed sequence of typed payload-codec calls, with no
   // reflection and no object-typed values. Decode visits the cases in declaration order and skips a
-  // case whose kinds do not contain the value kind. An attempt lets an AggregateException (a release
-  // failure) propagate and treats any other exception as a failed attempt. Case construction runs
-  // outside the attempt, so a throwing constructor never falls through to a later case.
+  // case whose kinds do not contain the value kind. A case that a later case shares a kind with
+  // also skips when its test refuses the value, which costs no exception. An attempt, test included,
+  // lets an AggregateException (a release failure) propagate and treats any other exception as a
+  // failed attempt. Case construction runs outside the attempt, so a throwing constructor never
+  // falls through to a later case.
   private static void EmitUnionCodec(StringBuilder builder, ExpoGeneratedUnionCodecModel codec)
   {
     var cases = codec.Cases.Values;
@@ -1689,9 +1726,14 @@ public sealed partial class ExpoModulesGenerator
     builder.AppendLine($"    public static {unionTypeName} Decode(global::Expo.JSI.JavaScriptValueRef value, global::Expo.JSI.JavaScriptRuntime runtime, global::Expo.ModulesCore.DotnetRuntimeContext context)");
     builder.AppendLine("    {");
     builder.AppendLine("      var __expoKind = value.Kind;");
-    if (cases.Any(unionCase => unionCase.IntegerGate.Length > 0))
+    var tests = cases.Select((_, index) => GetUnionCaseTest(cases, index)).ToArray();
+    if (cases.Any(unionCase => unionCase.IntegerGate.Length > 0) || tests.Any(test => test.Contains("__expoNumber")))
     {
       builder.AppendLine("      var __expoNumber = __expoKind == global::Expo.JSI.JavaScriptValueKind.Number ? value.AsDouble() : 0d;");
+    }
+    if (tests.Any(test => test.Contains("__expoText")))
+    {
+      builder.AppendLine("      string? __expoText = null;");
     }
     builder.AppendLine("      global::System.Exception? __expoFailure = null;");
     for (var index = 0; index < cases.Count; index++)
@@ -1708,8 +1750,19 @@ public sealed partial class ExpoModulesGenerator
       builder.AppendLine($"        {unionCase.PayloadCodec.ValueTypeName} {payload} = default!;");
       builder.AppendLine("        try");
       builder.AppendLine("        {");
-      builder.AppendLine($"          {payload} = {unionCase.PayloadCodec.Expression}.Decode(value, runtime, context);");
-      builder.AppendLine($"          {decoded} = true;");
+      var test = tests[index];
+      var attemptIndent = test.Length == 0 ? "          " : "            ";
+      if (test.Length > 0)
+      {
+        builder.AppendLine($"          if ({test})");
+        builder.AppendLine("          {");
+      }
+      builder.AppendLine($"{attemptIndent}{payload} = {unionCase.PayloadCodec.Expression}.Decode(value, runtime, context);");
+      builder.AppendLine($"{attemptIndent}{decoded} = true;");
+      if (test.Length > 0)
+      {
+        builder.AppendLine("          }");
+      }
       builder.AppendLine("        }");
       builder.AppendLine("        catch (global::System.AggregateException)");
       builder.AppendLine("        {");

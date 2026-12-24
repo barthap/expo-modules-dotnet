@@ -1,3 +1,4 @@
+using System.Globalization;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 
@@ -381,7 +382,8 @@ public sealed partial class ExpoModulesGenerator
           item.Payload.Type.ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat),
           item.Codec,
           item.Kinds,
-          gate);
+          gate,
+          GetUnionPayloadTest(item, scratch));
     }).ToArray();
     analysis.Model = new ExpoGeneratedUnionCodecModel(
         $"{SanitizeIdentifier(union.Name)}UnionCodec_{EncodeTypeIdentity(unionTypeName)}",
@@ -530,6 +532,142 @@ public sealed partial class ExpoModulesGenerator
     }
 
     return ExpoJavaScriptKinds.None;
+  }
+
+  private const string UnionCaseProbeName = "global::Expo.ModulesCore.Codecs.UnionCaseProbe";
+
+  // The text that the tests of string payloads share. The first test that needs the string reads it.
+  private const string UnionTextExpression = "(__expoText ??= value.AsString())";
+
+  // @ref docs/specs/modules-core-codecs.md "Union Cases Are Tested Before They Are Attempted"
+  // A C# bool expression over the union Decode locals that is false only for a value that the
+  // payload codec refuses, or the empty string when no such test is cheap. Each test reads what the
+  // codec reads, as the codec does, so it never refuses a value that the codec accepts. A dictionary
+  // has no test, because an array decodes as a dictionary and a test that refused it would change the
+  // case that wins.
+  private static string GetUnionPayloadTest(UnionCaseCandidate item, ExpoCodecCollector codecs)
+  {
+    var type = item.Payload.Type;
+    var name = type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
+
+    if (IsUnionType(type))
+    {
+      return GetNestedUnionTest(name, codecs);
+    }
+
+    if (type.TypeKind == TypeKind.Enum)
+    {
+      return UsesNumberEnumRepresentation(type, null)
+          ? GetNumberEnumTest((INamedTypeSymbol)type)
+          : GetStringEnumTest(name, codecs);
+    }
+
+    switch (name)
+    {
+      case "global::System.Uri":
+        return $"global::System.Uri.TryCreate({UnionTextExpression}, global::System.UriKind.Absolute, out _)";
+      case "global::System.Guid":
+        return $"global::System.Guid.TryParse({UnionTextExpression}, out _)";
+      case "global::System.DateTimeOffset":
+        return $"global::System.DateTimeOffset.TryParse({UnionTextExpression}, global::System.Globalization.CultureInfo.InvariantCulture, global::System.Globalization.DateTimeStyles.RoundtripKind, out _)";
+      case "global::System.TimeSpan":
+        return $"global::System.TimeSpan.TryParse({UnionTextExpression}, global::System.Globalization.CultureInfo.InvariantCulture, out _)";
+      case TypedArrayMetadataName:
+        return $"{UnionCaseProbeName}.IsTypedArray(value, runtime, context)";
+      case DataViewMetadataName:
+        return $"{UnionCaseProbeName}.IsDataView(value, runtime, context)";
+    }
+
+    if (IsTypedArrayKindName(name))
+    {
+      // The member of TypedArrayKind has the name of the view type.
+      return $"{UnionCaseProbeName}.IsTypedArray(value, runtime, context, global::Expo.ModulesCore.TypedArrayKind.{type.Name})";
+    }
+
+    if (type is INamedTypeSymbol { IsTupleType: true })
+    {
+      var tuple = codecs.Tuples.FirstOrDefault(model => model.TupleTypeName == item.Codec.ValueTypeName);
+      if (tuple is null)
+      {
+        return string.Empty;
+      }
+
+      return tuple.IsLabeled ? GetRequiredPropertiesTest(tuple.Elements.Values) : $"{UnionCaseProbeName}.IsArray(value, runtime, context)";
+    }
+
+    if (codecs.Records.FirstOrDefault(model => model.RecordTypeName == name) is { } record)
+    {
+      return GetRequiredPropertiesTest(record.Fields.Values);
+    }
+
+    return type is INamedTypeSymbol named &&
+        named.ConstructedFrom.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat) == "global::System.Collections.Generic.IReadOnlyList<T>"
+        ? $"{UnionCaseProbeName}.IsArray(value, runtime, context)"
+        : string.Empty;
+  }
+
+  // The record codec throws on the first required property that reads as undefined, in field order.
+  // A property that is optional, nullable, or defaulted accepts undefined, so it is not tested.
+  private static string GetRequiredPropertiesTest(IReadOnlyList<ExpoGeneratedRecordFieldModel> fields)
+  {
+    var names = fields
+        .Where(field => field.Kind == ExpoRecordFieldKind.Required)
+        .Select(field => $"\"{EscapeString(field.JavaScriptName)}\"")
+        .ToArray();
+    return names.Length == 0 ? string.Empty : $"{UnionCaseProbeName}.HasProperties(value, {string.Join(", ", names)})";
+  }
+
+  // The string enum codec is a switch over the declared strings.
+  private static string GetStringEnumTest(string enumTypeName, ExpoCodecCollector codecs)
+  {
+    var model = codecs.Enums.FirstOrDefault(item => item.EnumTypeName == enumTypeName);
+    if (model is null || model.Members.Values.Count == 0)
+    {
+      return string.Empty;
+    }
+
+    var strings = model.Members.Values.Select(member => $"\"{EscapeString(member.JavaScriptName)}\"");
+    return $"{UnionTextExpression} is {string.Join(" or ", strings)}";
+  }
+
+  // The number enum codec accepts a whole number in range only when Enum.IsDefined holds, so the
+  // test lists each declared value once. The integer gate of the case runs before the test.
+  private static string GetNumberEnumTest(INamedTypeSymbol enumType)
+  {
+    var values = GetEnumMembers(enumType)
+        .Select(member => Convert.ToDouble(member.Field.ConstantValue, CultureInfo.InvariantCulture))
+        .Distinct()
+        .Select(number => number.ToString("R", CultureInfo.InvariantCulture) + "d")
+        .ToArray();
+    return values.Length == 0 ? string.Empty : $"__expoNumber is {string.Join(" or ", values)}";
+  }
+
+  // The nested codec accepts a value only through one of its cases, so the test passes when one case
+  // passes its kind, its integer gate, and its own test. A case that takes every kind, or a union
+  // where no case has a gate or a test, has no test that could refuse a value.
+  private static string GetNestedUnionTest(string unionTypeName, ExpoCodecCollector codecs)
+  {
+    var union = codecs.Unions.FirstOrDefault(model => model.UnionTypeName == unionTypeName);
+    if (union is null)
+    {
+      return string.Empty;
+    }
+
+    var parts = new List<string>();
+    var refines = false;
+    foreach (var unionCase in union.Cases.Values)
+    {
+      if (unionCase.Kinds == ExpoJavaScriptKinds.All)
+      {
+        return string.Empty;
+      }
+
+      var condition = GetUnionKindCondition(unionCase);
+      refines |= unionCase.IntegerGate.Length > 0 || unionCase.PayloadTest.Length > 0;
+      parts.Add(unionCase.PayloadTest.Length == 0 ? $"({condition})" : $"({condition}) && ({unionCase.PayloadTest})");
+    }
+
+    return refines ? string.Join(" || ", parts) : string.Empty;
   }
 
   private sealed record IntegerRange(string Min, string Max, bool ExclusiveMax, decimal Low, decimal High);

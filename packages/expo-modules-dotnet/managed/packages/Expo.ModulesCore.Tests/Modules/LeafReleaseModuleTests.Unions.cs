@@ -1,3 +1,4 @@
+using System.Runtime.ExceptionServices;
 using Xunit;
 
 namespace Expo.ModulesCore.Tests.Modules;
@@ -65,8 +66,8 @@ public sealed partial class LeafReleaseModuleTests
         leaf.ReadString("[us.describeAddress('https://expo.dev/x'), us.describeAddress('hello')].join('|')"));
   }
 
-  // Records are picked by a decode attempt, so the record with more required fields goes first,
-  // and a value that fits neither reports the last attempt's failure as the cause.
+  // Records are picked by their required properties, so the record with more required fields goes
+  // first, and a value that fits neither reports the last attempt's failure as the cause.
   [Fact]
   public void RecordsArePickedByTheirFields()
   {
@@ -289,5 +290,131 @@ public sealed partial class LeafReleaseModuleTests
     Assert.Equal(1u, leaf.Fixture.Counters.LongLivedArrayBuffersReleased);
 
     Assert.Equal("buffer:2", leaf.ReadString("us.describeStrict(new ArrayBuffer(2))"));
+  }
+
+  // Evaluates the expression and counts the managed exceptions that the JavaScript thread throws
+  // while it runs, caught or not. Other tests run at the same time, so the handler counts only the
+  // thread of the evaluation.
+  private static (string Result, int Exceptions) ReadCountingExceptions(LeafReleaseFixture leaf, string expression)
+  {
+    return leaf.Fixture.Runtime.Execute(_ =>
+    {
+      var thread = Environment.CurrentManagedThreadId;
+      var exceptions = 0;
+      void Count(object? sender, FirstChanceExceptionEventArgs args)
+      {
+        if (Environment.CurrentManagedThreadId == thread)
+        {
+          exceptions++;
+        }
+      }
+
+      AppDomain.CurrentDomain.FirstChanceException += Count;
+      try
+      {
+        using var result = leaf.Fixture.Evaluate(expression, "leaf-release-count.js");
+        return (result.AsString(), exceptions);
+      }
+      finally
+      {
+        AppDomain.CurrentDomain.FirstChanceException -= Count;
+      }
+    });
+  }
+
+  // A case that the codec cannot take is refused by a test, so a valid call pays for no thrown and
+  // caught exception.
+  [Theory]
+  [InlineData("us.describeAddress('hello')", "text:hello")]
+  [InlineData("us.describeShape({ x: 1, y: 2 })", "dot:1,2")]
+  [InlineData("us.describeItems({ name: 'a' })", "named:a")]
+  [InlineData("us.describeLevel(3)", "number")]
+  [InlineData("us.describeMoment('1.02:03:04')", "length")]
+  [InlineData("us.describeMoment('2026-12-24T10:00:00Z')", "moment")]
+  [InlineData("us.describeMoment('hello')", "text")]
+  [InlineData("us.describePart(new Uint8Array(1))", "bytes")]
+  [InlineData("us.describePart(new DataView(new ArrayBuffer(1)))", "frame")]
+  [InlineData("us.describePart({ title: 'a' })", "note:a:null:3")]
+  [InlineData("us.describePart({ name: 'a' })", "named")]
+  [InlineData("us.describePlace('hello')", "text")]
+  [InlineData("us.describePlace({ name: 'a' })", "named")]
+  public void ARefusedCaseThrowsNoException(string call, string expected)
+  {
+    using var leaf = LeafReleaseFixture.Create();
+    leaf.Run(ScenarioSetup);
+
+    var (result, exceptions) = ReadCountingExceptions(leaf, call);
+
+    Assert.Equal(expected, result);
+    Assert.Equal(0, exceptions);
+  }
+
+  // A test never refuses a value that its codec accepts, so each of these keeps the case that it
+  // decoded before the tests existed.
+  [Theory]
+  [InlineData("us.describeMap([1, 2])", "map")]
+  [InlineData("us.describeLevel(1)", "level")]
+  [InlineData("us.describeLevel(2.5)", "number")]
+  [InlineData("us.describePart([1, 2])", "pair")]
+  [InlineData("us.describePlace('https://expo.dev')", "place")]
+  [InlineData("us.describePlace({ x: 1, y: 2 })", "place")]
+  [InlineData("us.describeShape(Object.create({ x: 1, y: 1, radius: 2 }))", "round:2")]
+  [InlineData("us.describeShape(new Proxy({}, { get: (t, k) => ({ x: 1, y: 1, radius: 2 })[k], has: () => false }))", "round:2")]
+  [InlineData("us.describeItems(new Proxy([1, 2], {}))", "items:1,2")]
+  // The test host has no class syntax, so the subclass comes from Reflect.construct.
+  [InlineData("us.describeItems(Reflect.construct(Array, [1, 2], function Sub() {}))", "items:1,2")]
+  public void ATestNeverRefusesAValueThatTheCodecAccepts(string call, string expected)
+  {
+    using var leaf = LeafReleaseFixture.Create();
+    leaf.Run(ScenarioSetup);
+
+    Assert.Equal(expected, leaf.ReadString(call));
+  }
+
+  // The test runs inside the attempt, so a getter that throws fails that case and not the call.
+  [Fact]
+  public void AGetterThatThrowsDuringATestMovesToTheNextCase()
+  {
+    using var leaf = LeafReleaseFixture.Create();
+    leaf.Run(ScenarioSetup);
+
+    Assert.Equal(
+        "dot:1,2",
+        leaf.ReadString("us.describeShape({ x: 1, y: 2, get radius() { throw new Error('no'); } })"));
+  }
+
+  [Fact]
+  public void AGetterRunsInTheTestAndInTheDecode()
+  {
+    using var leaf = LeafReleaseFixture.Create();
+    leaf.Run(ScenarioSetup);
+
+    Assert.Equal(
+        "round:2:2",
+        leaf.ReadString(
+            "(() => { let n = 0; const r = us.describeShape({ get x() { n++; return 1; }, y: 1, radius: 2 }); return `${r}:${n}`; })()"));
+  }
+
+  // Without an Array.isArray function the list test passes, so the codec decides as it did before.
+  [Fact]
+  public void AMissingIsArrayFunctionLeavesTheDecisionToTheCodec()
+  {
+    using var leaf = LeafReleaseFixture.Create();
+    leaf.Run(ScenarioSetup);
+
+    Assert.Equal(
+        "items:1|named:a",
+        leaf.ReadString(
+            """
+            (() => {
+              const original = Array.isArray;
+              Array.isArray = undefined;
+              try {
+                return [us.describeItems([1]), us.describeItems({ name: 'a' })].join('|');
+              } finally {
+                Array.isArray = original;
+              }
+            })()
+            """));
   }
 }

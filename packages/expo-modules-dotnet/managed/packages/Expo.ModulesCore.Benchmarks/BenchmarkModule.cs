@@ -28,8 +28,8 @@ public abstract record BenchMixed
   public sealed record Flag(bool Value) : BenchMixed;
 }
 
-// The typed array case comes first, so a record argument fails the TypedArray attempt before it
-// decodes as the record case. The case shows what that failed attempt costs.
+// The typed array case comes first, so a record argument is refused by the typed array test before
+// it decodes as the record case. The case shows what that refused case costs.
 [Union]
 public abstract record BenchSamplesOrRecord
 {
