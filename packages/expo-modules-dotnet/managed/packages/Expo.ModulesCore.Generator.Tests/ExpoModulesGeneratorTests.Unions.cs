@@ -207,6 +207,7 @@ public sealed partial class ExpoModulesGeneratorTests
     Assert.Equal(
         $"Union 'Expo.TestModules.Choice' cases '{first}' and '{second}' have the same payload type '{payload}'",
         result.GeneratorDiagnostics!.Single().GetMessage());
+    Assert.Equal(second, LocationText(result.GeneratorDiagnostics!.Single()));
   }
 
   // Only provable overlap is an error: each row is a later case that the earlier case always takes
@@ -232,6 +233,7 @@ public sealed partial class ExpoModulesGeneratorTests
     Assert.Equal(
         $"Union 'Expo.TestModules.Choice' case '{later}' is unreachable: case '{earlier}' declared before it always takes its values first",
         result.GeneratorDiagnostics!.Single().GetMessage());
+    Assert.Equal(later, LocationText(result.GeneratorDiagnostics!.Single()));
   }
 
   // Each later case here is reachable for some JavaScript value, so reporting it would reject a
@@ -360,16 +362,42 @@ public sealed partial class ExpoModulesGeneratorTests
     Assert.DoesNotContain("JavaScriptValueKind.Undefined", codec, StringComparison.Ordinal);
   }
 
+  // Generated bindings use no reflection, dynamic dispatch, or boxed argument arrays. One provider
+  // holds every kind of codec and member, so a forbidden text anywhere in it fails this test. The
+  // shared object class legitimately writes typeof(), so the codecs are checked for it separately.
   [Fact]
-  public void GeneratorUnionCodecsAvoidReflection()
+  public void GeneratedProviderAvoidsReflection()
   {
-    var result = GeneratorTestHost.Run(ModuleSource(PayloadUnion, "[JS] public Payload Echo(Payload value) => value;"));
+    var result = GeneratorTestHost.Run(ModuleSource(
+        PayloadUnion + " " + DigestAlgorithmSource + " public sealed record Options(string Label, int Count); " +
+        "[ExpoSharedObject] public sealed partial class Hasher : SharedObject { [JS] public int Size() => 1; } " +
+        "[ExpoModule(\"Second\", Classes = new[] { typeof(Hasher) })] public sealed partial class SecondModule { }",
+        "[JS] public Payload Echo(Payload value) => value; " +
+        "[JS] public DigestAlgorithm Algorithm(DigestAlgorithm value) => value; " +
+        "[JS] public Options Configure(Options value) => value; " +
+        "[JS] public int Call(Func<int, int> callback) => callback(1); " +
+        "[JS] public object? Any(object? value) => value; " +
+        "[JS] [Constant] public int Count => 1; " +
+        "[Event] public partial Func<string, Task> OnStatus { get; }"));
 
-    var codec = UnionCodecText(GeneratedText(result), "Payload");
-    foreach (var forbidden in new[] { "GetType(", "typeof(", "MethodInfo", "Activator", "DynamicInvoke", "object?[]", "(object)" })
+    Assert.Empty(GeneratorDiagnosticIds(result));
+    AssertNoCompilerDiagnostics(result);
+    var text = GeneratedText(result);
+    Assert.Contains("private readonly struct PayloadUnionCodec_", text, StringComparison.Ordinal);
+    Assert.Contains($"private readonly struct {DigestAlgorithmCodec} :", text, StringComparison.Ordinal);
+    Assert.Contains($"private readonly struct {RecordCodecName("Options", "global::Expo.TestModules.Options")} :", text, StringComparison.Ordinal);
+    Assert.Contains($"private static class {DelegateCodecName("global::System.Func<int, int>")}", text, StringComparison.Ordinal);
+
+    foreach (var forbidden in new[]
     {
-      Assert.DoesNotContain(forbidden, codec, StringComparison.Ordinal);
+      "GetType(", "System.Reflection", "MethodInfo", "Activator", "DynamicInvoke", "MakeGenericType", "Type.GetType",
+      "Enum.TryParse", "Enum.IsDefined", "Enum.GetName", "dynamic ", "Json", "object?[]", "(object)",
+    })
+    {
+      Assert.DoesNotContain(forbidden, text, StringComparison.Ordinal);
     }
+    Assert.DoesNotContain("typeof(", UnionCodecText(text, "Payload"), StringComparison.Ordinal);
+    Assert.DoesNotContain("typeof(", EnumCodecText(text, "DigestAlgorithm"), StringComparison.Ordinal);
   }
 
   // An integer case before a later number case takes only whole numbers its type holds; the last
@@ -438,7 +466,8 @@ public sealed partial class ExpoModulesGeneratorTests
   public void GeneratorEmitsEachUnionCodecOncePerProvider()
   {
     var result = GeneratorTestHost.Run(ModuleSource(
-        PayloadUnion + " public sealed record Holder(Payload Content);",
+        PayloadUnion + " public sealed record Holder(Payload Content); " +
+        OtherModuleSource("[JS] public Payload D(Payload value) => value;"),
         "[JS] public Payload A(Payload value) => value; [JS] public int B(IReadOnlyList<Payload> values) => 0; [JS] public int C(Holder holder) => 0;"));
 
     Assert.Empty(GeneratorDiagnosticIds(result));

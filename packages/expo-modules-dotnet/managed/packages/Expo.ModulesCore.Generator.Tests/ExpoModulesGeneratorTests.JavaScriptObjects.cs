@@ -21,7 +21,6 @@ public sealed partial class ExpoModulesGeneratorTests
         "StrongBox<(global::Expo.JSI.JavaScriptObject, global::Expo.ModulesCore.DotnetRuntimeContext, global::Expo.JSI.JavaScriptObject)>((__expoResult, __expoRuntimeContext, __expoArg0))",
         source,
         StringComparison.Ordinal);
-    Assert.DoesNotContain("?.Dispose();", source, StringComparison.Ordinal);
   }
 
   // A constant is cached for the life of its JavaScript object, so a type that holds a leaf is

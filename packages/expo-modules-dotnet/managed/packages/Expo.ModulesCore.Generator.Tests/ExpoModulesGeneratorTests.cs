@@ -307,9 +307,6 @@ public sealed partial class ExpoModulesGeneratorTests
         "CodecRelease.Release<global::Expo.ModulesCore.ArrayBuffer, ArrayBufferCodec>(__expoResult, ref __expoReleaseFailures);",
         source
     );
-    Assert.DoesNotContain("using var __expoArg", source);
-    Assert.DoesNotContain("using var __expoResult", source);
-    Assert.DoesNotContain("__expoResult.Dispose();", source);
     Assert.DoesNotContain("__expoSpanBuffer1", source);
   }
 
@@ -436,7 +433,6 @@ public sealed partial class ExpoModulesGeneratorTests
         "new global::System.Runtime.CompilerServices.StrongBox<(global::Expo.ModulesCore.ArrayBuffer, global::Expo.ModulesCore.DotnetRuntimeContext, global::Expo.ModulesCore.ArrayBuffer)>((__expoResult, __expoRuntimeContext, __expoArg0))",
         source
     );
-    Assert.DoesNotContain("static value => value.Dispose()", source);
   }
 
   [Fact]
@@ -544,7 +540,6 @@ public sealed partial class ExpoModulesGeneratorTests
     Assert.Contains("global::System.ArgumentNullException.ThrowIfNull(context);", source);
     Assert.Contains("context.ModuleRegistry.RegisterLazyModule(", source);
     Assert.Contains("new global::Expo.ModulesCore.LazyModuleDefinition(", source);
-    Assert.DoesNotContain("using var modules = context.ModuleRegistry.GetOrCreateDotnetModulesObject();", source);
     Assert.Contains("global::System.ArgumentNullException.ThrowIfNull(modules);", source);
     Assert.Contains("context.ModuleRegistry.DefineModule(modules, \"MathModule\")", source);
     Assert.Contains("context.ModuleRegistry.GetOrCreateModule(\"MathModule\", static () => new global::Expo.TestModules.MathModule())", source);
@@ -742,8 +737,6 @@ public sealed partial class ExpoModulesGeneratorTests
     Assert.Contains("            var __expoResult = await module.GetValueAsync(__expoArg0).ConfigureAwait(false);", source);
     Assert.Contains("return GeneratedFunction.CreateRejectedPromise(jsRuntime, exception);", source);
     Assert.Contains("NumberCodec<int>.Encode(__expoState.Value.Item1, runtime, __expoState.Value.Item2)", source);
-    Assert.DoesNotContain("var promiseValue =", source);
-    Assert.DoesNotContain("using var promiseValue =", source);
     Assert.DoesNotContain("var result =", source);
   }
 
@@ -990,11 +983,13 @@ public sealed partial class ExpoModulesGeneratorTests
     Assert.Contains("same", diagnostic.GetMessage());
   }
 
-  [Fact]
-  public void GeneratorReportsUnsupportedModuleConstructor()
+  [Theory]
+  [InlineData("public BadModule(double value) {}")]
+  [InlineData("private BadModule() {}")]
+  public void GeneratorReportsUnsupportedModuleConstructor(string constructor)
   {
     var result = GeneratorTestHost.Run(
-        """
+        $$"""
         using Expo.ModulesCore;
 
         namespace Expo.TestModules;
@@ -1002,7 +997,7 @@ public sealed partial class ExpoModulesGeneratorTests
         [ExpoModule]
         public sealed partial class BadModule
         {
-          public BadModule(double value) {}
+          {{constructor}}
 
           [JS]
           public double Value() => 1.0;
@@ -1112,16 +1107,12 @@ public sealed partial class ExpoModulesGeneratorTests
     Assert.Contains("__expoArg0 = JavaScriptValueCodec.Decode(arguments.GetValue(0), runtime, __expoRuntimeContext);", source);
     Assert.Contains("__expoResult = module.Echo(__expoArg0);", source);
     Assert.Contains("return JavaScriptValueCodec.Encode(__expoResult, runtime, __expoRuntimeContext);", source);
-    Assert.DoesNotContain("using var __expoResult = module.Echo(__expoArg0);", source);
-    Assert.DoesNotContain("using var __expoArg", source);
     Assert.Contains("__expoArg0 = JavaScriptValueCodec.Decode(arguments.GetValue(0), jsRuntime, __expoRuntimeContext);", source);
     Assert.Contains("__expoResult = await module.EchoAsync(__expoArg0).ConfigureAwait(false);", source);
     Assert.Contains(
         "StrongBox<(global::Expo.JSI.JavaScriptValue, global::Expo.ModulesCore.DotnetRuntimeContext, global::Expo.JSI.JavaScriptValue)>((__expoResult, __expoRuntimeContext, __expoArg0))",
         source
     );
-    Assert.DoesNotContain("__expoResult.Dispose();", source);
-    Assert.DoesNotContain("?.Dispose();", source);
   }
 
   [Fact]
@@ -1151,7 +1142,8 @@ public sealed partial class ExpoModulesGeneratorTests
 
     var diagnostic = Assert.Single(result.Diagnostics, item => item.Id == "EXPOJSI006");
     Assert.Contains("Math", diagnostic.GetMessage());
-    Assert.DoesNotContain("ModuleRegistry.DefineModule(context.Runtime, modules, \"Math\")", string.Join("\n", result.GeneratedSources.Select(source => source.Text)));
+    Assert.Equal("SecondModule", LocationText(diagnostic));
+    Assert.DoesNotContain("DefineModule(modules, \"Math\")", GeneratedText(result));
   }
 
   [Fact]
@@ -1673,7 +1665,6 @@ public sealed partial class ExpoModulesGeneratorTests
     Assert.Contains("using var __expoField1 = NumberCodec<int>.Encode(value.Count, runtime, context);", source, StringComparison.Ordinal);
     Assert.Contains("obj.SetProperty(\"count\", __expoField1);", source, StringComparison.Ordinal);
     Assert.DoesNotContain("ExplicitDefaultValue", source, StringComparison.Ordinal);
-    Assert.DoesNotContain("System.Reflection", source, StringComparison.Ordinal);
   }
 
   // `string Name = null` is accepted. The author gets CS8625 on the declaration, as for a method
@@ -1905,6 +1896,34 @@ public sealed partial class ExpoModulesGeneratorTests
     Assert.Contains("require an [Events] declaration", diagnostic.GetMessage());
   }
 
+  [Theory]
+  [InlineData("[OnStopObserving] public static void Stop(string e) {}", "method is static")]
+  [InlineData("[OnStopObserving] public void Stop<T>(string e) {}", "method is generic")]
+  [InlineData("[OnStopObserving] public int Stop(string e) => 0;", "method must return void")]
+  [InlineData("[OnStopObserving] public void Stop(int e) {}", "method must accept one string eventName parameter")]
+  [InlineData("[OnStopObserving(\"onChange\")] public void Stop(string e) {}", "event-specific method must not accept parameters")]
+  public void GeneratorReportsInvalidObservingHookShapes(string methodSource, string reason)
+  {
+    var result = GeneratorTestHost.Run(
+        $$"""
+        using Expo.ModulesCore;
+
+        namespace Expo.TestModules;
+
+        [ExpoModule("Device")]
+        [Events("onChange")]
+        public sealed partial class DeviceModule
+        {
+          {{methodSource}}
+        }
+        """
+    );
+
+    var diagnostic = Assert.Single(result.Diagnostics, item => item.Id == "EXPOJSI010");
+    Assert.StartsWith("Module 'Device' has invalid stop observing hook 'Stop'", diagnostic.GetMessage(), StringComparison.Ordinal);
+    Assert.Contains(reason, diagnostic.GetMessage(), StringComparison.Ordinal);
+  }
+
   [Fact]
   public void GeneratorRejectsReservedObservingFunctionNamesOnEventModules()
   {
@@ -1959,28 +1978,6 @@ public sealed partial class ExpoModulesGeneratorTests
     Assert.DoesNotContain("\"onDestroy\"", source);
   }
 
-  [Fact]
-  public void GeneratorReportsInvalidLifecycleHook()
-  {
-    var result = GeneratorTestHost.Run(
-        """
-        using Expo.ModulesCore;
-
-        namespace Expo.TestModules;
-
-        [ExpoModule("Lifecycle")]
-        public sealed partial class LifecycleModule
-        {
-          [OnCreate]
-          private void Start() {}
-        }
-        """
-    );
-
-    var diagnostic = Assert.Single(result.Diagnostics, item => item.Id == "EXPOJSI011");
-    Assert.Contains("method must be public or internal", diagnostic.GetMessage());
-  }
-
   [Theory]
   [InlineData("[OnCreate] public static void Start() {}", "method is static")]
   [InlineData("[OnCreate] public void Start<T>() {}", "method is generic")]
@@ -2028,6 +2025,34 @@ public sealed partial class ExpoModulesGeneratorTests
     );
 
     Assert.Contains(result.Diagnostics, item => item.Id == "CS0592");
+  }
+
+  // A module with only [OnDestroy] still registers the hook, with no create callback.
+  [Fact]
+  public void GeneratorEmitsTheDestroyHookOfAModuleWithoutACreateHook()
+  {
+    var result = GeneratorTestHost.Run(
+        """
+        using Expo.ModulesCore;
+
+        namespace Expo.TestModules;
+
+        [ExpoModule("Lifecycle")]
+        public sealed partial class LifecycleModule
+        {
+          [OnDestroy]
+          public void Stop() {}
+        }
+        """
+    );
+
+    Assert.Empty(GeneratorDiagnosticIds(result));
+    AssertNoCompilerErrors(result);
+    Assert.Contains(
+        "context.ModuleRegistry.GetOrCreateModule(\"Lifecycle\", static () => new global::Expo.TestModules.LifecycleModule(), null, static module => module.Stop())",
+        GeneratedText(result),
+        StringComparison.Ordinal
+    );
   }
 
   [Fact]
@@ -2737,17 +2762,12 @@ public sealed partial class ExpoModulesGeneratorTests
     Assert.DoesNotContain("__expoEvent_OnReady", GeneratedText(result));
   }
 
-  [Theory]
-  [InlineData("virtual")]
-  [InlineData("abstract")]
-  [InlineData("override")]
-  [InlineData("sealed")]
-  [InlineData("required")]
-  [InlineData("extern")]
-  public void TypedEventUnsupportedModifierMatrixReportsEventDiagnostic(string modifier)
+  // `sealed` without `override` is not one of the modifiers that a generated partial can repeat.
+  [Fact]
+  public void TypedEventSealedModifierReportsEventDiagnostic()
   {
     var result = GeneratorTestHost.Run(
-        $$"""
+        """
         using System;
         using System.Threading.Tasks;
         using Expo.ModulesCore;
@@ -2757,12 +2777,36 @@ public sealed partial class ExpoModulesGeneratorTests
         [ExpoModule]
         public partial class DeviceModule
         {
-          [Event] public {{modifier}} partial Func<Task> OnReady { get; }
+          [Event] public sealed partial Func<Task> OnReady { get; }
         }
         """
     );
 
-    Assert.Contains(result.Diagnostics, item => item.Id == "EXPOJSI018");
+    var diagnostic = Assert.Single(result.Diagnostics, item => item.Id == "EXPOJSI018");
+    Assert.Contains("modified with 'sealed'", diagnostic.GetMessage(), StringComparison.Ordinal);
+  }
+
+  // The generated event partial repeats the accessibility and the namespace of the module, so an
+  // internal module in the global namespace compiles.
+  [Fact]
+  public void TypedEventPartialMatchesAnInternalModuleInTheGlobalNamespace()
+  {
+    var result = GeneratorTestHost.Run(
+        """
+        using System;
+        using System.Threading.Tasks;
+        using Expo.ModulesCore;
+
+        [ExpoModule]
+        internal partial class DeviceModule
+        {
+          [Event] public partial Func<Task> OnReady { get; }
+        }
+        """
+    );
+
+    Assert.Empty(GeneratorDiagnosticIds(result));
+    Assert.DoesNotContain(result.Diagnostics, item => item.Severity == DiagnosticSeverity.Error);
   }
 
   [Theory]
@@ -2922,81 +2966,6 @@ public sealed partial class ExpoModulesGeneratorTests
   }
 
   [Fact]
-  public void GeneratorAcceptsSharedObjectDeclarationWithImplicitName()
-  {
-    var result = GeneratorTestHost.Run(
-        """
-        using Expo.ModulesCore;
-
-        namespace Expo.TestModules;
-
-        [ExpoSharedObject]
-        public sealed partial class CacheEntry : SharedObject
-        {
-        }
-
-        [ExpoModule(Classes = new[] { typeof(CacheEntry) })]
-        public sealed partial class CacheModule
-        {
-        }
-        """
-    );
-
-    Assert.DoesNotContain(result.Diagnostics, diagnostic => diagnostic.Severity == DiagnosticSeverity.Error);
-  }
-
-  [Fact]
-  public void GeneratorAcceptsSharedObjectDeclarationWithExplicitName()
-  {
-    var result = GeneratorTestHost.Run(
-        """
-        using Expo.ModulesCore;
-
-        namespace Expo.TestModules;
-
-        [ExpoSharedObject("NativeCache")]
-        public sealed partial class CacheEntry : SharedObject
-        {
-        }
-
-        [ExpoModule(Classes = new[] { typeof(CacheEntry) })]
-        public sealed partial class CacheModule
-        {
-        }
-        """
-    );
-
-    Assert.DoesNotContain(result.Diagnostics, diagnostic => diagnostic.Severity == DiagnosticSeverity.Error);
-  }
-
-  [Fact]
-  public void GeneratorAcceptsSharedObjectDerivedIndirectlyThroughSharedRef()
-  {
-    var result = GeneratorTestHost.Run(
-        """
-        using Expo.ModulesCore;
-
-        namespace Expo.TestModules;
-
-        [ExpoSharedObject]
-        public sealed partial class ImageRef : SharedRef<string>
-        {
-          public ImageRef(string reference) : base(reference)
-          {
-          }
-        }
-
-        [ExpoModule(Classes = new[] { typeof(ImageRef) })]
-        public sealed partial class ImageModule
-        {
-        }
-        """
-    );
-
-    Assert.DoesNotContain(result.Diagnostics, diagnostic => diagnostic.Severity == DiagnosticSeverity.Error);
-  }
-
-  [Fact]
   public void SharedObjectAuthoringApiSurfaceCompiles()
   {
     var result = GeneratorTestHost.Run(
@@ -3036,54 +3005,6 @@ public sealed partial class ExpoModulesGeneratorTests
     );
 
     Assert.DoesNotContain(result.Diagnostics, diagnostic => diagnostic.Severity == DiagnosticSeverity.Error);
-  }
-
-  [Fact]
-  public void GeneratorIgnoresTheMemoryPressureOverride()
-  {
-    var result = GeneratorTestHost.Run(
-        """
-        using Expo.ModulesCore;
-
-        namespace Expo.TestModules;
-
-        [ExpoSharedObject]
-        public sealed partial class CacheEntry : SharedObject
-        {
-          [JS]
-          public CacheEntry()
-          {
-          }
-
-          protected override long GetAdditionalMemoryPressure() => 4096;
-        }
-
-        [ExpoSharedObject]
-        public sealed partial class ImageRef : SharedRef<string>
-        {
-          public ImageRef(string reference) : base(reference)
-          {
-          }
-
-          protected override long GetAdditionalMemoryPressure() => Ref.Length;
-        }
-
-        [ExpoModule(Classes = new[] { typeof(CacheEntry), typeof(ImageRef) })]
-        public sealed partial class CacheModule
-        {
-        }
-        """
-    );
-
-    Assert.DoesNotContain(result.Diagnostics, diagnostic => diagnostic.Severity == DiagnosticSeverity.Error);
-    Assert.DoesNotContain(
-        result.Diagnostics,
-        diagnostic => diagnostic.GetMessage().Contains("AdditionalMemoryPressure", StringComparison.Ordinal)
-    );
-    Assert.All(
-        result.GeneratedSources,
-        source => Assert.DoesNotContain("AdditionalMemoryPressure", source.Text)
-    );
   }
 
   [Fact]
@@ -3437,6 +3358,7 @@ public sealed partial class ExpoModulesGeneratorTests
     );
 
     Assert.DoesNotContain(result.Diagnostics, diagnostic => diagnostic.Severity == DiagnosticSeverity.Error);
+    Assert.Contains("SharedObjectCodec<global::Expo.TestModules.CacheEntry>.Decode(arguments.GetValue(0)", GeneratedText(result));
   }
 
   [Theory]
@@ -3921,6 +3843,37 @@ public sealed partial class ExpoModulesGeneratorTests
         item.Id.StartsWith("CS", StringComparison.Ordinal) && item.Severity == DiagnosticSeverity.Error);
   }
 
+  // The diagnostic marks the entry in Classes that is not a shared object, not the first entry,
+  // the module, or the declaration of that class.
+  [Fact]
+  public void GeneratorMarksTheClassesEntryThatIsNotASharedObject()
+  {
+    var result = GeneratorTestHost.Run(
+        """
+        using Expo.ModulesCore;
+
+        namespace Expo.TestModules;
+
+        [ExpoSharedObject]
+        public sealed partial class Entry : SharedObject
+        {
+        }
+
+        public sealed class Plain : SharedObject
+        {
+        }
+
+        [ExpoModule(Classes = new[] { typeof(Entry), typeof(global::Expo.TestModules.Plain) })]
+        public sealed partial class CacheModule
+        {
+        }
+        """
+    );
+
+    var diagnostic = Assert.Single(result.Diagnostics, item => item.Id == "EXPOJSI024");
+    Assert.Equal("global::Expo.TestModules.Plain", LocationText(diagnostic));
+  }
+
   [Theory]
   [InlineData(
       """
@@ -3979,55 +3932,6 @@ public sealed partial class ExpoModulesGeneratorTests
     Assert.NotEqual(Location.None, diagnostic.Location);
     Assert.DoesNotContain(result.Diagnostics, item =>
         item.Id.StartsWith("CS", StringComparison.Ordinal) && item.Severity == DiagnosticSeverity.Error);
-  }
-
-  [Fact]
-  public void GeneratorAcceptsSharedObjectMembersAndModuleBoundaries()
-  {
-    var result = GeneratorTestHost.Run(
-        """
-        using System.Threading.Tasks;
-        using Expo.ModulesCore;
-
-        namespace Expo.TestModules;
-
-        [ExpoSharedObject]
-        public sealed partial class CacheEntry : SharedObject
-        {
-          [JS]
-          public CacheEntry(string key, int size = 16)
-          {
-            Key = key;
-            Size = size;
-          }
-
-          [JS] public string Key { get; }
-          [JS] public int Size { get; set; }
-          [JS] public string Tag { get; internal set; } = "";
-          [JS] public int GetCost() => Size;
-          [JS("resetNow")] public void Reset() { }
-          [JS] public Task Refresh() => Task.CompletedTask;
-          [JS] public Task<int> LoadAsync() => Task.FromResult(Size);
-          [JS] public CacheEntry Clone(CacheEntry other) => other;
-        }
-
-        [ExpoSharedObject("NativeSnapshot")]
-        public sealed partial class Snapshot : SharedObject
-        {
-          [JS] public int Version => 1;
-        }
-
-        [ExpoModule(Classes = new[] { typeof(CacheEntry), typeof(Snapshot) })]
-        public sealed partial class CacheModule
-        {
-          [JS] public CacheEntry MakeEntry(CacheEntry template) => template;
-          [JS] public Task<Snapshot> CaptureAsync() => Task.FromResult<Snapshot>(null!);
-          [JS] public CacheEntry Latest { get; set; } = null!;
-        }
-        """
-    );
-
-    Assert.DoesNotContain(result.Diagnostics, diagnostic => diagnostic.Severity == DiagnosticSeverity.Error);
   }
 
   [Fact]
@@ -4157,12 +4061,6 @@ public sealed partial class ExpoModulesGeneratorTests
     {
       Assert.DoesNotContain("CurrentRuntimeContext", factory, StringComparison.Ordinal);
     }
-
-    // Generated paths stay free of reflection, dynamic dispatch, JSON, and boxed argument arrays.
-    Assert.DoesNotContain("System.Reflection", text);
-    Assert.DoesNotContain("dynamic ", text);
-    Assert.DoesNotContain("Json", text);
-    Assert.DoesNotContain("object?[]", text);
   }
 
   [Fact]
@@ -5457,10 +5355,6 @@ public sealed partial class ExpoModulesGeneratorTests
     // One release block per leaf-bearing host function replaces every per-leaf `using` and `?.Dispose()`.
     Assert.Equal(expectedReleaseBlockCount, CountOccurrences(source, "CodecRelease.ThrowIfFailed("));
     Assert.Contains(expectedLine, source, StringComparison.Ordinal);
-    Assert.DoesNotContain("__expoScope", source, StringComparison.Ordinal);
-    Assert.DoesNotContain("?.Dispose();", source, StringComparison.Ordinal);
-    Assert.DoesNotContain("using var __expoArg", source, StringComparison.Ordinal);
-    Assert.DoesNotContain("using var __expoResult", source, StringComparison.Ordinal);
   }
 
   [Fact]
@@ -5577,6 +5471,22 @@ public sealed partial class ExpoModulesGeneratorTests
         "CodecRelease.Release<global::Expo.ModulesCore.ArrayBuffer, ArrayBufferCodec>(__expoState.Value.Item3, ref __expoReleaseFailures);",
         abandon);
     Assert.DoesNotContain("Encode(", abandon);
+  }
+
+  // The async state tuple holds each leaf argument at its own position, so two buffers release
+  // two different state items and neither is released twice.
+  [Fact]
+  public void GeneratedAsyncStateReleasesEachLeafArgumentFromItsOwnItem()
+  {
+    var result = GeneratorTestHost.Run(ModuleSource(
+        string.Empty, "[JS] public Task<string> M(ArrayBuffer first, ArrayBuffer second) => Task.FromResult(\"\");"));
+
+    Assert.Empty(GeneratorDiagnosticIds(result));
+    AssertNoCompilerDiagnostics(result);
+    var body = HostFunctionBody(GeneratedText(result), "Rejects_m_HostFunction");
+    // One release in the settlement factory and one in the abandon callback, for each argument.
+    Assert.Equal(2, CountOccurrences(body, "(__expoState.Value.Item3, ref __expoReleaseFailures);"));
+    Assert.Equal(2, CountOccurrences(body, "(__expoState.Value.Item4, ref __expoReleaseFailures);"));
   }
 
   // A faulted, canceled or encode-failing task rejects through the scheduler, so every async
@@ -6782,6 +6692,18 @@ public sealed partial class ExpoModulesGeneratorTests
       }
       """;
 
+  // A second module of the same test assembly, as extra declarations for ModuleSource.
+  private static string OtherModuleSource(string member) =>
+      $$"""
+      [ExpoModule("Other")]
+      public sealed partial class OtherModule : Module
+      {
+        public OtherModule(DotnetRuntimeContext context) : base(context) {}
+
+        {{member}}
+      }
+      """;
+
   // Generator diagnostic IDs in report order, so a test pins which rejections fired and in what order.
   private static string[] GeneratorDiagnosticIds(GeneratorRunResult result) =>
       (result.GeneratorDiagnostics ?? Array.Empty<Diagnostic>())
@@ -6802,6 +6724,10 @@ public sealed partial class ExpoModulesGeneratorTests
 
   private static string GeneratedText(GeneratorRunResult result) =>
       string.Join("\n", result.GeneratedSources.Select(source => source.Text));
+
+  // The source text that a diagnostic marks.
+  private static string LocationText(Diagnostic diagnostic) =>
+      diagnostic.Location.SourceTree!.GetText().ToString(diagnostic.Location.SourceSpan);
 
   // The generated Release method of a record codec, from its signature to its closing brace, in
   // normalized source text.

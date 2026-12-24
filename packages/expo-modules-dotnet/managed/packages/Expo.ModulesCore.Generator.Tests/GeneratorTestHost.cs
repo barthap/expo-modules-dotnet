@@ -37,6 +37,12 @@ internal static class GeneratorTestHost
     );
 
     var runResult = driver.GetRunResult().Results.Single();
+    // A generator that throws gives only the warning CS8785, which a "no error" test does not see.
+    if (runResult.Exception is not null)
+    {
+      throw new InvalidOperationException($"The generator threw: {runResult.Exception}", runResult.Exception);
+    }
+
     return new GeneratorRunResult(
         outputCompilation.GetDiagnostics().Concat(generatorDiagnostics).ToArray(),
         runResult.GeneratedSources

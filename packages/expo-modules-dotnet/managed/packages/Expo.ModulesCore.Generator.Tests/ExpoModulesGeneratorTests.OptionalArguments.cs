@@ -72,6 +72,44 @@ public sealed partial class ExpoModulesGeneratorTests
     );
   }
 
+  // The JavaScript name of the class labels every argument-count error, also when it differs from
+  // the C# class name, so the message names what the caller used.
+  [Fact]
+  public void GeneratorLabelsSharedObjectArgumentCountErrorsWithTheJavaScriptClassName()
+  {
+    var result = GeneratorTestHost.Run(
+        """
+        using System.Threading.Tasks;
+        using Expo.ModulesCore;
+
+        namespace Expo.TestModules;
+
+        [ExpoModule("Optional", Classes = new[] { typeof(CacheEntry) })]
+        public sealed partial class OptionalModule
+        {
+        }
+
+        [ExpoSharedObject("NativeEntry")]
+        public sealed partial class CacheEntry : SharedObject
+        {
+          [JS] public CacheEntry(string key) { }
+          [JS] public int Read(int offset, int length = 0) => offset + length;
+          [JS] public Task<int> Load(int offset) => Task.FromResult(offset);
+          [JS] public int Size { get; set; }
+        }
+        """
+    );
+
+    Assert.Empty(GeneratorDiagnosticIds(result));
+    AssertNoCompilerErrors(result);
+    var source = GeneratedText(result);
+    Assert.Contains("GeneratedSharedObjectClass.RequireArgumentCount(\"NativeEntry\", arguments, 1, 1);", source, StringComparison.Ordinal);
+    Assert.Contains("GeneratedFunction.RequireArgumentCount(\"NativeEntry.read\", arguments, 1, 2);", source, StringComparison.Ordinal);
+    Assert.Contains("GeneratedFunction.RequireArgumentCount(\"NativeEntry.load\", arguments, 1, 1);", source, StringComparison.Ordinal);
+    Assert.Contains("GeneratedFunction.RequireArgumentCount(\"NativeEntry.size\", arguments, 0);", source, StringComparison.Ordinal);
+    Assert.Contains("GeneratedFunction.RequireArgumentCount(\"NativeEntry.size\", arguments, 1);", source, StringComparison.Ordinal);
+  }
+
   [Fact]
   public void GeneratorDecodesAnOmittedTrailingNullableParameterAsNullWithoutReadingTheArgument()
   {
