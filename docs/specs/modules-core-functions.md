@@ -461,8 +461,8 @@ JavaScript Errors", cause chain included.
   argument count or value
 - **WHEN** generated dispatch validates or decodes the arguments
 - **THEN** the generated function SHALL return a JavaScript Promise
-- **AND** the Promise SHALL reject with a JavaScript `Error` without a `code`
-  property
+- **AND** the Promise SHALL reject with a JavaScript `Error` whose `code` is
+  `ERR_UNEXPECTED`, unless the exception carries its own code
 - **AND** the validation or codec failure SHALL NOT escape as a synchronous
   JavaScript throw
 
@@ -483,8 +483,8 @@ JavaScript Errors", cause chain included.
 #### Scenario: Authored async task is canceled
 - **GIVEN** JavaScript calls a generated async function
 - **WHEN** the authored task is canceled
-- **THEN** the Promise SHALL reject with a JavaScript `Error` without a `code`
-  property
+- **THEN** the Promise SHALL reject with a JavaScript `Error` whose `code` is
+  `ERR_UNEXPECTED`, unless the exception carries its own code
 
 #### Scenario: Result encoding fails
 - **GIVEN** a generated async function's task completes
