@@ -96,7 +96,7 @@ public sealed class PublicSharedObjectRegistryTests
           () => registry.GetOrCreateJavaScriptObject(instance, registration)
       );
 
-      Assert.Contains("already been released", error.Message);
+      Assert.Equal("The shared object has already been released.", error.Message);
       Assert.Equal(tracked, fixture.Counters.OwnedValuesTracked);
       return true;
     });

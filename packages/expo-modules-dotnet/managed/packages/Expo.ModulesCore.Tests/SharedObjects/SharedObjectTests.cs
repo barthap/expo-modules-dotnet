@@ -104,7 +104,7 @@ public sealed class GeneratedSharedObjectTests
           "generated-shared-object-call-without-new.js"
       );
 
-      Assert.Contains("CounterEntry must be called with new", result.AsString());
+      Assert.Equal("CounterEntry must be called with new.", result.AsString());
       return true;
     });
   }
@@ -272,20 +272,25 @@ public sealed class GeneratedSharedObjectTests
           "const m = globalThis._expoDotnet.modules.SharedThings; " +
           "const increment = m.CounterEntry.prototype.increment; " +
           "const plain = (() => { try { increment.call({}, 1); return 'no error'; } " +
-          "catch (error) { return error.message.includes('NativeState entry for SharedObjectNativeState is missing'); } })(); " +
+          "catch (error) { return error.message; } })(); " +
           "const wrongClass = (() => { try { increment.call(new m.Sibling(), 1); return 'no error'; } " +
-          "catch (error) { return error.message.includes('CounterEntry'); } })(); " +
+          "catch (error) { return error.message; } })(); " +
           "const released = (() => { const c = new m.CounterEntry(1); c.release(); " +
           "try { increment.call(c, 1); return 'no error'; } " +
-          "catch (error) { return error.message.includes('not an active shared object'); } })(); " +
+          "catch (error) { return error.message; } })(); " +
           "const eventMethod = (() => { try { " +
           "m.CounterEntry.prototype.addListener.call(new m.Sibling(), 'change', () => {}); return 'no error'; } " +
-          "catch (error) { return error.message.includes(\"not an active 'CounterEntry'\"); } })(); " +
-          "[plain, wrongClass, released, eventMethod].join(':')",
+          "catch (error) { return error.message; } })(); " +
+          "[plain, wrongClass, released, eventMethod].join('|')",
           "generated-shared-object-receiver-rejection.js"
       );
 
-      Assert.Equal("true:true:true:true", result.AsString());
+      Assert.Equal(
+          "NativeState entry for SharedObjectNativeState is missing.|" +
+          "The shared object receiver is not a 'Expo.ModulesCore.Tests.Modules.CounterEntry' instance.|" +
+          "The JavaScript object is not an active shared object.|" +
+          "The event receiver is not an active 'CounterEntry'.",
+          result.AsString());
       return true;
     });
   }
@@ -712,7 +717,7 @@ public sealed class GeneratedSharedObjectTests
     });
     Task afterRelease = instance.EmitReadyAsync();
     var released = await Assert.ThrowsAsync<InvalidOperationException>(() => afterRelease);
-    Assert.Contains("event target has been released", released.Message);
+    Assert.Equal("The shared object event target has been released.", released.Message);
 
     fixture.Runtime.Execute(_ => { context!.Dispose(); return true; });
     await Assert.ThrowsAsync<ObjectDisposedException>(() => instance.EmitReadyAsync());
