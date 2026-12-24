@@ -540,6 +540,25 @@ public sealed partial class ExpoModulesGenerator
         return null;
       }
 
+      // @ref docs/specs/modules-core-records-and-enums.md "Invalid Records Are Build Diagnostics"
+      // A record codec holds the codecs of its fields, so a record that contains itself has no
+      // finite codec. Checked from the symbols before any field codec resolves, which has no
+      // recursion guard.
+      if (ContainsRecord(parameter.Type, typeSymbol, new HashSet<ITypeSymbol>(SymbolEqualityComparer.Default)))
+      {
+        diagnostics.Add(new ExpoDiagnosticModel(
+            ExpoModulesDiagnostics.UnsupportedRecordField.Id,
+            parameterLocation,
+            new EquatableArray<string>(new[]
+            {
+                typeSymbol.Name,
+                parameter.Name,
+                $"of type '{GetDiagnosticTypeName(parameter.Type)}' makes the record contain itself, which generated codecs do not support",
+            })
+        ));
+        return null;
+      }
+
       var property = typeSymbol.GetMembers().OfType<IPropertySymbol>()
           .FirstOrDefault(item => item.Name == parameter.Name);
       var fieldCodec = GetCodecAt(parameterLocation, parameter.Type, diagnostics, codecs);
@@ -945,7 +964,7 @@ public sealed partial class ExpoModulesGenerator
       ITypeSymbol typeSymbol,
       HashSet<ITypeSymbol> visitedTypes)
   {
-    if (!visitedTypes.Add(typeSymbol))
+    if (!TryVisit(visitedTypes, typeSymbol))
     {
       return false;
     }

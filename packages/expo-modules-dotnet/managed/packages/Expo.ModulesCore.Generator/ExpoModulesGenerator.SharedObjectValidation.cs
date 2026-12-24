@@ -205,7 +205,7 @@ public sealed partial class ExpoModulesGenerator
   private static bool TryFindNestedSharedObjectType(ITypeSymbol typeSymbol, bool includeValidClasses, HashSet<ITypeSymbol> visitedTypes, out ITypeSymbol sharedObjectType)
   {
     sharedObjectType = typeSymbol;
-    if (!visitedTypes.Add(typeSymbol) || typeSymbol is not INamedTypeSymbol namedType) return false;
+    if (!TryVisit(visitedTypes, typeSymbol) || typeSymbol is not INamedTypeSymbol namedType) return false;
     if (namedType.IsTupleType) return TryFindFirstNestedSharedObjectType(namedType.TupleElements.Select(element => element.Type), includeValidClasses, visitedTypes, out sharedObjectType);
     if (IsJavaScriptCallbackType(namedType)) return TryFindFirstNestedSharedObjectType(namedType.TypeArguments, includeValidClasses, visitedTypes, out sharedObjectType);
     if (IsDelegateType(namedType)) return TryFindFirstNestedSharedObjectType(namedType.TypeArguments, includeValidClasses, visitedTypes, out sharedObjectType);

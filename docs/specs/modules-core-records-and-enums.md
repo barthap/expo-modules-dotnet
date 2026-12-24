@@ -185,6 +185,62 @@ keep its codec's behavior for `undefined`.
 - **THEN** the call SHALL fail with the required-field error naming `count`
 - **AND** the decoded buffer SHALL be released exactly once
 
+### Requirement: Invalid Records Are Build Diagnostics
+
+The generator SHALL report `EXPOJSI007` at error severity, at the field, with
+the message `Record '<record>' field '<field>' <reason>`, for a record field
+whose type holds the record itself. The type holds the record when it is the
+record, or when any type that its codec decodes holds it: a list element, a
+dictionary value, a nullable value, a tuple element, a callback type argument, a
+union case payload, or a field of another record. The reason is `of type
+'<type>' makes the record contain itself, which generated codecs do not
+support`. A record that grows at each step, such as
+`Grow<T>(T V, Grow<IReadOnlyList<T>>? Next)`, SHALL count as containing itself
+once a field type nests type arguments 64 levels deep. Every walk over the field
+types of a record SHALL end for such a record. A generic record that holds a
+different construction of itself, such as `Box<Box<int>>`, SHALL stay valid.
+
+The generator SHALL check the field from the symbols before it resolves any
+field codec, SHALL NOT emit a codec for the record, and the using position SHALL
+report its own unsupported-type diagnostic. For a record of a referenced
+assembly, the diagnostic SHALL be at the use site. A cycle that passes through a
+`[Union]` keeps the diagnostics of `### Requirement: Named Unions Decode Cases
+In Declaration Order` (`modules-core-codecs.md`), and a cycle in a typed event
+payload keeps `EXPOJSI019`.
+
+A JavaScript object can be cyclic, and a recursive record codec would need a
+depth rule for it. Generated record codecs therefore support only records of
+finite depth.
+
+#### Scenario: A record contains itself
+- **GIVEN** a record `Node(string Name, IReadOnlyList<Node> Children)` is a
+  `[JS]` method parameter, and `Node(string Name, Node? Next)` is a `[JS]`
+  return value
+- **WHEN** the generator runs
+- **THEN** it SHALL report `EXPOJSI007` for `Children`, and for `Next`, with the
+  reason `makes the record contain itself, which generated codecs do not
+  support`
+- **AND** it SHALL NOT emit a codec for `Node`
+- **AND** the parameter and the return value SHALL report their own diagnostics
+
+#### Scenario: A record contains itself through another type
+- **GIVEN** records `A(B? X)` and `B(A? Y)`, and `C((C? P, int Q)? X)`
+- **WHEN** the generator runs on a method that uses `A` and one that uses `C`
+- **THEN** it SHALL report `EXPOJSI007` for `X` of `A`, and for `X` of `C`
+
+#### Scenario: A growing generic record
+- **GIVEN** a record `Grow<T>(T V, Grow<IReadOnlyList<T>>? Next)` is used as
+  `Grow<int>` as a parameter, a return value, a property type, and an event
+  payload
+- **WHEN** the generator runs
+- **THEN** it SHALL end and report a diagnostic for each position
+- **AND** the record SHALL report `EXPOJSI007` for `Next`
+
+#### Scenario: A generic record holds a different construction of itself
+- **GIVEN** a record `Box<T>(T Value)` and a parameter of type `Box<Box<int>>`
+- **WHEN** the generator runs
+- **THEN** it SHALL report no diagnostic and emit the codec
+
 ### Requirement: String Enums Cross As Declared JavaScript Values
 
 The effective representation of an enum at a codec position SHALL be the

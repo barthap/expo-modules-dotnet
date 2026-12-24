@@ -68,7 +68,7 @@ public sealed partial class ExpoModulesGenerator
       return UnionPayloadWalk.None;
     }
 
-    if (!path.Add(namedType))
+    if (!TryVisit(path, namedType))
     {
       return UnionPayloadWalk.Cycle;
     }
@@ -90,6 +90,41 @@ public sealed partial class ExpoModulesGenerator
     {
       path.Remove(namedType);
     }
+  }
+
+  // @ref docs/specs/modules-core-records-and-enums.md "Invalid Records Are Build Diagnostics"
+  // A record such as Grow<T>(Grow<IReadOnlyList<T>>? Next) builds a new constructed type at every
+  // step, so a walk that keeps a set of visited types never meets one twice. No valid type nests
+  // type arguments this deep, so a walk treats a deeper type as visited.
+  private const int MaxTypeNesting = 64;
+
+  private static bool TryVisit(HashSet<ITypeSymbol> visited, ITypeSymbol typeSymbol) =>
+      GetTypeNesting(typeSymbol) <= MaxTypeNesting && visited.Add(typeSymbol);
+
+  private static int GetTypeNesting(ITypeSymbol typeSymbol) => typeSymbol switch
+  {
+    INamedTypeSymbol { TypeArguments.Length: > 0 } named => 1 + named.TypeArguments.Max(GetTypeNesting),
+    IArrayTypeSymbol array => 1 + GetTypeNesting(array.ElementType),
+    _ => 0,
+  };
+
+  // True when `typeSymbol` is `record`, or any type that its codec decodes is. A type nested deeper
+  // than the limit counts: a growing generic record holds a copy of itself that is never equal.
+  private static bool ContainsRecord(ITypeSymbol typeSymbol, INamedTypeSymbol record, HashSet<ITypeSymbol> visited)
+  {
+    if (SymbolEqualityComparer.Default.Equals(typeSymbol, record))
+    {
+      return true;
+    }
+
+    if (typeSymbol is not INamedTypeSymbol namedType)
+    {
+      return false;
+    }
+
+    return GetTypeNesting(namedType) > MaxTypeNesting ||
+        (visited.Add(namedType) &&
+         GetPayloadChildTypes(namedType).Any(child => ContainsRecord(child, record, visited)));
   }
 
   // The types that the codec of `namedType` decodes: a Nullable<T> inner type, a list element, a

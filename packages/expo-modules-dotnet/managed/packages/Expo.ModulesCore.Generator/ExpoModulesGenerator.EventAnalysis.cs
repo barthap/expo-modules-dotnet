@@ -396,7 +396,7 @@ public sealed partial class ExpoModulesGenerator
       ITypeSymbol typeSymbol,
       HashSet<ITypeSymbol> visitedTypes)
   {
-    if (!visitedTypes.Add(typeSymbol))
+    if (!TryVisit(visitedTypes, typeSymbol))
     {
       return "it contains a recursive record codec";
     }
