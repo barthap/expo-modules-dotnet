@@ -200,6 +200,73 @@ public sealed class JavaScriptValueTeardownTests
     }
   }
 
+  // An asynchronous operation can end after its host is gone. Its settlement then calls through the
+  // API table of a released testhost, on a thread-pool thread. In every second round the operation
+  // ends during the release instead of after it.
+  // @ref docs/specs/hermes-testhost.md "Released Testhost Stays Readable"
+  [Fact]
+  public async Task PendingPromiseSettlesSafelyAfterTheHostIsReleased()
+  {
+    for (var round = 0; round < 100; round++)
+    {
+      var fixture = HermesRuntimeFixture.Create();
+      var runtime = fixture.Runtime;
+      var pending = new TaskCompletionSource<JavaScriptPromiseResult>();
+      var settled = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+      runtime.Execute(js =>
+      {
+        using var promise = js.CreatePromise(_ => pending.Task);
+        return true;
+      });
+      // SettleAsync runs inside SetException, so its call has returned when this task ends.
+      void End()
+      {
+        pending.SetException(new InvalidOperationException("ended late"));
+        settled.SetResult();
+      }
+
+      if (round % 2 == 0)
+      {
+        fixture.Dispose();
+        _ = Task.Run(End, TestContext.Current.CancellationToken);
+      }
+      else
+      {
+        _ = Task.Run(End, TestContext.Current.CancellationToken);
+        fixture.Dispose();
+      }
+
+      await settled.Task.WaitAsync(
+          TimeSpan.FromSeconds(30),
+          TestContext.Current.CancellationToken);
+      await AssertTaskCallsFail(runtime);
+    }
+  }
+
+  // The paused call already found the testhost and took the executor. The release must not wait for
+  // it, must let it continue, and must not free what it still uses.
+  // @ref docs/specs/hermes-testhost.md "Released Testhost Stays Readable"
+  [Fact]
+  public async Task HostReleaseLetsAPausedTaskCallReturn()
+  {
+    var fixture = HermesRuntimeFixture.Create();
+    var runtime = fixture.Runtime;
+    fixture.PauseNextBridgeCall(NativeTestHost.BridgeCallOperation.ScheduleTask);
+    var call = Task.Run(
+        () => runtime.ScheduleAsync(_ => { }, cancellationToken: CancellationToken.None),
+        TestContext.Current.CancellationToken);
+    Assert.True(fixture.WaitUntilBridgeCallBlocked());
+
+    fixture.Dispose();
+
+    // The task can still run before the queue stops. Otherwise the queue drops it or refuses it. A
+    // call that never returns gives a TimeoutException.
+    var error = await Record.ExceptionAsync(
+        () => call.WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken));
+    Assert.True(error is null or InvalidOperationException, error?.ToString());
+    await AssertTaskCallsFail(runtime);
+  }
+
   // A property read reports the same error for a wrong thread as for a teardown.
   // Only a read on the runtime thread, where it works until the preparation,
   // proves that the teardown makes it fail.

@@ -252,6 +252,34 @@ linking can reference adapter-owned bridge code directly.
 - **THEN** the fixture SHALL expose a managed `JavaScriptRuntime` backed by the
   native API table and runtime handle
 
+### Requirement: Released Testhost Stays Readable
+
+The release of a testhost runtime SHALL free the connector, the Hermes runtime,
+and the fake React Native host, and SHALL keep the testhost object readable until
+the process ends. The object holds the API table, the counters, and the gate. The
+reason: an asynchronous operation can end on another thread after the release, and
+managed code cannot report when its last copy of the API table pointer is gone.
+
+The release SHALL NOT wait for pending managed operations, because an operation
+that never ends would block it. It SHALL open the gate of the task and promise
+calls, so a paused call returns. A leak checker SHALL be able to reach each kept
+object. A call that uses the connector SHALL be safe while the release destroys
+the connector.
+
+#### Scenario: An asynchronous operation ends after the release
+- **GIVEN** a promise whose managed operation is pending
+- **WHEN** the test releases the testhost, and the operation ends on a
+  thread-pool thread during or after the release
+- **THEN** the settlement SHALL NOT use freed memory
+- **AND** a later task call SHALL fail with the error of a released runtime
+  handle
+
+#### Scenario: The testhost is released while a task call waits at the gate
+- **GIVEN** a task call that found the testhost waits at the gate
+- **WHEN** the test releases the testhost
+- **THEN** the release SHALL return, and the call SHALL complete or fail with an
+  error
+
 ### Requirement: Low-Level Test Ownership
 
 `Expo.JSI.Tests` SHALL focus on low-level runtime, value, ABI, ownership,
