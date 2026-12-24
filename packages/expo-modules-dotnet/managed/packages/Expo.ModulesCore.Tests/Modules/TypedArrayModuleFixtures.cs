@@ -645,7 +645,7 @@ public abstract record Samples
   public sealed record Text(string Value) : Samples;
 }
 
-// The TypedArray case comes first, so a record value fails the TypedArray attempt (one pre-check)
+// The TypedArray case comes first, so the TypedArray test (one pre-check) refuses a record value
 // before it decodes as the record case.
 [Union]
 public abstract record SamplesOrPoint

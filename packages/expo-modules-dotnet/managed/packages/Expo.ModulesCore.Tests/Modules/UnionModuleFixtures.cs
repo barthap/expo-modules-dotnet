@@ -69,6 +69,129 @@ public abstract record OuterChoice
   public sealed record Nested(InnerChoice Value) : OuterChoice;
 }
 
+// Two members share the value 1, so a test that lists the declared values lists it once.
+[JSEnum(EnumRepresentation.Number)]
+public enum UnionLevel
+{
+  Low = 1,
+  Lowest = 1,
+  High = 2,
+}
+
+public sealed record UnionNote(string Title, string? Detail, int Count = 3);
+
+// The dictionary case comes first and takes every object, an array included.
+[Union]
+public abstract record MapOrItems
+{
+  public sealed record Map(Dictionary<string, int> Value) : MapOrItems;
+  public sealed record Items(IReadOnlyList<int> Value) : MapOrItems;
+}
+
+[Union]
+public abstract record LevelOrNumber
+{
+  public sealed record Level(UnionLevel Value) : LevelOrNumber;
+  public sealed record Number(double Value) : LevelOrNumber;
+}
+
+// Four cases that decode a string, each by its own parse, then the plain string case.
+[Union]
+public abstract record MomentOrText
+{
+  public sealed record Id(Guid Value) : MomentOrText;
+  public sealed record Length(TimeSpan Value) : MomentOrText;
+  public sealed record Moment(DateTimeOffset Value) : MomentOrText;
+  public sealed record Text(string Value) : MomentOrText;
+}
+
+[Union]
+public abstract record PartOrNamed
+{
+  public sealed record Pair((double, double) Value) : PartOrNamed;
+  public sealed record Bytes(Uint8Array Value) : PartOrNamed;
+  public sealed record Frame(DataView Value) : PartOrNamed;
+  public sealed record Note(UnionNote Value) : PartOrNamed;
+  public sealed record Named(UnionEntry Value) : PartOrNamed;
+}
+
+[Union]
+public abstract record InnerPlace
+{
+  public sealed record Address(Uri Value) : InnerPlace;
+  public sealed record Dot(UnionPoint Value) : InnerPlace;
+}
+
+// The nested union is tested by its own cases, so a string passes only when the Uri case takes it.
+[Union]
+public abstract record PlaceOrText
+{
+  public sealed record Place(InnerPlace Value) : PlaceOrText;
+  public sealed record Text(string Value) : PlaceOrText;
+  public sealed record Named(UnionEntry Value) : PlaceOrText;
+}
+
+// The number enum is the last number case of Inner, so the enum codec rounds a fraction. A test from
+// outside that refused a fraction would change the winning case.
+[Union]
+public abstract record InnerLevel
+{
+  public sealed record Text(string Value) : InnerLevel;
+  public sealed record Level(UnionLevel Value) : InnerLevel;
+}
+
+[Union]
+public abstract record NestedLevelOrNumber
+{
+  public sealed record In(InnerLevel Value) : NestedLevelOrNumber;
+  public sealed record Num(double Value) : NestedLevelOrNumber;
+}
+
+[Union]
+public abstract record ShapeOrNamed
+{
+  public sealed record In(UnionShape Value) : ShapeOrNamed;
+  public sealed record Named(UnionEntry Value) : ShapeOrNamed;
+}
+
+// Two members of UnionHuge and UnionWide sit at the edges of their types, so the test of each
+// converts the values without a narrowing to int.
+[JSEnum(EnumRepresentation.Number)]
+public enum UnionHuge : long
+{
+  Min = long.MinValue,
+  One = 1,
+}
+
+[JSEnum(EnumRepresentation.Number)]
+public enum UnionWide : ulong
+{
+  Zero = 0,
+  Max = ulong.MaxValue,
+}
+
+[Union]
+public abstract record HugeOrNumber
+{
+  public sealed record Huge(UnionHuge Value) : HugeOrNumber;
+  public sealed record Number(double Value) : HugeOrNumber;
+}
+
+[Union]
+public abstract record WideOrNumber
+{
+  public sealed record Wide(UnionWide Value) : WideOrNumber;
+  public sealed record Number(double Value) : WideOrNumber;
+}
+
+// The Y element is nullable, so the codec accepts a value with no y.
+[Union]
+public abstract record PairOrNamed
+{
+  public sealed record Pair((int X, int? Y) Value) : PairOrNamed;
+  public sealed record Named(UnionEntry Value) : PairOrNamed;
+}
+
 public sealed record UnionSourceOptions(string Path);
 
 [Union]
@@ -214,6 +337,95 @@ public sealed partial class UnionScenariosModule
       _ => throw new ArgumentOutOfRangeException(nameof(value)),
     };
   }
+
+  [JS]
+  public string DescribeMap(MapOrItems value) => value switch
+  {
+    MapOrItems.Map => "map",
+    MapOrItems.Items => "items",
+    _ => throw new ArgumentOutOfRangeException(nameof(value)),
+  };
+
+  [JS]
+  public string DescribeLevel(LevelOrNumber value) => value switch
+  {
+    LevelOrNumber.Level => "level",
+    LevelOrNumber.Number => "number",
+    _ => throw new ArgumentOutOfRangeException(nameof(value)),
+  };
+
+  [JS]
+  public string DescribeMoment(MomentOrText value) => value switch
+  {
+    MomentOrText.Id => "id",
+    MomentOrText.Length => "length",
+    MomentOrText.Moment => "moment",
+    MomentOrText.Text => "text",
+    _ => throw new ArgumentOutOfRangeException(nameof(value)),
+  };
+
+  [JS]
+  public string DescribePart(PartOrNamed value) => value switch
+  {
+    PartOrNamed.Pair => "pair",
+    PartOrNamed.Bytes => "bytes",
+    PartOrNamed.Frame => "frame",
+    PartOrNamed.Note(var note) => $"note:{note.Title}:{note.Detail ?? "null"}:{note.Count}",
+    PartOrNamed.Named => "named",
+    _ => throw new ArgumentOutOfRangeException(nameof(value)),
+  };
+
+  [JS]
+  public string DescribePlace(PlaceOrText value) => value switch
+  {
+    PlaceOrText.Place => "place",
+    PlaceOrText.Text => "text",
+    PlaceOrText.Named => "named",
+    _ => throw new ArgumentOutOfRangeException(nameof(value)),
+  };
+
+  [JS]
+  public string DescribeNestedLevel(NestedLevelOrNumber value) => value switch
+  {
+    NestedLevelOrNumber.In(InnerLevel.Text(var text)) => $"in:text:{text}",
+    NestedLevelOrNumber.In(InnerLevel.Level(var level)) => $"in:level:{level}",
+    NestedLevelOrNumber.Num(var number) => $"num:{number.ToString(CultureInfo.InvariantCulture)}",
+    _ => throw new ArgumentOutOfRangeException(nameof(value)),
+  };
+
+  [JS]
+  public string DescribeNestedShape(ShapeOrNamed value) => value switch
+  {
+    ShapeOrNamed.In(UnionShape.Round) => "in:round",
+    ShapeOrNamed.In(UnionShape.Dot(var point)) =>
+        $"in:dot:{point.X.ToString(CultureInfo.InvariantCulture)},{point.Y.ToString(CultureInfo.InvariantCulture)}",
+    ShapeOrNamed.Named(var entry) => $"named:{entry.Name}",
+    _ => throw new ArgumentOutOfRangeException(nameof(value)),
+  };
+
+  [JS]
+  public string DescribeHuge(HugeOrNumber value) => value switch
+  {
+    HugeOrNumber.Huge(var huge) => $"huge:{huge}",
+    HugeOrNumber.Number => "number",
+    _ => throw new ArgumentOutOfRangeException(nameof(value)),
+  };
+
+  [JS]
+  public string DescribeWide(WideOrNumber value) => value switch
+  {
+    WideOrNumber.Wide(var wide) => $"wide:{wide}",
+    WideOrNumber.Number => "number",
+    _ => throw new ArgumentOutOfRangeException(nameof(value)),
+  };
+
+  [JS]
+  public string DescribePair(PairOrNamed value) => value switch
+  {
+    PairOrNamed.Pair(var pair) => $"pair:{pair.X},{(pair.Y is { } y ? y.ToString(CultureInfo.InvariantCulture) : "null")}",
+    PairOrNamed.Named => "named",
+    _ => throw new ArgumentOutOfRangeException(nameof(value)),
+  };
 
   [JS]
   public string DescribeNested(OuterChoice value)

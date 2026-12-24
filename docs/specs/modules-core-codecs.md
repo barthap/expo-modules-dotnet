@@ -717,10 +717,15 @@ for records, lists, dictionaries, tuples, the eleven typed array kinds,
 `TypedArray`, and `DataView`; every kind for `JavaScriptValue`; and the kinds of
 all cases for a nested union. An integer case that is not the last case whose
 kinds contain `Number` SHALL take only a whole number that its type holds
-exactly. Any other case SHALL be attempted through its payload codec. The first
-successful attempt SHALL win. An `AggregateException` from an attempt SHALL
-propagate. Any other exception SHALL fail the attempt and move to the next case.
-If constructing the case throws, the codec SHALL release the decoded payload and
+exactly. A case that shares the value kind with a later case SHALL first pass
+the test of `### Requirement: Union Cases Are Tested Before They Are Attempted`,
+and SHALL be skipped when it does not pass. Any other case SHALL be attempted
+through its payload codec. The first successful attempt SHALL win. An
+`AggregateException` from an attempt SHALL propagate. Any other exception, from
+the test or from the payload codec, SHALL fail the attempt and move to the next
+case. This wide rule stays because a payload can pass its test and still fail,
+for example a record with a wrong field type, and because a getter can throw
+during a test. If constructing the case throws, the codec SHALL release the decoded payload and
 rethrow. A typed event payload is only encoded, so it attempts no case.
 
 When no case takes the value, `Decode` SHALL throw `UnionCaseMismatchException`
@@ -1099,7 +1104,7 @@ not reported, as later list cases after such a record are not.
   `Range((double, double) Value)`
 - **WHEN** JavaScript passes `{ x: 1, y: 2 }` and `[1, 2]`
 - **THEN** the first SHALL decode as `Point` and the second as `Range`, because
-  the `Point` attempt fails on the missing `x`
+  the `Point` test finds no `x` in the array
 
 #### Scenario: Later tuple case is unreachable
 - **GIVEN** a union with cases `Any(IReadOnlyList<JavaScriptValue> Value)` and
@@ -1142,6 +1147,124 @@ not reported, as later list cases after such a record are not.
   the reason that the payload holds free-form values or `JavaScriptObject` in a
   list or dictionary
 - **AND** it SHALL accept `Options` and `Pair`
+
+### Requirement: Union Cases Are Tested Before They Are Attempted
+
+A generated union `Decode` SHALL test the value before it attempts a case, when
+a later case of the same union decodes the same value kind. The last case of a
+kind SHALL be attempted with no test, so that its own error is the cause of the
+mismatch error. A case that no later case shares a kind with SHALL have no test.
+Without a test, a valid call pays for one thrown and caught exception for each
+earlier case of its kind, which costs several times the call itself.
+
+A test SHALL NOT refuse a value that the payload codec accepts. It MAY pass a
+value that the codec then refuses. The tests are:
+
+- A record or a labeled tuple: no required property reads as `undefined`. The
+  test SHALL read the properties in field order and SHALL stop at the first
+  `undefined`. It SHALL read a property as the codec does and SHALL NOT ask
+  whether the property exists, because a Proxy can return a value for a
+  property that it reports as absent. A record with no required property has no
+  test.
+- `IReadOnlyList<T>` or an unlabeled tuple: `Array.isArray` does not return
+  `false`.
+- A typed array kind, `TypedArray`, or `DataView`: the prototype probe of its
+  codec.
+- `Uri`, `Guid`, `DateTimeOffset`, or `TimeSpan`: the `Try` form of the parse
+  that its codec uses, with the same arguments.
+- A string enum: the string is one of the declared strings. A number enum: the
+  number is one of the declared values. An enum with no member has no test.
+
+A nested union SHALL have no test. Its codec attempts the last case of each kind
+with no test and continues after a case that throws, so a test from outside
+would have to repeat its decode to keep the winning case.
+
+A dictionary SHALL have no test, and a record test SHALL NOT refuse an array. An
+array decodes as a dictionary, and an array that has the required properties
+decodes as a record, so such a test would change the winning case. The other
+payload types accept every ordinary value of their kind and have no test.
+
+A test SHALL run inside the attempt, so an exception from a getter or a Proxy
+fails that case only. A test and a successful attempt each read the required
+properties, so a getter on the value can run twice. A getter that returns
+another value on the second read can change the winning case. A decode path that
+reads each property once was rejected, because each record codec would then have
+two decode paths that must agree.
+
+Each `DotnetRuntimeContext` SHALL own one `Array.isArray` function for these
+tests. The first list or tuple test SHALL read it from the globals, and the
+context SHALL release it once when it is disposed. The test SHALL trust the
+function that it reads, as the typed array probes trust the prototypes. A
+function replaced after that read SHALL NOT change a test. When `Array` or
+`Array.isArray` is not a function at that read, the test SHALL pass for the life
+of the context, and the codec decides. The tests use no new ABI surface and no
+reflection.
+
+#### Scenario: A refused case throws no exception
+- **GIVEN** the unions `Address(Uri)` then `Text(string)`, `Round(Circle)` then
+  `Dot(Point)`, and `Items(IReadOnlyList<int>)` then `Named(Entry)`
+- **WHEN** JavaScript passes `'hello'`, `{ x: 1, y: 2 }`, and `{ name: 'a' }`
+- **THEN** they SHALL decode as `Text`, `Dot`, and `Named`
+- **AND** no managed exception SHALL be thrown on the JavaScript thread during
+  the calls
+
+#### Scenario: A dictionary case takes an array
+- **GIVEN** a union with cases `Map(Dictionary<string, int>)` and then
+  `Items(IReadOnlyList<int>)`
+- **WHEN** JavaScript passes `[1, 2]`
+- **THEN** it SHALL decode as `Map`
+
+#### Scenario: Optional record fields are not tested
+- **GIVEN** a union with cases `Note(UnionNote)` and then `Named(Entry)`, where
+  `record UnionNote(string Title, string? Detail, int Count = 3)`
+- **WHEN** JavaScript passes `{ title: 'a' }`
+- **THEN** it SHALL decode as `Note` with a `null` detail and a count of `3`
+
+#### Scenario: Inherited and Proxy properties pass the record test
+- **GIVEN** a union with cases `Round(Circle)` and then `Dot(Point)`
+- **WHEN** JavaScript passes an object that inherits `x`, `y`, and `radius`, and
+  a Proxy that returns them from `get` and returns `false` from `has`
+- **THEN** both SHALL decode as `Round`
+
+#### Scenario: A getter throws during a test
+- **GIVEN** the same union
+- **WHEN** JavaScript passes `{ x: 1, y: 2 }` with a `radius` getter that throws
+- **THEN** it SHALL decode as `Dot`
+
+#### Scenario: A getter runs in the test and in the decode
+- **GIVEN** the same union
+- **WHEN** JavaScript passes a value with `x`, `y`, and `radius`, where `x` is a
+  getter that counts its calls
+- **THEN** it SHALL decode as `Round`, and the count SHALL be 2
+
+#### Scenario: Enum tests accept what the codec accepts
+- **GIVEN** a union with a number enum case and then a `double` case, where two
+  members of the enum have the value `1` and one has the value `2`
+- **WHEN** JavaScript passes `1`, `3`, and `2.5`
+- **THEN** `1` SHALL decode as the enum case, and `3` and `2.5` SHALL decode as
+  the `double` case
+- **AND** no managed exception SHALL be thrown on the JavaScript thread during
+  the calls
+
+#### Scenario: A nested union decides for itself
+- **GIVEN** a union with cases `In(Inner)` and then `Num(double)`, where the
+  last number case of `Inner` is a number enum with the values `1` and `2`
+- **WHEN** JavaScript passes `1.4`
+- **THEN** it SHALL decode as `In`, because the enum codec rounds the number
+
+#### Scenario: A getter throws inside a nested union
+- **GIVEN** a union with cases `In(Shape)` and then `Named(Entry)`, where
+  `Shape` has the cases `Round(Circle)` and `Dot(Point)`
+- **WHEN** JavaScript passes `{ x: 1, y: 2, name: 'a' }` with a `radius` getter
+  that throws
+- **THEN** it SHALL decode as `In(Dot)`
+
+#### Scenario: Cases of different kinds have no test
+- **GIVEN** a union with cases `Text(string)`, `Items(IReadOnlyList<int>)`, and
+  `Flag(bool)`
+- **WHEN** the generator runs
+- **THEN** each attempt SHALL call its payload codec directly after the kind
+  condition
 
 ### Requirement: Typed Arrays And DataView Are Buffer Views
 
