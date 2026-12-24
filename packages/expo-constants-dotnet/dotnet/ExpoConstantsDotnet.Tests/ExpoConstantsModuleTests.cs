@@ -68,10 +68,7 @@ public sealed class ExpoConstantsModuleTests
         ExpoModulesProvider_ExpoConstantsDotnet.Register
     );
 
-    if (!IsSupportedDesktop())
-    {
-      return;
-    }
+    SkipOnUnsupportedPlatform();
 
     var shapes = host.Runtime.Execute(_ =>
     {
@@ -170,7 +167,7 @@ public sealed class ExpoConstantsModuleTests
   public void ManifestReturnsTheAppConfigAndReadsTheFileOnce()
   {
     using var directory = new ResourcesDirectory();
-    directory.Write("{\"name\":\"Example\",\"slug\":\"example\"}");
+    directory.Write("{\"name\":\"Zażółć 😀\",\"slug\":\"example\"}");
     using var host = CreateHost(directory.Path);
     if (!IsSupportedDesktop())
     {
@@ -182,7 +179,7 @@ public sealed class ExpoConstantsModuleTests
     directory.Delete();
     var second = ReadManifest(host);
 
-    Assert.Equal("{\"name\":\"Example\",\"slug\":\"example\"}", first);
+    Assert.Equal("{\"name\":\"Zażółć 😀\",\"slug\":\"example\"}", first);
     Assert.Equal(first, second);
   }
 
@@ -191,13 +188,12 @@ public sealed class ExpoConstantsModuleTests
   {
     using var directory = new ResourcesDirectory();
     using var withoutFile = CreateHost(directory.Path);
+    using var withMissingDirectory = CreateHost(Path.Combine(directory.Path, "missing"));
     using var withoutDirectory = CreateHost(null);
-    if (!IsSupportedDesktop())
-    {
-      return;
-    }
+    SkipOnUnsupportedPlatform();
 
     Assert.Equal("null", ReadManifest(withoutFile));
+    Assert.Equal("null", ReadManifest(withMissingDirectory));
     Assert.Equal("null", ReadManifest(withoutDirectory));
   }
 
@@ -211,15 +207,27 @@ public sealed class ExpoConstantsModuleTests
     using var directory = new ResourcesDirectory();
     directory.WriteBytes(content);
     using var host = CreateHost(directory.Path);
-    if (!IsSupportedDesktop())
-    {
-      return;
-    }
+    SkipOnUnsupportedPlatform();
 
     var message = ReadManifestError(host);
 
     Assert.Contains(directory.FilePath, message);
     Assert.Contains(reason, message);
+  }
+
+  // An app.config that exists but cannot be read is an error, not an absent config. A directory with
+  // that name cannot be read as a file on any platform.
+  [Fact]
+  public void ManifestFailsWhenTheFileCannotBeRead()
+  {
+    using var directory = new ResourcesDirectory();
+    Directory.CreateDirectory(directory.FilePath);
+    using var host = CreateHost(directory.Path);
+    SkipOnUnsupportedPlatform();
+
+    var message = ReadManifestError(host);
+
+    Assert.Contains($"The app config file '{directory.FilePath}' cannot be read", message);
   }
 
   [Fact]
@@ -228,10 +236,7 @@ public sealed class ExpoConstantsModuleTests
     using var directory = new ResourcesDirectory();
     directory.Write("[]");
     using var host = CreateHost(directory.Path);
-    if (!IsSupportedDesktop())
-    {
-      return;
-    }
+    SkipOnUnsupportedPlatform();
 
     Assert.Contains("not a JSON object", ReadManifestError(host));
     directory.Write("{\"name\":\"Fixed\"}");
@@ -294,6 +299,10 @@ public sealed class ExpoConstantsModuleTests
   });
 
   private static bool IsSupportedDesktop() => OperatingSystem.IsWindows() || OperatingSystem.IsMacOS();
+
+  // GeneratedProviderExposesOnlyTypedReadonlyConstants checks every property on such a platform.
+  private static void SkipOnUnsupportedPlatform() =>
+      Assert.SkipUnless(IsSupportedDesktop(), "ExpoConstantsDotnet supports only Windows and macOS.");
 
   // The failure must be catchable, must repeat on the second read (a failed constant caches
   // nothing), and must leave the property an accessor.

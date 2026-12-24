@@ -78,21 +78,6 @@ public sealed class ExpoCryptoModuleTests
         Run(host, """return m.digestString('SHA-256', 'hé€😀', {});"""));
   }
 
-  // Records core behavior, not module behavior: Hermes reads a lone surrogate as U+FFFD
-  // (UTF-8 ef bf bd) before managed code sees the string, so it hashes like '�'.
-  [Fact]
-  public void DigestStringOfALoneSurrogateHashesTheReplacementCharacter()
-  {
-    using var host = CreateHost();
-
-    Assert.Equal(
-        "83d544ccc223c057d2bf80d3f2a32982c32c3c0db8e2674820da5064783fb097,true",
-        Run(host, """
-            const lone = m.digestString('SHA-256', '\uD800', {});
-            return [lone, lone === m.digestString('SHA-256', '�', {})].join(',');
-            """));
-  }
-
   // MD2 and MD4 are in the JavaScript enum, but upstream Android native code rejects them too.
   [Theory]
   [InlineData("MD2")]
@@ -161,8 +146,8 @@ public sealed class ExpoCryptoModuleTests
     Assert.EndsWith("Value is not a string.", outcome, StringComparison.Ordinal);
   }
 
-  // A 32-byte zero buffer with a view over bytes 8 to 23. The chance that 16 random bytes are all
-  // zero is 2^-128.
+  // A 32-byte zero buffer with a view over bytes 8 to 23. In 64 calls, each bit of the view must be
+  // 1 at least once and 0 at least once. Random bytes miss that with a chance of 2^-56.
   [Fact]
   public void GetRandomValuesFillsOnlyTheView()
   {
@@ -172,20 +157,28 @@ public sealed class ExpoCryptoModuleTests
         "undefined,true,true,true",
         Run(host, """
             const buffer = new ArrayBuffer(32);
-            const result = m.getRandomValues(new Uint8Array(buffer, 8, 16));
+            const view = new Uint8Array(buffer, 8, 16);
+            const ones = new Uint8Array(16);
+            const zeros = new Uint8Array(16);
+            let result;
+            for (let call = 0; call < 64; call++) {
+              result = m.getRandomValues(view);
+              view.forEach((x, i) => { ones[i] |= x; zeros[i] |= ~x; });
+            }
             const all = new Uint8Array(buffer);
             return [
               String(result),
               all.slice(0, 8).every(x => x === 0),
               all.slice(24).every(x => x === 0),
-              all.slice(8, 24).some(x => x !== 0),
+              ones.every(x => x === 255) && zeros.every(x => x === 255),
             ].join(',');
             """));
   }
 
-  // Upstream native code has no size limit; only the facade's getRandomBytes caps at 1024.
+  // Upstream native code has no size limit; only the facade's getRandomBytes caps at 1024. Every
+  // block of 32 bytes must have a value, so a fill that stops early fails.
   [Fact]
-  public void GetRandomValuesAcceptsZeroLengthAndLargeViews()
+  public void GetRandomValuesAcceptsZeroLengthAndFillsLargeViews()
   {
     using var host = CreateHost();
 
@@ -195,7 +188,10 @@ public sealed class ExpoCryptoModuleTests
             m.getRandomValues(new Uint8Array(0));
             const large = new Uint8Array(70000);
             m.getRandomValues(large);
-            return String(large.some(x => x !== 0));
+            for (let start = 0; start < large.length; start += 32) {
+              if (large.slice(start, start + 32).every(x => x === 0)) { return 'zeros at ' + start; }
+            }
+            return 'true';
             """));
   }
 
@@ -242,6 +238,21 @@ public sealed class ExpoCryptoModuleTests
             const output = new Uint8Array(32);
             m.digest('SHA-256', output, new Uint8Array(buffer, 4, 8));
             return {{Hex("output")}};
+            """));
+  }
+
+  // The hash goes to bytes 4 to 35 of the 40-byte buffer, and the bytes around it stay 0xaa.
+  [Fact]
+  public void DigestWritesOnlyInsideTheOutputView()
+  {
+    using var host = CreateHost();
+
+    Assert.Equal(
+        $"aaaaaaaa{Sha256OfExpo}aaaaaaaa",
+        Run(host, $$"""
+            const all = new Uint8Array(40).fill(0xaa);
+            m.digest('SHA-256', new Uint8Array(all.buffer, 4, 32), new Uint8Array([0x45, 0x78, 0x70, 0x6f]));
+            return {{Hex("all")}};
             """));
   }
 
