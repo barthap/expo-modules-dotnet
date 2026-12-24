@@ -211,9 +211,9 @@ public sealed class DelegateModuleTests
     var before = scenario.Context.RetainedCallbackCount;
 
     var result = scenario.ReadString(
-        $"try {{ m.transform(1, {argument}); 'no error'; }} catch (e) {{ e instanceof Error ? 'error' : 'other'; }}");
+        $"try {{ m.transform(1, {argument}); 'no error'; }} catch (e) {{ e.message; }}");
 
-    Assert.Equal("error", result);
+    Assert.Contains("not a function", result);
     Assert.Equal(before, scenario.Context.RetainedCallbackCount);
   }
 
@@ -367,9 +367,9 @@ public sealed class DelegateModuleTests
     var before = scenario.Context.RetainedCallbackCount;
 
     var result = scenario.ReadString(
-        "try { m.requiredNullable(5); 'no error'; } catch (e) { e instanceof Error ? 'error' : 'other'; }");
+        "try { m.requiredNullable(5); 'no error'; } catch (e) { e.message; }");
 
-    Assert.Equal("error", result);
+    Assert.Contains("not a function", result);
     Assert.Equal(before, scenario.Context.RetainedCallbackCount);
   }
 

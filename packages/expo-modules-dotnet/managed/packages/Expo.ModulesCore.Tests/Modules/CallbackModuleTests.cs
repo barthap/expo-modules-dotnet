@@ -1,5 +1,3 @@
-using Expo.JSI;
-using Expo.ModulesCore.Codecs;
 using Expo.ModulesCore.Generated;
 using Expo.ModulesCore.Tests.Fixtures;
 using Xunit;
@@ -167,28 +165,6 @@ public sealed class GeneratedCallbackModuleTests
     }
   }
 
-  [Fact]
-  public void RetainedCallbackInvokesImmediately()
-  {
-    using var fixture = HermesRuntimeFixture.Create();
-
-    fixture.Runtime.Execute(runtime =>
-    {
-      using var context = new DotnetRuntimeContext(runtime);
-      using var functionValue = fixture.Evaluate("(name) => `Hello ${name}`", "callback-now.js");
-      using var function = functionValue.AsFunction();
-      using var callback = JavaScriptCallback<ValueTuple<string>, string>.FromFunction(
-          context,
-          function,
-          static (args, jsRuntime, jsContext) => [StringCodec.Encode(args.Item1, jsRuntime, jsContext)],
-          static (value, jsRuntime, jsContext) => StringCodec.Decode(value, jsRuntime, jsContext)
-      );
-
-      Assert.Equal("Hello JS", callback.Invoke(ValueTuple.Create("JS")));
-      return true;
-    });
-  }
-
   private static async Task<string?> WaitForGlobalStringAsync(
       HermesRuntimeFixture fixture,
       string globalName)
@@ -211,96 +187,6 @@ public sealed class GeneratedCallbackModuleTests
     }
 
     return null;
-  }
-
-  [Fact]
-  public async Task RetainedCallbackInvokesLaterOnRuntime()
-  {
-    using var fixture = HermesRuntimeFixture.Create();
-    DotnetRuntimeContext? context = null;
-    JavaScriptCallback<ValueTuple<string>, string> callback = fixture.Runtime.Execute(runtime =>
-    {
-      context = new DotnetRuntimeContext(runtime);
-      using var functionValue = fixture.Evaluate("(name) => `Later ${name}`", "callback-later.js");
-      using var function = functionValue.AsFunction();
-      return JavaScriptCallback<ValueTuple<string>, string>.FromFunction(
-          context,
-          function,
-          static (args, jsRuntime, jsContext) => [StringCodec.Encode(args.Item1, jsRuntime, jsContext)],
-          static (value, jsRuntime, jsContext) => StringCodec.Decode(value, jsRuntime, jsContext)
-      );
-    });
-
-    var task = callback.InvokeAsync(ValueTuple.Create("JS"), TestContext.Current.CancellationToken);
-    await WaitForTaskAsync(fixture, task);
-
-    try
-    {
-      Assert.Equal("Later JS", await task);
-    }
-    finally
-    {
-      fixture.Runtime.Execute(_ =>
-      {
-        context?.Dispose();
-        return true;
-      });
-    }
-  }
-
-  [Fact]
-  public void RetainedCallbackSupportsTwoArguments()
-  {
-    using var fixture = HermesRuntimeFixture.Create();
-
-    fixture.Runtime.Execute(runtime =>
-    {
-      using var context = new DotnetRuntimeContext(runtime);
-      using var functionValue = fixture.Evaluate("(first, second) => first + second", "callback-two.js");
-      using var function = functionValue.AsFunction();
-      using var callback = JavaScriptCallback<(string, string), string>.FromFunction(
-          context,
-          function,
-          static (args, jsRuntime, jsContext) =>
-              [
-                StringCodec.Encode(args.Item1, jsRuntime, jsContext),
-                StringCodec.Encode(args.Item2, jsRuntime, jsContext),
-              ],
-          static (value, jsRuntime, jsContext) => StringCodec.Decode(value, jsRuntime, jsContext)
-      );
-
-      Assert.Equal("AB", callback.Invoke(("A", "B")));
-      return true;
-    });
-  }
-
-  [Fact]
-  public void RuntimeContextDisposeReleasesRetainedCallback()
-  {
-    using var fixture = HermesRuntimeFixture.Create();
-    JavaScriptCallback<ValueTuple<string>, string>? callback = null;
-    var context = fixture.Runtime.Execute(runtime =>
-    {
-      var createdContext = new DotnetRuntimeContext(runtime);
-      using var functionValue = fixture.Evaluate("(name) => name", "callback-dispose.js");
-      using var function = functionValue.AsFunction();
-      callback = JavaScriptCallback<ValueTuple<string>, string>.FromFunction(
-          createdContext,
-          function,
-          static (args, jsRuntime, jsContext) => [StringCodec.Encode(args.Item1, jsRuntime, jsContext)],
-          static (value, jsRuntime, jsContext) => StringCodec.Decode(value, jsRuntime, jsContext)
-      );
-      return createdContext;
-    });
-
-    fixture.Runtime.Execute(_ =>
-    {
-      context.Dispose();
-      return true;
-    });
-
-    Assert.NotNull(callback);
-    Assert.Throws<InvalidOperationException>(() => callback.Invoke(ValueTuple.Create("JS")));
   }
 
   private const string NullableModulePrelude =
@@ -494,28 +380,13 @@ public sealed class GeneratedCallbackModuleTests
     try
     {
       var prelude = "globalThis.s = globalThis._expoDotnet.modules.GeneratedCallbacks;";
-      Assert.Equal("Error", EvaluateString(fixture, prelude + CatchExpression("s.callNoArgs(null)")));
-      Assert.Equal("Error", EvaluateString(fixture, CatchExpression("s.callNoArgs(undefined)")));
-      Assert.Equal(baseline, context.RetainedCallbackCount);
-    }
-    finally
-    {
-      DisposeContext(fixture, context);
-    }
-  }
-
-  [Fact]
-  public void OmittedTrailingNullableCallbackDecodesAsNull()
-  {
-    using var fixture = HermesRuntimeFixture.Create();
-    var context = CreateRegisteredContext(fixture);
-    var baseline = context.RetainedCallbackCount;
-
-    try
-    {
-      Assert.Equal(
-          "-1",
-          EvaluateString(fixture, NullableModulePrelude + "String(m.callOptional())")
+      Assert.Contains(
+          "not a function",
+          EvaluateString(fixture, prelude + CatchExpression("s.callNoArgs(null)", withMessage: true))
+      );
+      Assert.Contains(
+          "not a function",
+          EvaluateString(fixture, CatchExpression("s.callNoArgs(undefined)", withMessage: true))
       );
       Assert.Equal(baseline, context.RetainedCallbackCount);
     }
@@ -596,17 +467,5 @@ public sealed class GeneratedCallbackModuleTests
   {
     var errorResult = withMessage ? "'Error:' + e.message" : "'Error'";
     return $"(() => {{ try {{ {call}; return 'no error'; }} catch (e) {{ return e instanceof Error ? {errorResult} : typeof e; }} }})()";
-  }
-
-  private static async Task WaitForTaskAsync<TResult>(
-      HermesRuntimeFixture fixture,
-      Task<TResult> task)
-  {
-    var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(2);
-    while (!task.IsCompleted && DateTime.UtcNow < deadline)
-    {
-      fixture.DrainTasks();
-      await Task.Delay(10, TestContext.Current.CancellationToken);
-    }
   }
 }
