@@ -1,5 +1,6 @@
 #include "ReactNativeRuntimeConnector.h"
 
+#include <exception>
 #include <stdexcept>
 #include <utility>
 
@@ -14,6 +15,7 @@ ReactNativeRuntimeState::ReactNativeRuntimeState(
 
 facebook::jsi::Runtime &ReactNativeRuntimeState::runtime() const
 {
+  std::lock_guard<std::mutex> lock(mutex_);
   if (runtime_ == nullptr) {
     throw std::runtime_error("React Native runtime is invalid.");
   }
@@ -22,19 +24,35 @@ facebook::jsi::Runtime &ReactNativeRuntimeState::runtime() const
 
 std::shared_ptr<facebook::react::CallInvoker> ReactNativeRuntimeState::callInvoker() const noexcept
 {
+  std::lock_guard<std::mutex> lock(mutex_);
   return callInvoker_;
 }
 
 bool ReactNativeRuntimeState::isRuntimeValid() const noexcept
 {
+  std::lock_guard<std::mutex> lock(mutex_);
   return runtime_ != nullptr;
 }
 
 void ReactNativeRuntimeState::invalidate() noexcept
 {
+  // Declared before the lock, so it is destroyed after the unlock: its destructor is host code.
+  std::shared_ptr<facebook::react::CallInvoker> callInvoker;
+  std::lock_guard<std::mutex> lock(mutex_);
   runtime_ = nullptr;
-  callInvoker_.reset();
+  callInvoker = std::move(callInvoker_);
 }
+
+namespace {
+
+// Shared with the callable that the host runs, so the caller can throw after
+// invokeSync returns.
+struct SyncWorkResult {
+  bool ran = false;
+  std::exception_ptr exception;
+};
+
+} // namespace
 
 ReactNativeRuntimeExecutor::ReactNativeRuntimeExecutor(
   std::shared_ptr<ReactNativeRuntimeState> state)
@@ -95,15 +113,37 @@ void ReactNativeRuntimeExecutor::executeSync(std::function<void(facebook::jsi::R
   // synchronous entry, but dangerous for JS->managed->JS reentrancy: the scheduler may block while
   // waiting for the same JS runtime/queue that is currently executing the managed callback. Managed
   // code must check its active access scope before it reaches this method.
+  //
+  // No exception may leave the callable. The scheduler reports it as a fatal JavaScript error and
+  // returns normally, so the caller would see success.
+  // @ref docs/specs/runtime-scheduling.md "React Native Runtime Scheduling Adapter"
+  auto result = std::make_shared<SyncWorkResult>();
   std::weak_ptr<ReactNativeRuntimeState> weakState = state_;
   callInvoker->invokeSync(
-    [weakState, work = std::move(work)](facebook::jsi::Runtime &runtime) mutable {
-      auto state = weakState.lock();
-      if (state == nullptr || !state->isRuntimeValid()) {
-        throw std::runtime_error("React Native runtime is invalid.");
+    [weakState, result, work = std::move(work)](facebook::jsi::Runtime &runtime) mutable {
+      try {
+        auto state = weakState.lock();
+        if (state == nullptr || !state->isRuntimeValid()) {
+          throw std::runtime_error("React Native runtime is invalid.");
+        }
+        try {
+          work(runtime);
+        } catch (const facebook::jsi::JSError &error) {
+          // It holds a JavaScript value, and the caller has no runtime access to release it.
+          throw std::runtime_error(error.what());
+        }
+        result->ran = true;
+      } catch (...) {
+        result->exception = std::current_exception();
       }
-      work(runtime);
     });
+
+  if (result->exception != nullptr) {
+    std::rethrow_exception(result->exception);
+  }
+  if (!result->ran) {
+    throw std::runtime_error("React Native did not run the synchronous work.");
+  }
 }
 
 void ReactNativeRuntimeExecutor::invalidate() noexcept
@@ -118,6 +158,12 @@ ReactNativeRuntimeConnector::ReactNativeRuntimeConnector(
   : state_(std::make_shared<ReactNativeRuntimeState>(runtime, std::move(callInvoker))),
     runtimeExecutor_(std::make_shared<ReactNativeRuntimeExecutor>(state_))
 {
+}
+
+ReactNativeRuntimeConnector::~ReactNativeRuntimeConnector()
+{
+  // A task call can keep the executor longer than the connector lives.
+  invalidate();
 }
 
 facebook::jsi::Runtime &ReactNativeRuntimeConnector::runtime()

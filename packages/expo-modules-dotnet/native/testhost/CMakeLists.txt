@@ -18,7 +18,8 @@ add_library(
   "${ADAPTER_ROOT}/native/packages/jsi/src/LongLivedObjectCollection.cpp"
   "${ADAPTER_ROOT}/native/packages/jsi/src/RuntimeState.cpp"
   "${ADAPTER_ROOT}/native/packages/jsi/src/ExpoJsiBridge.cpp"
-  "${ADAPTER_ROOT}/native/packages/jsi/src/HermesConsoleRuntimeConnector.cpp")
+  "${ADAPTER_ROOT}/native/packages/jsi/src/HermesConsoleRuntimeConnector.cpp"
+  "${ADAPTER_ROOT}/native/packages/jsi/src/ReactNativeRuntimeConnector.cpp")
 
 add_library(expo_jsi_array_buffer_capabilities_legacy_compile_test OBJECT
             src/ArrayBufferCapabilitiesLegacyCompileTest.cpp)
@@ -53,7 +54,8 @@ target_include_directories(
   PRIVATE "${ADAPTER_ROOT}/native/include"
           "${ADAPTER_ROOT}/native/packages/jsi/include"
           "${ADAPTER_ROOT}/native/packages/jsi/src"
-          "${CMAKE_CURRENT_LIST_DIR}/include")
+          "${CMAKE_CURRENT_LIST_DIR}/include"
+          "${CMAKE_CURRENT_LIST_DIR}/react-native-stub")
 
 target_compile_definitions(expo_jsi_testhost PRIVATE EXPO_JSI_TESTHOST)
 

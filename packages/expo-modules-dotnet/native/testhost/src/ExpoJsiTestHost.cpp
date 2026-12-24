@@ -15,8 +15,10 @@
 #include "BenchmarkControls.h"
 #include "ExpoJsiBridge.h"
 #include "ExpoJsiBridgeTestHooks.h"
+#include "FakeCallInvoker.h"
 #include "HermesConsoleRuntimeConnector.h"
 #include "HermesConsoleRuntimeTestControl.h"
+#include "ReactNativeRuntimeConnector.h"
 #include "ValueHandle.h"
 
 // Test-only deterministic gate for blocking a single promise or task call
@@ -42,6 +44,11 @@ struct expo_jsi_testhost_runtime_t {
   // AddressSanitizer reports a use after that point.
   std::unique_ptr<expo::dotnet::HermesConsoleRuntimeConnector> connector =
     std::make_unique<expo::dotnet::HermesConsoleRuntimeConnector>();
+  // Set only when the bridge handle uses the React Native connector. The Hermes
+  // connector then has the part of React Native: it owns the runtime and the
+  // queue. The fake host stays set after a test destroyed the connector.
+  std::shared_ptr<FakeReactNativeHost> reactNativeHost;
+  std::unique_ptr<expo::dotnet::ReactNativeRuntimeConnector> reactNativeConnector;
   expo_jsi_runtime_handle runtime = nullptr;
   expo_jsi_api countedApi{};
   const expo_jsi_api *innerApi = nullptr;
@@ -888,6 +895,19 @@ expo_jsi_testhost_runtime_t *testhostWithConnector(expo_jsi_testhost_runtime_han
   return testhost != nullptr && testhost->connector != nullptr ? testhost : nullptr;
 }
 
+void createReactNativeConnector(expo_jsi_testhost_runtime_t &testhost)
+{
+  jsi::Runtime *runtime = nullptr;
+  auto scheduler = testhost.connector->runtimeExecutor();
+  scheduler->executeSync([&runtime](jsi::Runtime &borrowed) { runtime = &borrowed; });
+
+  auto host = std::make_shared<FakeReactNativeHost>();
+  testhost.reactNativeConnector = std::make_unique<expo::dotnet::ReactNativeRuntimeConnector>(
+    *runtime, std::make_shared<FakeCallInvoker>(scheduler, host));
+  host->connectorExecutor = testhost.reactNativeConnector->runtimeExecutor();
+  testhost.reactNativeHost = std::move(host);
+}
+
 void installQueueMicrotask(expo_jsi_testhost_runtime_t &testhost)
 {
   testhost.connector->runtimeExecutor()->executeSync([](jsi::Runtime &runtime) {
@@ -914,14 +934,18 @@ void installQueueMicrotask(expo_jsi_testhost_runtime_t &testhost)
   });
 }
 
-} // namespace
-
-extern "C" expo_jsi_testhost_create_result expo_jsi_testhost_create_runtime(void)
+expo_jsi_testhost_create_result createTesthostRuntime(bool reactNative)
 {
   try {
     auto *testhost = new expo_jsi_testhost_runtime_t();
     expo::dotnet::setTaskCallHookForTesting(taskCallHook);
-    testhost->runtime = expo::dotnet::createRuntimeHandle(*testhost->connector);
+    if (reactNative) {
+      createReactNativeConnector(*testhost);
+      testhost->runtime =
+        expo::dotnet::createReactNativeRuntimeHandle(*testhost->reactNativeConnector);
+    } else {
+      testhost->runtime = expo::dotnet::createRuntimeHandle(*testhost->connector);
+    }
     if (testhost->runtime == nullptr) {
       delete testhost;
       return expo_jsi_testhost_create_result{
@@ -958,6 +982,57 @@ extern "C" expo_jsi_testhost_create_result expo_jsi_testhost_create_runtime(void
       nullptr,
       makeError(3, "Unknown native exception while creating testhost runtime."),
     };
+  }
+}
+
+} // namespace
+
+extern "C" expo_jsi_testhost_create_result expo_jsi_testhost_create_runtime(void)
+{
+  return createTesthostRuntime(false);
+}
+
+extern "C" expo_jsi_testhost_create_result expo_jsi_testhost_create_react_native_runtime(void)
+{
+  return createTesthostRuntime(true);
+}
+
+extern "C" expo_jsi_testhost_react_native_report expo_jsi_testhost_get_react_native_report(
+  expo_jsi_testhost_runtime_handle testhostRuntime)
+{
+  auto *testhost = static_cast<expo_jsi_testhost_runtime_t *>(testhostRuntime);
+  if (testhost == nullptr || testhost->reactNativeHost == nullptr) {
+    return {};
+  }
+  return expo_jsi_testhost_react_native_report{
+    testhost->reactNativeHost->fatalErrors,
+    testhost->reactNativeHost->callInvokersDestroyedUnderLock,
+  };
+}
+
+extern "C" expo_jsi_error expo_jsi_testhost_execute_throwing_work(
+  expo_jsi_testhost_runtime_handle testhostRuntime, uint8_t javascriptError)
+{
+  auto *testhost = static_cast<expo_jsi_testhost_runtime_t *>(testhostRuntime);
+  if (testhost == nullptr || testhost->reactNativeConnector == nullptr) {
+    return makeError(31, "Testhost runtime has no React Native connector.");
+  }
+
+  try {
+    testhost->reactNativeConnector->runtimeExecutor()->executeSync(
+      [javascriptError](jsi::Runtime &runtime) {
+        if (javascriptError != 0) {
+          throw jsi::JSError(runtime, "The work failed.");
+        }
+        throw std::runtime_error("The work failed.");
+      });
+    return makeOk();
+  } catch (const jsi::JSError &) {
+    return makeError(32, "A jsi::JSError left the access to the runtime.");
+  } catch (const std::exception &error) {
+    return makeError(33, error.what());
+  } catch (...) {
+    return makeError(34, "Unknown native exception while executing throwing work.");
   }
 }
 
@@ -1241,8 +1316,13 @@ extern "C" void expo_jsi_testhost_invalidate_runtime(
   expo_jsi_testhost_runtime_handle testhostRuntime)
 {
   auto *testhost = testhostWithConnector(testhostRuntime);
-  if (testhost != nullptr) {
+  if (testhost == nullptr) {
+    return;
+  }
+  if (testhost->reactNativeHost == nullptr) {
     testhost->connector->invalidate();
+  } else if (testhost->reactNativeConnector != nullptr) {
+    testhost->reactNativeConnector->invalidate();
   }
 }
 
@@ -1250,8 +1330,13 @@ extern "C" void expo_jsi_testhost_destroy_connector(
   expo_jsi_testhost_runtime_handle testhostRuntime)
 {
   auto *testhost = static_cast<expo_jsi_testhost_runtime_t *>(testhostRuntime);
-  if (testhost != nullptr) {
+  if (testhost == nullptr) {
+    return;
+  }
+  if (testhost->reactNativeHost == nullptr) {
     testhost->connector.reset();
+  } else {
+    testhost->reactNativeConnector.reset();
   }
 }
 
@@ -1445,6 +1530,8 @@ extern "C" void expo_jsi_testhost_release_runtime(expo_jsi_testhost_runtime_hand
     expo::dotnet::releaseRuntimeHandle(testhost->runtime);
   }
   testhost->runtime = nullptr;
+  // It borrows the runtime that the Hermes connector destroys next.
+  testhost->reactNativeConnector.reset();
   if (testhost->connector != nullptr) {
     testhost->connector->invalidate();
   }

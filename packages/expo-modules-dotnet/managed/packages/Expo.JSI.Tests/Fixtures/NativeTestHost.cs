@@ -10,6 +10,9 @@ internal static unsafe class NativeTestHost
   private static readonly Lazy<nint> LibraryHandle = new(LoadLibrary);
 
   private static delegate* unmanaged[Cdecl]<CreateResult> createRuntime;
+  private static delegate* unmanaged[Cdecl]<CreateResult> createReactNativeRuntime;
+  private static delegate* unmanaged[Cdecl]<nint, ReactNativeReport> getReactNativeReport;
+  private static delegate* unmanaged[Cdecl]<nint, byte, ExpoJsiError> executeThrowingWork;
   private static delegate* unmanaged[Cdecl]<nint, byte*, int, byte*, int, ExpoJsiValueResult>
     evaluateScript;
   private static delegate* unmanaged[Cdecl]<nint, Counters> getCounters;
@@ -100,10 +103,39 @@ internal static unsafe class NativeTestHost
     public readonly ulong ExternalMemoryPressureLastAmount;
   }
 
+  [StructLayout(LayoutKind.Sequential)]
+  internal readonly struct ReactNativeReport
+  {
+    public readonly uint FatalErrors;
+    public readonly uint CallInvokersDestroyedUnderLock;
+  }
+
   internal static CreateResult CreateRuntime()
   {
     EnsureLoaded();
     return createRuntime();
+  }
+
+  internal static CreateResult CreateReactNativeRuntime()
+  {
+    EnsureLoaded();
+    return createReactNativeRuntime();
+  }
+
+  internal static ReactNativeReport GetReactNativeReport(nint testHostRuntime)
+  {
+    EnsureLoaded();
+    return getReactNativeReport(testHostRuntime);
+  }
+
+  internal static void ExecuteThrowingWork(nint testHostRuntime, bool javaScriptError)
+  {
+    EnsureLoaded();
+    var error = executeThrowingWork(testHostRuntime, javaScriptError ? (byte)1 : (byte)0);
+    if (error.Code != 0)
+    {
+      ThrowNativeError(error, "The throwing work failed.");
+    }
   }
 
   internal static JavaScriptValue Evaluate(
@@ -397,6 +429,21 @@ internal static unsafe class NativeTestHost
       (delegate* unmanaged[Cdecl]<CreateResult>)LoadExport(
           library,
           "expo_jsi_testhost_create_runtime"
+      );
+    createReactNativeRuntime =
+      (delegate* unmanaged[Cdecl]<CreateResult>)LoadExport(
+          library,
+          "expo_jsi_testhost_create_react_native_runtime"
+      );
+    getReactNativeReport =
+      (delegate* unmanaged[Cdecl]<nint, ReactNativeReport>)LoadExport(
+          library,
+          "expo_jsi_testhost_get_react_native_report"
+      );
+    executeThrowingWork =
+      (delegate* unmanaged[Cdecl]<nint, byte, ExpoJsiError>)LoadExport(
+          library,
+          "expo_jsi_testhost_execute_throwing_work"
       );
     evaluateScript =
       (delegate* unmanaged[Cdecl]<

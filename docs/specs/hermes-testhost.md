@@ -350,6 +350,15 @@ compiled into apps.
 A wait for a queued task or for a call at a gate SHALL end with an error after a
 limit, so a call that fails too early fails its test instead of blocking the run.
 
+The testhost SHALL also create a runtime whose bridge handle uses the React
+Native connector. The connector compiles against a stub
+`ReactCommon/CallInvoker.h` that lives in the testhost, and no other automated
+test compiles it. A fake call invoker SHALL act as React Native does: it runs
+synchronous work on the calling thread while the runtime thread waits, and it
+catches an exception that leaves a callable, counts one fatal error, and returns
+normally. The queue controls SHALL act on the queue behind the fake call invoker.
+The connector controls SHALL act on the React Native connector.
+
 #### Scenario: A queued release is dropped
 - **GIVEN** the executor is paused and a release task is observed in its queue
 - **WHEN** the test drops that task without invoking it
@@ -377,6 +386,14 @@ limit, so a call that fails too early fails its test instead of blocking the run
 - **THEN** the call SHALL return without use of freed memory
 - **AND** the counters SHALL report one released task context for each scheduled
   or synchronous task
+
+#### Scenario: The React Native host drops or refuses synchronous work
+- **GIVEN** a synchronous task call waits in the queue of the fake React Native
+  host
+- **WHEN** the test drops the work, or invalidates or destroys the React Native
+  connector before the work runs
+- **THEN** the call SHALL return an error and SHALL release its task context once
+- **AND** the fake host SHALL report zero fatal errors
 
 #### Scenario: Fixture disposal models abrupt scheduler shutdown
 - **GIVEN** an active runtime callback and queued managed work

@@ -2,6 +2,7 @@
 
 #include <functional>
 #include <memory>
+#include <mutex>
 
 #include "ExpoJsiBridge.h"
 #include "JsiRuntimeConnector.h"
@@ -18,11 +19,15 @@ public:
                           std::shared_ptr<facebook::react::CallInvoker> callInvoker);
 
   facebook::jsi::Runtime &runtime() const;
+  // Null after the invalidation. The caller uses the copy with no lock held,
+  // because invokeAsync and invokeSync are host code.
   std::shared_ptr<facebook::react::CallInvoker> callInvoker() const noexcept;
   bool isRuntimeValid() const noexcept;
   void invalidate() noexcept;
 
 private:
+  // The host invalidates on one thread while task calls read on others.
+  mutable std::mutex mutex_;
   // React Native owns the runtime. This raw pointer is only the borrowed JSI
   // boundary value; lifetime is modeled by this holder and explicit
   // invalidation, not by shared ownership of facebook::jsi::Runtime.
@@ -48,7 +53,7 @@ class ReactNativeRuntimeConnector final : public JsiRuntimeConnector {
 public:
   ReactNativeRuntimeConnector(facebook::jsi::Runtime &runtime,
                               std::shared_ptr<facebook::react::CallInvoker> callInvoker);
-  ~ReactNativeRuntimeConnector() override = default;
+  ~ReactNativeRuntimeConnector() override;
 
   facebook::jsi::Runtime &runtime() override;
   std::shared_ptr<JsiRuntimeExecutor> runtimeExecutor() override;
