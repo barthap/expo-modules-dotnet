@@ -52,8 +52,8 @@ internal sealed partial class FileSystemFile : FileSystemPath
       }
       if (File.Exists(path))
       {
-        // Delete removes a symlink itself, so the create below never writes through it.
-        File.Delete(path);
+        // This removes a symlink itself, so the create below never writes through it.
+        FileSystemRelocation.DeleteEntry(path);
       }
       using var stream = new FileStream(path, FileMode.CreateNew, FileAccess.Write);
     }

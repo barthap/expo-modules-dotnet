@@ -68,7 +68,7 @@ internal sealed partial class FileSystemDirectory : FileSystemPath
     {
       if (Directory.Exists(path))
       {
-        Directory.Delete(path, recursive: true);
+        FileSystemRelocation.DeleteEntry(path);
       }
       if (!options.Intermediates && !Directory.Exists(target.Parent.NativePath))
       {
