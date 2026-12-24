@@ -55,13 +55,14 @@ For a new module:
 
 Each section of checks and each interactive screen says whether upstream Expo or
 .NET answers its calls. On macOS, the interactive screens of modules with two
-sources have a "Source" control.
+sources have a "Source" control. Android has it for crypto.
 
-| Screens | Android, iOS | macOS | Windows |
-| --- | --- | --- | --- |
-| Core | `example-module` | `example-module` | `example-module` |
-| Asset, Constants | upstream | upstream and `*-dotnet` | upstream import, answered by `*-dotnet` |
-| Crypto, File system | upstream | upstream and `*-dotnet` | `*-dotnet` |
+| Screens | Android | iOS | macOS | Windows |
+| --- | --- | --- | --- | --- |
+| Core | `example-module` | `example-module` | `example-module` | `example-module` |
+| Asset, Constants | upstream | upstream | upstream and `*-dotnet` | upstream import, answered by `*-dotnet` |
+| Crypto | upstream and `*-dotnet` | upstream | upstream and `*-dotnet` | `*-dotnet` |
+| File system | upstream | upstream | upstream and `*-dotnet` | `*-dotnet` |
 
 Platform files such as `src/sources/crypto.windows.ts` select the imports for
 both tabs.
