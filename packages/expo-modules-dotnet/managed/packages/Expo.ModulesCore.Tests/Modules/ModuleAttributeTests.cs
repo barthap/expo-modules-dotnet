@@ -592,7 +592,7 @@ public sealed class GeneratedAttributeModuleTests
         "rejected:false",
         EvaluateNullableModule(
             "const outcome = (() => { try { m.requireText(null); return 'no error'; } " +
-            "catch (error) { return 'rejected'; } })(); " +
+            "catch (error) { return error.message.includes('not a string') ? 'rejected' : error.message; } })(); " +
             "[outcome, m.readStrictCallSeen()].join(':')",
             "generated-nullable-strict-parameter.js"
         )

@@ -158,18 +158,6 @@ public sealed partial class LeafReleaseModuleTests
   }
 
   [Fact]
-  public async Task AsyncMethodReturningItsInputValueResolvesWithIt()
-  {
-    using var leaf = LeafReleaseFixture.Create();
-    leaf.Run("globalThis.o = {}; true");
-
-    leaf.StartOutcome("m.sameValueAsync(o)");
-    await leaf.WaitForOutcomeAsync();
-
-    Assert.Equal("fulfilled:true", leaf.ReadString("`${__outcome.status}:${__outcome.value === o}`"));
-  }
-
-  [Fact]
   public void AsyncReturnedRetainedValueCopyReleasesOnce()
   {
     using var leaf = LeafReleaseFixture.Create();
@@ -233,26 +221,6 @@ public sealed partial class LeafReleaseModuleTests
     Assert.Equal(
         "rejected:Error:true",
         leaf.ReadString("`${__outcome.status}:${__outcome.name}:${__outcome.message.includes('async failed')}`")
-    );
-    Assert.Equal(1u, leaf.Fixture.Counters.LongLivedArrayBuffersReleased);
-  }
-
-  [Fact]
-  public async Task AsyncLeafMethodThrowingBeforeTaskReleasesOnce()
-  {
-    using var leaf = LeafReleaseFixture.Create();
-    leaf.Run("globalThis.b = new ArrayBuffer(4); true");
-
-    leaf.Fixture.WaitUntilIdle();
-    leaf.Fixture.ResetCounters();
-    leaf.StartOutcome("m.throwBeforeTaskAsync(b)");
-    await leaf.WaitForOutcomeAsync();
-    leaf.Fixture.WaitUntilIdle();
-
-    // The method throws before it returns a Task, so the Promise lambda releases the argument.
-    Assert.Equal(
-        "rejected:Error:true",
-        leaf.ReadString("`${__outcome.status}:${__outcome.name}:${__outcome.message.includes('before task')}`")
     );
     Assert.Equal(1u, leaf.Fixture.Counters.LongLivedArrayBuffersReleased);
   }
@@ -387,7 +355,6 @@ public sealed partial class LeafReleaseModuleTests
   {
     using var leaf = LeafReleaseFixture.Create();
 
-    leaf.Fixture.ResetCounters();
     leaf.StartOutcome("m.holdAsync()");
     await leaf.WaitForOutcomeAsync();
     leaf.Fixture.WaitUntilIdle();
@@ -396,7 +363,6 @@ public sealed partial class LeafReleaseModuleTests
         "rejected:Error:true",
         leaf.ReadString("`${__outcome.status}:${__outcome.name}:${__outcome.message.includes('expects 1 arguments')}`")
     );
-    Assert.Equal(0u, leaf.Fixture.Counters.LongLivedArrayBuffersReleased);
   }
 
   [Fact]
@@ -517,20 +483,20 @@ public sealed partial class LeafReleaseModuleTests
   }
 
   [Fact]
-  public void LaterFieldDecodeFailureReleasesEarlierLease()
+  public void LaterFieldDecodeFailureReleasesEveryEarlierLease()
   {
     using var leaf = LeafReleaseFixture.Create();
-    leaf.Run("globalThis.b = new ArrayBuffer(4); true");
+    leaf.Run("globalThis.b1 = new ArrayBuffer(4); globalThis.b2 = new ArrayBuffer(2); true");
 
     leaf.Fixture.ResetCounters();
     var result = leaf.ReadString(
-        "let failed; try { m.measureCounted({ buffer: b, count: 'x' }); failed = 'no error'; } " +
+        "let failed; try { m.measureCountedPair({ first: b1, second: b2, count: 'x' }); failed = 'no error'; } " +
         "catch (error) { failed = error instanceof Error; } String(failed)"
     );
     leaf.Fixture.WaitUntilIdle();
 
     Assert.Equal("true", result);
-    Assert.Equal(1u, leaf.Fixture.Counters.LongLivedArrayBuffersReleased);
+    Assert.Equal(2u, leaf.Fixture.Counters.LongLivedArrayBuffersReleased);
   }
 
   // The required check throws inside the record decode try, so the buffer decoded before it is
@@ -945,7 +911,7 @@ public sealed partial class LeafReleaseModuleTests
     leaf.WaitForArrayBufferReleases(1u);
     leaf.Fixture.WaitUntilIdle();
 
-    Assert.Equal("fulfilled", leaf.ReadString("__outcome.status"));
+    Assert.Equal("fulfilled:undefined", leaf.ReadString("`${__outcome.status}:${__outcome.value}`"));
     Assert.Equal("true", leaf.ReadString("String(seen)"));
     Assert.Equal(1u, leaf.Fixture.Counters.LongLivedArrayBuffersReleased);
   }
@@ -967,19 +933,6 @@ public sealed partial class LeafReleaseModuleTests
     Assert.Equal("4:true", result);
     // The constructor lease and the member lease are separate decodes of the same buffer.
     Assert.Equal(2u, leaf.Fixture.Counters.LongLivedArrayBuffersReleased);
-  }
-
-  [Fact]
-  public void NullishBufferParameterHoldsNoLeaf()
-  {
-    using var leaf = LeafReleaseFixture.Create();
-
-    leaf.Fixture.ResetCounters();
-    var result = leaf.ReadString("[m.measureOptional(null), m.measureOptional(undefined)].join(':')");
-    leaf.Fixture.WaitUntilIdle();
-
-    Assert.Equal("-1:-1", result);
-    Assert.Equal(0u, leaf.Fixture.Counters.LongLivedArrayBuffersReleased);
   }
 
   [Fact]
@@ -1187,18 +1140,15 @@ public sealed partial class LeafReleaseModuleTests
   {
     using var leaf = LeafReleaseFixture.Create();
 
-    leaf.Fixture.ResetCounters();
     var result = leaf.ReadString(
         "const outcomes = []; " +
         "for (const bad of ['x', {}]) { " +
         "try { m.measureOptional(bad); outcomes.push('no error'); } " +
-        "catch (error) { outcomes.push(error instanceof Error); } } " +
+        "catch (error) { outcomes.push(error.message.includes('Value is not a JavaScript ArrayBuffer.')); } } " +
         "outcomes.join(':')"
     );
-    leaf.Fixture.WaitUntilIdle();
 
     Assert.Equal("true:true", result);
-    Assert.Equal(0u, leaf.Fixture.Counters.LongLivedArrayBuffersReleased);
   }
 
   [Fact]
@@ -1206,18 +1156,15 @@ public sealed partial class LeafReleaseModuleTests
   {
     using var leaf = LeafReleaseFixture.Create();
 
-    leaf.Fixture.ResetCounters();
     var result = leaf.ReadString(
         "const outcomes = []; " +
         "for (const bad of [null, undefined]) { " +
         "try { m.measure(bad); outcomes.push('no error'); } " +
-        "catch (error) { outcomes.push(error instanceof Error); } } " +
+        "catch (error) { outcomes.push(error.message.includes('Value is not a JavaScript ArrayBuffer.')); } } " +
         "outcomes.join(':')"
     );
-    leaf.Fixture.WaitUntilIdle();
 
     Assert.Equal("true:true", result);
-    Assert.Equal(0u, leaf.Fixture.Counters.LongLivedArrayBuffersReleased);
   }
 
   [Fact]

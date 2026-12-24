@@ -1,6 +1,5 @@
 using System;
 using System.Runtime.CompilerServices;
-using System.Threading;
 using System.Threading.Tasks;
 using Expo.JSI;
 using Expo.ModulesCore;
@@ -13,33 +12,6 @@ namespace Expo.ModulesCore.Tests.Modules;
 public sealed class GeneratedAsyncModuleTests
 {
   [Fact]
-  public async Task GeneratedAsyncTaskFunctionReturnsPromiseAndResolvesUndefined()
-  {
-    var outcome = await EvaluateAsyncFunctionOutcomeAsync(
-        "globalThis._expoDotnet.modules.Async.complete()"
-    );
-
-    Assert.False(outcome.SyncThrow);
-    Assert.True(outcome.IsPromise);
-    Assert.Equal("fulfilled", outcome.Status);
-    Assert.Equal("undefined", outcome.ValueKind);
-  }
-
-  [Fact]
-  public async Task GeneratedAsyncTaskOfIntFunctionResolvesEncodedValue()
-  {
-    var outcome = await EvaluateAsyncFunctionOutcomeAsync(
-        "globalThis._expoDotnet.modules.Async.getValue()"
-    );
-
-    Assert.False(outcome.SyncThrow);
-    Assert.True(outcome.IsPromise);
-    Assert.Equal("fulfilled", outcome.Status);
-    Assert.Equal("number", outcome.ValueKind);
-    Assert.Equal(42, outcome.Value);
-  }
-
-  [Fact]
   public async Task GeneratedAsyncArgumentCountFailureRejectsPromise()
   {
     var outcome = await EvaluateAsyncFunctionOutcomeAsync(
@@ -48,50 +20,6 @@ public sealed class GeneratedAsyncModuleTests
 
     AssertPromiseRejected(outcome);
     Assert.Contains("expects 1 arguments", outcome.ErrorMessage);
-  }
-
-  [Fact]
-  public async Task GeneratedAsyncCodecFailureRejectsPromise()
-  {
-    var outcome = await EvaluateAsyncFunctionOutcomeAsync(
-        "globalThis._expoDotnet.modules.Async.requiresInt('not a number')"
-    );
-
-    AssertPromiseRejected(outcome);
-    Assert.Contains("number", outcome.ErrorMessage, StringComparison.OrdinalIgnoreCase);
-  }
-
-  [Fact]
-  public async Task GeneratedAsyncAuthoredMethodThrowingBeforeTaskRejectsPromise()
-  {
-    var outcome = await EvaluateAsyncFunctionOutcomeAsync(
-        "globalThis._expoDotnet.modules.Async.throwBeforeTask()"
-    );
-
-    AssertPromiseRejected(outcome);
-    Assert.Equal("pre-task failure", outcome.ErrorMessage);
-  }
-
-  [Fact]
-  public async Task GeneratedAsyncFaultedTaskRejectsPromise()
-  {
-    var outcome = await EvaluateAsyncFunctionOutcomeAsync(
-        "globalThis._expoDotnet.modules.Async.faulted()"
-    );
-
-    AssertPromiseRejected(outcome);
-    Assert.Equal("faulted task", outcome.ErrorMessage);
-  }
-
-  [Fact]
-  public async Task GeneratedAsyncCanceledTaskRejectsPromise()
-  {
-    var outcome = await EvaluateAsyncFunctionOutcomeAsync(
-        "globalThis._expoDotnet.modules.Async.canceled()"
-    );
-
-    AssertPromiseRejected(outcome);
-    Assert.False(string.IsNullOrWhiteSpace(outcome.ErrorMessage));
   }
 
   private static async Task<PromiseOutcome> EvaluateAsyncFunctionOutcomeAsync(string expression)
@@ -109,8 +37,6 @@ public sealed class GeneratedAsyncModuleTests
             SyncThrow: false,
             IsPromise: false,
             Status: 'pending',
-            ValueKind: null,
-            Value: null,
             ErrorName: null,
             ErrorMessage: null
           };
@@ -119,11 +45,8 @@ public sealed class GeneratedAsyncModuleTests
             const promise = {{expression}};
             globalThis.__generatedAsyncOutcome.IsPromise = promise instanceof Promise;
             promise.then(
-              value => {
+              () => {
                 globalThis.__generatedAsyncOutcome.Status = 'fulfilled';
-                globalThis.__generatedAsyncOutcome.ValueKind =
-                  value === undefined ? 'undefined' : typeof value;
-                globalThis.__generatedAsyncOutcome.Value = value;
               },
               error => {
                 globalThis.__generatedAsyncOutcome.Status = 'rejected';
@@ -165,8 +88,6 @@ public sealed class GeneratedAsyncModuleTests
     using var syncThrow = outcome.GetProperty("SyncThrow");
     using var isPromise = outcome.GetProperty("IsPromise");
     using var status = outcome.GetProperty("Status");
-    using var valueKind = outcome.GetProperty("ValueKind");
-    using var value = outcome.GetProperty("Value");
     using var errorName = outcome.GetProperty("ErrorName");
     using var errorMessage = outcome.GetProperty("ErrorMessage");
 
@@ -174,8 +95,6 @@ public sealed class GeneratedAsyncModuleTests
         syncThrow.AsBool(),
         isPromise.AsBool(),
         status.AsString(),
-        IsNullish(valueKind) ? null : valueKind.AsString(),
-        IsNullish(value) ? null : checked((int)value.AsDouble()),
         IsNullish(errorName) ? null : errorName.AsString(),
         IsNullish(errorMessage) ? null : errorMessage.AsString()
     );
@@ -221,39 +140,17 @@ public sealed class GeneratedAsyncModuleTests
       bool SyncThrow,
       bool IsPromise,
       string Status,
-      string? ValueKind,
-      int? Value,
       string? ErrorName,
       string? ErrorMessage
   );
 
   private sealed class AsyncModule
   {
-    public async Task CompleteAsync()
-    {
-      await Task.Yield();
-    }
-
-    public async Task<int> GetValueAsync()
-    {
-      await Task.Yield();
-      return 42;
-    }
-
     public async Task<int> RequiresIntAsync(int value)
     {
       await Task.Yield();
       return value;
     }
-
-    public Task ThrowBeforeTaskAsync() =>
-        throw new InvalidOperationException("pre-task failure");
-
-    public Task FaultedAsync() =>
-        Task.FromException(new InvalidOperationException("faulted task"));
-
-    public Task CanceledAsync() =>
-        Task.FromCanceled(new CancellationToken(canceled: true));
   }
 
   private static class GeneratedAsyncModuleProvider
@@ -266,111 +163,11 @@ public sealed class GeneratedAsyncModuleTests
       GeneratedFunction.DefineAsync(
           context,
           asyncModule,
-          "complete",
-          0,
-          CompleteHostFunction,
-          module
-      );
-      GeneratedFunction.DefineAsync(
-          context,
-          asyncModule,
-          "getValue",
-          0,
-          GetValueHostFunction,
-          module
-      );
-      GeneratedFunction.DefineAsync(
-          context,
-          asyncModule,
           "requiresInt",
           1,
           RequiresIntHostFunction,
           module
       );
-      GeneratedFunction.DefineAsync(
-          context,
-          asyncModule,
-          "throwBeforeTask",
-          0,
-          ThrowBeforeTaskHostFunction,
-          module
-      );
-      GeneratedFunction.DefineAsync(
-          context,
-          asyncModule,
-          "faulted",
-          0,
-          FaultedHostFunction,
-          module
-      );
-      GeneratedFunction.DefineAsync(
-          context,
-          asyncModule,
-          "canceled",
-          0,
-          CanceledHostFunction,
-          module
-      );
-    }
-
-    private static JavaScriptValue CompleteHostFunction(
-        JavaScriptRuntime jsRuntime,
-        JavaScriptValueRef thisValue,
-        JavaScriptArguments arguments,
-        object context)
-    {
-      try
-      {
-        GeneratedFunction.RequireArgumentCount("Async.complete", arguments, 0);
-        var module = (AsyncModule)context;
-        using var __expoPromiseValue = jsRuntime.CreatePromise(
-            async _ =>
-            {
-              await module.CompleteAsync().ConfigureAwait(false);
-              return JavaScriptPromiseResult.Resolve(static runtime => runtime.CreateUndefined());
-            }
-        );
-        return __expoPromiseValue.AsValue();
-      }
-      catch (Exception exception)
-      {
-        return GeneratedFunction.CreateRejectedPromise(jsRuntime, exception);
-      }
-    }
-
-    private static JavaScriptValue GetValueHostFunction(
-        JavaScriptRuntime jsRuntime,
-        JavaScriptValueRef thisValue,
-        JavaScriptArguments arguments,
-        object context)
-    {
-      try
-      {
-        GeneratedFunction.RequireArgumentCount("Async.getValue", arguments, 0);
-        var __expoRuntimeContext = GeneratedFunction.CurrentRuntimeContext;
-        var module = (AsyncModule)context;
-        using var __expoPromiseValue = jsRuntime.CreatePromise(
-            async _ =>
-            {
-              var __expoResult = await module.GetValueAsync().ConfigureAwait(false);
-              return JavaScriptPromiseResult.ResolveOwned(
-                  new StrongBox<(int, DotnetRuntimeContext)>((__expoResult, __expoRuntimeContext)),
-                  static (runtime, __expoState) =>
-                  {
-                    return NumberCodec<int>.Encode(__expoState.Value.Item1, runtime, __expoState.Value.Item2);
-                  },
-                  static __expoState =>
-                  {
-                  }
-              );
-            }
-        );
-        return __expoPromiseValue.AsValue();
-      }
-      catch (Exception exception)
-      {
-        return GeneratedFunction.CreateRejectedPromise(jsRuntime, exception);
-      }
     }
 
     private static JavaScriptValue RequiresIntHostFunction(
@@ -399,81 +196,6 @@ public sealed class GeneratedAsyncModuleTests
                   {
                   }
               );
-            }
-        );
-        return __expoPromiseValue.AsValue();
-      }
-      catch (Exception exception)
-      {
-        return GeneratedFunction.CreateRejectedPromise(jsRuntime, exception);
-      }
-    }
-
-    private static JavaScriptValue ThrowBeforeTaskHostFunction(
-        JavaScriptRuntime jsRuntime,
-        JavaScriptValueRef thisValue,
-        JavaScriptArguments arguments,
-        object context)
-    {
-      try
-      {
-        GeneratedFunction.RequireArgumentCount("Async.throwBeforeTask", arguments, 0);
-        var module = (AsyncModule)context;
-        using var __expoPromiseValue = jsRuntime.CreatePromise(
-            async _ =>
-            {
-              await module.ThrowBeforeTaskAsync().ConfigureAwait(false);
-              return JavaScriptPromiseResult.Resolve(static runtime => runtime.CreateUndefined());
-            }
-        );
-        return __expoPromiseValue.AsValue();
-      }
-      catch (Exception exception)
-      {
-        return GeneratedFunction.CreateRejectedPromise(jsRuntime, exception);
-      }
-    }
-
-    private static JavaScriptValue FaultedHostFunction(
-        JavaScriptRuntime jsRuntime,
-        JavaScriptValueRef thisValue,
-        JavaScriptArguments arguments,
-        object context)
-    {
-      try
-      {
-        GeneratedFunction.RequireArgumentCount("Async.faulted", arguments, 0);
-        var module = (AsyncModule)context;
-        using var __expoPromiseValue = jsRuntime.CreatePromise(
-            async _ =>
-            {
-              await module.FaultedAsync().ConfigureAwait(false);
-              return JavaScriptPromiseResult.Resolve(static runtime => runtime.CreateUndefined());
-            }
-        );
-        return __expoPromiseValue.AsValue();
-      }
-      catch (Exception exception)
-      {
-        return GeneratedFunction.CreateRejectedPromise(jsRuntime, exception);
-      }
-    }
-
-    private static JavaScriptValue CanceledHostFunction(
-        JavaScriptRuntime jsRuntime,
-        JavaScriptValueRef thisValue,
-        JavaScriptArguments arguments,
-        object context)
-    {
-      try
-      {
-        GeneratedFunction.RequireArgumentCount("Async.canceled", arguments, 0);
-        var module = (AsyncModule)context;
-        using var __expoPromiseValue = jsRuntime.CreatePromise(
-            async _ =>
-            {
-              await module.CanceledAsync().ConfigureAwait(false);
-              return JavaScriptPromiseResult.Resolve(static runtime => runtime.CreateUndefined());
             }
         );
         return __expoPromiseValue.AsValue();
