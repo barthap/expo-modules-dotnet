@@ -935,6 +935,13 @@ stale pointer, or with the address of a newer runtime. A released handle SHALL
 NOT keep JSI values, long-lived entries, managed contexts, or the connector
 alive.
 
+The connector SHALL give out its executor as a shared reference. An ABI task
+call SHALL take that reference while it holds RuntimeState's connector
+coordination, and SHALL keep it until the call returns. It SHALL NOT hold a
+RuntimeState lock while the executor accepts or runs work, because synchronous
+work calls back into the runtime state and a host may run asynchronous work
+inline.
+
 Production adapter teardown SHALL preserve this order while its connector can
 still use JSI:
 
@@ -970,6 +977,15 @@ prepare runtime handle -> invalidate connector -> tear down managed context
 - **GIVEN** the host released a runtime handle and created a new runtime
 - **WHEN** managed code calls through the old handle
 - **THEN** the call SHALL fail and SHALL NOT reach the new runtime
+
+#### Scenario: A task call overlaps teardown
+- **GIVEN** managed code calls `ScheduleAsync`, `Execute`, or `CanExecuteSync`
+  on a thread that is not the runtime thread
+- **WHEN** the host tears down the runtime and destroys the connector during
+  that call
+- **THEN** the call SHALL complete, fail with an error, or be canceled
+- **AND** it SHALL NOT use a destroyed executor
+- **AND** the managed task context SHALL be released exactly once
 
 ### Requirement: Runtime-owned ArrayBuffer ABI
 

@@ -51,13 +51,13 @@ public:
   ~ReactNativeRuntimeConnector() override = default;
 
   facebook::jsi::Runtime &runtime() override;
-  JsiRuntimeExecutor &runtimeExecutor() override;
+  std::shared_ptr<JsiRuntimeExecutor> runtimeExecutor() override;
   bool isRuntimeValid() const override;
   void invalidate() override;
 
 private:
   std::shared_ptr<ReactNativeRuntimeState> state_;
-  ReactNativeRuntimeExecutor runtimeExecutor_;
+  std::shared_ptr<ReactNativeRuntimeExecutor> runtimeExecutor_;
 };
 
 const expo_jsi_api *reactNativeExpoJsiApi() noexcept;

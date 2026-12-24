@@ -2,6 +2,7 @@
 #include <jsi/instrumentation.h>
 #include <jsi/jsilib.h>
 
+#include <atomic>
 #include <condition_variable>
 #include <cstring>
 #include <exception>
@@ -18,11 +19,12 @@
 #include "HermesConsoleRuntimeTestControl.h"
 #include "ValueHandle.h"
 
-// Test-only deterministic gate for blocking a single AsValue/Resolve/Reject
-// native call mid-flight so managed tests can race Dispose against it without
-// timing sleeps. Guards `countedPromiseAsValue`/`countedPromiseSettle` and the
-// deferred-release special case in `countedReleasePromise`.
-struct PromiseCallGate {
+// Test-only deterministic gate for blocking a single promise or task call
+// mid-flight so managed tests can race Dispose or a teardown against it without
+// timing sleeps. Guards `countedPromiseAsValue`/`countedPromiseSettle`, the
+// deferred-release special case in `countedReleasePromise`, and each task call
+// between the point where it takes the executor and the point where it uses it.
+struct BridgeCallGate {
   std::mutex mutex;
   std::condition_variable condition;
   int32_t configuredOperation = 0;
@@ -36,13 +38,20 @@ struct PromiseCallGate {
 };
 
 struct expo_jsi_testhost_runtime_t {
-  expo::dotnet::HermesConsoleRuntimeConnector connector;
+  // Null after the test destroyed only the connector. A separate allocation, so
+  // AddressSanitizer reports a use after that point.
+  std::unique_ptr<expo::dotnet::HermesConsoleRuntimeConnector> connector =
+    std::make_unique<expo::dotnet::HermesConsoleRuntimeConnector>();
   expo_jsi_runtime_handle runtime = nullptr;
   expo_jsi_api countedApi{};
   const expo_jsi_api *innerApi = nullptr;
   expo_jsi_testhost_counters counters{};
+  // Task calls update these from the calling thread, the runtime thread, and the
+  // thread that tears the runtime down.
+  std::atomic<uint32_t> releasedTaskContexts{0};
+  std::atomic<uint32_t> syncExecuteCalls{0};
   bool syncExecutionSupported = true;
-  PromiseCallGate promiseCallGate;
+  BridgeCallGate bridgeCallGate;
 };
 
 namespace {
@@ -277,24 +286,32 @@ void countedReleaseValue(expo_jsi_runtime_handle runtime, expo_jsi_value_handle 
   api->release_value(runtime, value);
 }
 
-// Test-only selector for which promise call `pause_next_promise_call` should
-// block. Values are private to the testhost, distinct from
+// Test-only selector for which call `pause_next_bridge_call` should block.
+// Values are private to the testhost, distinct from
 // expo_jsi_promise_settlement in expo_jsi.h.
-enum class PromiseCallOperation : int32_t { AsValue = 1, Resolve = 2, Reject = 3 };
+enum class BridgeCallOperation : int32_t {
+  AsValue = 1,
+  Resolve = 2,
+  Reject = 3,
+  ScheduleTask = 4,
+  CanExecuteSync = 5,
+  ExecuteSync = 6,
+};
 
-// RAII guard entered immediately before forwarding to the inner promise API.
+// RAII guard entered immediately before forwarding to the inner promise API, or
+// from the task-call hook of the bridge, which has no promise handle.
 // It blocks exactly one matching call until resumed, then always clears the
 // gate's blocked/armed state and forwards any release the gate deferred for
 // the same handle, on every exit path (success, inner-API error, or C++
 // exception).
-class PromiseCallGateGuard final {
+class BridgeCallGateGuard final {
 public:
-  PromiseCallGateGuard(expo_jsi_testhost_runtime_t &testhost,
-                       PromiseCallOperation operation,
-                       expo_jsi_promise_handle handle)
+  BridgeCallGateGuard(expo_jsi_testhost_runtime_t &testhost,
+                      BridgeCallOperation operation,
+                      expo_jsi_promise_handle handle)
     : testhost_(testhost)
   {
-    auto &gate = testhost_.promiseCallGate;
+    auto &gate = testhost_.bridgeCallGate;
     std::unique_lock<std::mutex> lock(gate.mutex);
     if (!gate.armed || gate.configuredOperation != static_cast<int32_t>(operation)) {
       return;
@@ -308,12 +325,12 @@ public:
     gate.resumed = false;
   }
 
-  ~PromiseCallGateGuard()
+  ~BridgeCallGateGuard()
   {
     if (!entered_) {
       return;
     }
-    auto &gate = testhost_.promiseCallGate;
+    auto &gate = testhost_.bridgeCallGate;
     expo_jsi_runtime_handle deferredRuntime = nullptr;
     expo_jsi_promise_handle deferredPromise = nullptr;
     {
@@ -345,12 +362,15 @@ void countedReleasePromise(expo_jsi_runtime_handle runtime, expo_jsi_promise_han
   if (testhost != nullptr && promise != nullptr) {
     testhost->counters.released_promises++;
     try {
-      (void)testhost->connector.runtime();
+      if (testhost->connector == nullptr) {
+        throw std::runtime_error("Runtime connector is destroyed.");
+      }
+      (void)testhost->connector->runtime();
     } catch (...) {
       testhost->counters.released_promises_off_runtime_thread++;
     }
 
-    auto &gate = testhost->promiseCallGate;
+    auto &gate = testhost->bridgeCallGate;
     std::lock_guard<std::mutex> lock(gate.mutex);
     if (gate.blocked && gate.blockedHandle == promise) {
       gate.hasDeferredRelease = true;
@@ -369,7 +389,7 @@ expo_jsi_value_result countedPromiseAsValue(expo_jsi_runtime_handle runtime,
   auto *testhost = runtimeFor(runtime);
   const auto *api = testhost != nullptr ? testhost->innerApi : expo::dotnet::api();
   if (testhost != nullptr) {
-    PromiseCallGateGuard guard(*testhost, PromiseCallOperation::AsValue, promise);
+    BridgeCallGateGuard guard(*testhost, BridgeCallOperation::AsValue, promise);
     auto result = api->promise_as_value(runtime, promise);
     countCreatedValue(testhost, result);
     return result;
@@ -385,9 +405,9 @@ expo_jsi_error countedPromiseSettle(expo_jsi_runtime_handle runtime,
   auto *testhost = runtimeFor(runtime);
   const auto *api = testhost != nullptr ? testhost->innerApi : expo::dotnet::api();
   if (testhost != nullptr) {
-    auto operation = settlement == EXPO_JSI_PROMISE_REJECT ? PromiseCallOperation::Reject
-                                                           : PromiseCallOperation::Resolve;
-    PromiseCallGateGuard guard(*testhost, operation, promise);
+    auto operation = settlement == EXPO_JSI_PROMISE_REJECT ? BridgeCallOperation::Reject
+                                                           : BridgeCallOperation::Resolve;
+    BridgeCallGateGuard guard(*testhost, operation, promise);
     return api->promise_settle(runtime, promise, settlement, value);
   }
   return api->promise_settle(runtime, promise, settlement, value);
@@ -446,7 +466,7 @@ void countedReleaseTaskContext(void *taskContext)
 {
   auto *context = static_cast<CountedTaskContext *>(taskContext);
   if (context->testhost != nullptr) {
-    context->testhost->counters.released_task_contexts++;
+    context->testhost->releasedTaskContexts++;
   }
   if (context->release != nullptr) {
     context->release(context->taskContext);
@@ -471,6 +491,21 @@ expo_jsi_error countedScheduleTask(expo_jsi_runtime_handle runtime,
   return error;
 }
 
+void taskCallHook(expo_jsi_runtime_handle runtime, expo::dotnet::TaskCallForTesting call)
+{
+  auto *testhost = runtimeFor(runtime);
+  if (testhost == nullptr) {
+    return;
+  }
+  auto operation = BridgeCallOperation::ScheduleTask;
+  if (call == expo::dotnet::TaskCallForTesting::CanExecuteSync) {
+    operation = BridgeCallOperation::CanExecuteSync;
+  } else if (call == expo::dotnet::TaskCallForTesting::ExecuteSync) {
+    operation = BridgeCallOperation::ExecuteSync;
+  }
+  BridgeCallGateGuard guard(*testhost, operation, nullptr);
+}
+
 uint8_t countedCanExecuteSync(expo_jsi_runtime_handle runtime)
 {
   auto *testhost = runtimeFor(runtime);
@@ -488,7 +523,7 @@ expo_jsi_error countedExecuteSync(expo_jsi_runtime_handle runtime,
 {
   auto *testhost = runtimeFor(runtime);
   if (testhost != nullptr) {
-    testhost->counters.sync_execute_calls++;
+    testhost->syncExecuteCalls++;
   }
   const auto *api = testhost != nullptr ? testhost->innerApi : expo::dotnet::api();
   auto *countedContext =
@@ -845,9 +880,16 @@ const expo_jsi_api *makeCountedApi(expo_jsi_testhost_runtime_t &runtime)
   return &runtime.countedApi;
 }
 
+// For every control that uses the connector. A test can destroy only the
+// connector and keep the testhost.
+expo_jsi_testhost_runtime_t *testhostWithConnector(expo_jsi_testhost_runtime_handle testhost)
+{
+  return testhost != nullptr && testhost->connector != nullptr ? testhost : nullptr;
+}
+
 void installQueueMicrotask(expo_jsi_testhost_runtime_t &testhost)
 {
-  testhost.connector.runtimeExecutor().executeSync([](jsi::Runtime &runtime) {
+  testhost.connector->runtimeExecutor()->executeSync([](jsi::Runtime &runtime) {
     auto queueMicrotask = jsi::Function::createFromHostFunction(
       runtime,
       jsi::PropNameID::forAscii(runtime, "queueMicrotask"),
@@ -877,7 +919,8 @@ extern "C" expo_jsi_testhost_create_result expo_jsi_testhost_create_runtime(void
 {
   try {
     auto *testhost = new expo_jsi_testhost_runtime_t();
-    testhost->runtime = expo::dotnet::createRuntimeHandle(testhost->connector);
+    expo::dotnet::setTaskCallHookForTesting(taskCallHook);
+    testhost->runtime = expo::dotnet::createRuntimeHandle(*testhost->connector);
     if (testhost->runtime == nullptr) {
       delete testhost;
       return expo_jsi_testhost_create_result{
@@ -924,7 +967,7 @@ extern "C" expo_jsi_value_result expo_jsi_testhost_evaluate_script(
   const uint8_t *sourceUrl,
   int32_t sourceUrlLength)
 {
-  auto *testhost = static_cast<expo_jsi_testhost_runtime_t *>(testhostRuntime);
+  auto *testhost = testhostWithConnector(testhostRuntime);
   if (testhost == nullptr || source == nullptr || sourceLength < 0) {
     return makeErrorResult(4, "Invalid evaluate_script arguments.");
   }
@@ -946,7 +989,7 @@ extern "C" expo_jsi_value_result expo_jsi_testhost_evaluate_script(
                                static_cast<size_t>(sourceUrlLength));
 
     expo_jsi_value_result result{};
-    testhost->connector.runtimeExecutor().executeSync([&](jsi::Runtime &runtime) {
+    testhost->connector->runtimeExecutor()->executeSync([&](jsi::Runtime &runtime) {
       auto value = runtime.evaluateJavaScript(std::make_unique<jsi::StringBuffer>(script), url);
       result = expo_jsi_value_result{
         1,
@@ -973,6 +1016,8 @@ extern "C" expo_jsi_testhost_counters expo_jsi_testhost_get_counters(
     return {};
   }
   auto counters = testhost->counters;
+  counters.released_task_contexts = testhost->releasedTaskContexts;
+  counters.sync_execute_calls = testhost->syncExecuteCalls;
   if (testhost->runtime != nullptr) {
     auto longLived = expo::dotnet::getRuntimeLongLivedCounters(testhost->runtime);
     counters.long_lived_array_buffers_released = longLived.arrayBuffersReleased;
@@ -994,6 +1039,8 @@ extern "C" void expo_jsi_testhost_reset_counters(expo_jsi_testhost_runtime_handl
   auto *testhost = static_cast<expo_jsi_testhost_runtime_t *>(testhostRuntime);
   if (testhost != nullptr) {
     testhost->counters = expo_jsi_testhost_counters{};
+    testhost->releasedTaskContexts = 0;
+    testhost->syncExecuteCalls = 0;
     expo::dotnet::resetRuntimeLongLivedCounters(testhost->runtime);
   }
 }
@@ -1009,12 +1056,12 @@ extern "C" void expo_jsi_testhost_drain_tasks(expo_jsi_testhost_runtime_handle t
 extern "C" expo_jsi_error expo_jsi_testhost_wait_until_idle(
   expo_jsi_testhost_runtime_handle testhostRuntime)
 {
-  auto *testhost = static_cast<expo_jsi_testhost_runtime_t *>(testhostRuntime);
+  auto *testhost = testhostWithConnector(testhostRuntime);
   if (testhost == nullptr) {
-    return makeError(9, "Testhost runtime is null.");
+    return makeError(9, "Testhost runtime or its connector is null.");
   }
   try {
-    testhost->connector.waitUntilIdle();
+    testhost->connector->waitUntilIdle();
     return makeOk();
   } catch (const std::exception &ex) {
     return makeError(10, ex.what());
@@ -1026,13 +1073,13 @@ extern "C" expo_jsi_error expo_jsi_testhost_wait_until_idle(
 extern "C" expo_jsi_error expo_jsi_testhost_collect_garbage(
   expo_jsi_testhost_runtime_handle testhostRuntime)
 {
-  auto *testhost = static_cast<expo_jsi_testhost_runtime_t *>(testhostRuntime);
+  auto *testhost = testhostWithConnector(testhostRuntime);
   if (testhost == nullptr) {
-    return makeError(20, "Testhost runtime is null.");
+    return makeError(20, "Testhost runtime or its connector is null.");
   }
 
   try {
-    testhost->connector.runtimeExecutor().executeSync(
+    testhost->connector->runtimeExecutor()->executeSync(
       [](jsi::Runtime &runtime) { runtime.instrumentation().collectGarbage("expo-jsi-testhost"); });
     return makeOk();
   } catch (const jsi::JSError &error) {
@@ -1047,14 +1094,14 @@ extern "C" expo_jsi_error expo_jsi_testhost_collect_garbage(
 extern "C" expo_jsi_error expo_jsi_testhost_get_external_memory_bytes(
   expo_jsi_testhost_runtime_handle testhostRuntime, uint64_t *bytes)
 {
-  auto *testhost = static_cast<expo_jsi_testhost_runtime_t *>(testhostRuntime);
+  auto *testhost = testhostWithConnector(testhostRuntime);
   if (testhost == nullptr || bytes == nullptr) {
     return makeError(26, "Testhost runtime or output is null.");
   }
 
   try {
     std::optional<int64_t> externalBytes;
-    testhost->connector.runtimeExecutor().executeSync([&externalBytes](jsi::Runtime &runtime) {
+    testhost->connector->runtimeExecutor()->executeSync([&externalBytes](jsi::Runtime &runtime) {
       auto info = runtime.instrumentation().getHeapInfo(false);
       auto entry = info.find("hermes_externalBytes");
       if (entry != info.end()) {
@@ -1087,13 +1134,13 @@ extern "C" uint8_t expo_jsi_testhost_is_optimized_build(void)
 extern "C" expo_jsi_error expo_jsi_testhost_install_benchmark_controls(
   expo_jsi_testhost_runtime_handle testhostRuntime)
 {
-  auto *testhost = static_cast<expo_jsi_testhost_runtime_t *>(testhostRuntime);
+  auto *testhost = testhostWithConnector(testhostRuntime);
   if (testhost == nullptr) {
-    return makeError(20, "Testhost runtime is null.");
+    return makeError(20, "Testhost runtime or its connector is null.");
   }
 
   try {
-    testhost->connector.runtimeExecutor().executeSync(
+    testhost->connector->runtimeExecutor()->executeSync(
       [](jsi::Runtime &runtime) { installBenchmarkControls(runtime); });
     return makeOk();
   } catch (const jsi::JSError &error) {
@@ -1108,40 +1155,41 @@ extern "C" expo_jsi_error expo_jsi_testhost_install_benchmark_controls(
 extern "C" void expo_jsi_testhost_pause_runtime_executor(
   expo_jsi_testhost_runtime_handle testhostRuntime)
 {
-  auto *testhost = static_cast<expo_jsi_testhost_runtime_t *>(testhostRuntime);
+  auto *testhost = testhostWithConnector(testhostRuntime);
   if (testhost != nullptr) {
-    expo::dotnet::HermesConsoleRuntimeTestControl::pause(testhost->connector);
+    expo::dotnet::HermesConsoleRuntimeTestControl::pause(*testhost->connector);
   }
 }
 
 extern "C" void expo_jsi_testhost_resume_runtime_executor(
   expo_jsi_testhost_runtime_handle testhostRuntime)
 {
-  auto *testhost = static_cast<expo_jsi_testhost_runtime_t *>(testhostRuntime);
+  auto *testhost = testhostWithConnector(testhostRuntime);
   if (testhost != nullptr) {
-    expo::dotnet::HermesConsoleRuntimeTestControl::resume(testhost->connector);
+    expo::dotnet::HermesConsoleRuntimeTestControl::resume(*testhost->connector);
   }
 }
 
 extern "C" void expo_jsi_testhost_drop_next_runtime_task(
   expo_jsi_testhost_runtime_handle testhostRuntime, int32_t priority)
 {
-  auto *testhost = static_cast<expo_jsi_testhost_runtime_t *>(testhostRuntime);
+  auto *testhost = testhostWithConnector(testhostRuntime);
   auto taskPriority = testPriority(priority);
   if (testhost != nullptr && taskPriority.has_value()) {
-    expo::dotnet::HermesConsoleRuntimeTestControl::dropNextTask(testhost->connector, *taskPriority);
+    expo::dotnet::HermesConsoleRuntimeTestControl::dropNextTask(*testhost->connector,
+                                                                *taskPriority);
   }
 }
 
 extern "C" expo_jsi_error expo_jsi_testhost_wait_until_runtime_task_queued(
   expo_jsi_testhost_runtime_handle testhostRuntime, int32_t priority)
 {
-  auto *testhost = static_cast<expo_jsi_testhost_runtime_t *>(testhostRuntime);
+  auto *testhost = testhostWithConnector(testhostRuntime);
   auto taskPriority = testPriority(priority);
   if (testhost == nullptr || !taskPriority.has_value()) {
     return makeError(12, "Invalid runtime task priority or testhost runtime.");
   }
-  if (!expo::dotnet::HermesConsoleRuntimeTestControl::waitUntilTaskQueued(testhost->connector,
+  if (!expo::dotnet::HermesConsoleRuntimeTestControl::waitUntilTaskQueued(*testhost->connector,
                                                                           *taskPriority)) {
     return makeError(13, "Runtime executor stopped before the task was queued.");
   }
@@ -1151,13 +1199,13 @@ extern "C" expo_jsi_error expo_jsi_testhost_wait_until_runtime_task_queued(
 extern "C" expo_jsi_error expo_jsi_testhost_wait_until_runtime_tasks_queued(
   expo_jsi_testhost_runtime_handle testhostRuntime, int32_t priority, int32_t count)
 {
-  auto *testhost = static_cast<expo_jsi_testhost_runtime_t *>(testhostRuntime);
+  auto *testhost = testhostWithConnector(testhostRuntime);
   auto taskPriority = testPriority(priority);
   if (testhost == nullptr || !taskPriority.has_value() || count < 0) {
     return makeError(18, "Invalid runtime task count, priority, or testhost runtime.");
   }
   if (!expo::dotnet::HermesConsoleRuntimeTestControl::waitUntilTaskCount(
-        testhost->connector, *taskPriority, static_cast<size_t>(count))) {
+        *testhost->connector, *taskPriority, static_cast<size_t>(count))) {
     return makeError(19, "Runtime executor stopped before enough tasks were queued.");
   }
   return makeOk();
@@ -1166,12 +1214,12 @@ extern "C" expo_jsi_error expo_jsi_testhost_wait_until_runtime_tasks_queued(
 extern "C" expo_jsi_error expo_jsi_testhost_drop_queued_runtime_task(
   expo_jsi_testhost_runtime_handle testhostRuntime, int32_t priority)
 {
-  auto *testhost = static_cast<expo_jsi_testhost_runtime_t *>(testhostRuntime);
+  auto *testhost = testhostWithConnector(testhostRuntime);
   auto taskPriority = testPriority(priority);
   if (testhost == nullptr || !taskPriority.has_value()) {
     return makeError(14, "Invalid runtime task priority or testhost runtime.");
   }
-  if (!expo::dotnet::HermesConsoleRuntimeTestControl::dropQueuedTask(testhost->connector,
+  if (!expo::dotnet::HermesConsoleRuntimeTestControl::dropQueuedTask(*testhost->connector,
                                                                      *taskPriority)) {
     return makeError(15, "No queued runtime task matched the requested priority.");
   }
@@ -1190,9 +1238,18 @@ extern "C" void expo_jsi_testhost_set_sync_execution_supported(
 extern "C" void expo_jsi_testhost_invalidate_runtime(
   expo_jsi_testhost_runtime_handle testhostRuntime)
 {
+  auto *testhost = testhostWithConnector(testhostRuntime);
+  if (testhost != nullptr) {
+    testhost->connector->invalidate();
+  }
+}
+
+extern "C" void expo_jsi_testhost_destroy_connector(
+  expo_jsi_testhost_runtime_handle testhostRuntime)
+{
   auto *testhost = static_cast<expo_jsi_testhost_runtime_t *>(testhostRuntime);
   if (testhost != nullptr) {
-    testhost->connector.invalidate();
+    testhost->connector.reset();
   }
 }
 
@@ -1251,14 +1308,14 @@ extern "C" void expo_jsi_testhost_invalidate_bridge_runtime_state_without_deleti
   }
 }
 
-extern "C" void expo_jsi_testhost_pause_next_promise_call(
+extern "C" void expo_jsi_testhost_pause_next_bridge_call(
   expo_jsi_testhost_runtime_handle testhostRuntime, int32_t operation)
 {
   auto *testhost = static_cast<expo_jsi_testhost_runtime_t *>(testhostRuntime);
   if (testhost == nullptr) {
     return;
   }
-  auto &gate = testhost->promiseCallGate;
+  auto &gate = testhost->bridgeCallGate;
   std::lock_guard<std::mutex> lock(gate.mutex);
   if (gate.armed || gate.blocked) {
     return;
@@ -1270,14 +1327,14 @@ extern "C" void expo_jsi_testhost_pause_next_promise_call(
   gate.blockedHandle = nullptr;
 }
 
-extern "C" expo_jsi_error expo_jsi_testhost_wait_until_promise_call_blocked(
+extern "C" expo_jsi_error expo_jsi_testhost_wait_until_bridge_call_blocked(
   expo_jsi_testhost_runtime_handle testhostRuntime)
 {
   auto *testhost = static_cast<expo_jsi_testhost_runtime_t *>(testhostRuntime);
   if (testhost == nullptr) {
     return makeError(24, "Testhost runtime is null.");
   }
-  auto &gate = testhost->promiseCallGate;
+  auto &gate = testhost->bridgeCallGate;
   std::unique_lock<std::mutex> lock(gate.mutex);
   gate.condition.wait(lock, [&gate] { return gate.blocked || !gate.armed; });
   if (!gate.blocked) {
@@ -1286,14 +1343,14 @@ extern "C" expo_jsi_error expo_jsi_testhost_wait_until_promise_call_blocked(
   return makeOk();
 }
 
-extern "C" void expo_jsi_testhost_resume_promise_call(
+extern "C" void expo_jsi_testhost_resume_bridge_call(
   expo_jsi_testhost_runtime_handle testhostRuntime)
 {
   auto *testhost = static_cast<expo_jsi_testhost_runtime_t *>(testhostRuntime);
   if (testhost == nullptr) {
     return;
   }
-  auto &gate = testhost->promiseCallGate;
+  auto &gate = testhost->bridgeCallGate;
   std::lock_guard<std::mutex> lock(gate.mutex);
   gate.armed = false;
   if (gate.blocked) {
@@ -1385,6 +1442,8 @@ extern "C" void expo_jsi_testhost_release_runtime(expo_jsi_testhost_runtime_hand
     expo::dotnet::releaseRuntimeHandle(testhost->runtime);
   }
   testhost->runtime = nullptr;
-  testhost->connector.invalidate();
+  if (testhost->connector != nullptr) {
+    testhost->connector->invalidate();
+  }
   delete testhost;
 }

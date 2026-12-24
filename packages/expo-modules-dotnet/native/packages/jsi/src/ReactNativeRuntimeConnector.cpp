@@ -116,7 +116,7 @@ void ReactNativeRuntimeExecutor::invalidate() noexcept
 ReactNativeRuntimeConnector::ReactNativeRuntimeConnector(
   facebook::jsi::Runtime &runtime, std::shared_ptr<facebook::react::CallInvoker> callInvoker)
   : state_(std::make_shared<ReactNativeRuntimeState>(runtime, std::move(callInvoker))),
-    runtimeExecutor_(state_)
+    runtimeExecutor_(std::make_shared<ReactNativeRuntimeExecutor>(state_))
 {
 }
 
@@ -128,7 +128,7 @@ facebook::jsi::Runtime &ReactNativeRuntimeConnector::runtime()
   return state_->runtime();
 }
 
-JsiRuntimeExecutor &ReactNativeRuntimeConnector::runtimeExecutor()
+std::shared_ptr<JsiRuntimeExecutor> ReactNativeRuntimeConnector::runtimeExecutor()
 {
   return runtimeExecutor_;
 }

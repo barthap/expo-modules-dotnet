@@ -27,6 +27,7 @@ expo_jsi_error validateArrayBufferSnapshotForTesting(uint8_t detached,
                                                      int32_t currentLength,
                                                      int32_t capturedLength) noexcept;
 expo_jsi_error validateArrayBufferLengthForTesting(uint64_t length) noexcept;
+enum class TaskCallForTesting { ScheduleTask, CanExecuteSync, ExecuteSync };
 #ifdef EXPO_JSI_TESTHOST
 // Block the next registration of a long-lived entry (an ArrayBuffer, a weak
 // object, or a Promise) after its handle check. Compiled out of apps, because
@@ -34,6 +35,10 @@ expo_jsi_error validateArrayBufferLengthForTesting(uint64_t length) noexcept;
 void pauseNextLongLivedRegistrationForTesting(expo_jsi_runtime_handle runtime) noexcept;
 bool waitUntilLongLivedRegistrationPausedForTesting(expo_jsi_runtime_handle runtime) noexcept;
 void resumeLongLivedRegistrationForTesting(expo_jsi_runtime_handle runtime) noexcept;
+// Runs in a task call after it took the executor and before it uses it, with no
+// lock held, so a test can destroy the connector at that point.
+using TaskCallHookForTesting = void (*)(expo_jsi_runtime_handle, TaskCallForTesting);
+void setTaskCallHookForTesting(TaskCallHookForTesting hook) noexcept;
 // The conversion of a host without MutableBuffer-backed ArrayBuffers, on any engine.
 expo_jsi_value_result copyMutableBufferAsValueForTesting(expo_jsi_runtime_handle runtime,
                                                          expo_jsi_mutable_buffer_handle handle);

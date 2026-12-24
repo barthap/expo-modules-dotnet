@@ -49,7 +49,7 @@ public:
     return state_->runtime();
   }
 
-  JsiRuntimeExecutor &runtimeExecutor()
+  std::shared_ptr<JsiRuntimeExecutor> runtimeExecutor()
   {
     return state_->executor();
   }
@@ -2899,6 +2899,28 @@ void releasePromise(expo_jsi_runtime_handle, expo_jsi_promise_handle promise)
   delete promise;
 }
 
+#ifdef EXPO_JSI_TESTHOST
+std::atomic<expo::dotnet::TaskCallHookForTesting> taskCallHook{nullptr};
+#endif
+
+// Every task call uses the executor through this copy, with no RuntimeState lock
+// held: synchronous work calls back into the runtime state, and a host may run
+// asynchronous work inline. The copy keeps the executor alive until the call
+// returns, also when the host destroys the connector meanwhile.
+// @ref docs/specs/runtime-and-abi.md "Native runtime lifetime ownership"
+std::shared_ptr<expo::dotnet::JsiRuntimeExecutor> takeExecutor(
+  expo::dotnet::RuntimeHandle &runtimeHandle,
+  [[maybe_unused]] expo::dotnet::TaskCallForTesting call)
+{
+  auto executor = runtimeHandle.runtimeExecutor();
+#ifdef EXPO_JSI_TESTHOST
+  if (auto *hook = taskCallHook.load(std::memory_order_acquire); hook != nullptr) {
+    hook(&runtimeHandle, call);
+  }
+#endif
+  return executor;
+}
+
 expo_jsi_error scheduleTask(expo_jsi_runtime_handle runtime,
                             expo_jsi_task_priority priority,
                             expo_jsi_task_callback_fn callback,
@@ -2920,8 +2942,9 @@ expo_jsi_error scheduleTask(expo_jsi_runtime_handle runtime,
       return error;
     }
 
-    runtimeHandle->runtimeExecutor().executeAsync(toRuntimeTaskPriority(priority),
-                                                  [task](jsi::Runtime &) { task->invoke(); });
+    auto executor = takeExecutor(*runtimeHandle, expo::dotnet::TaskCallForTesting::ScheduleTask);
+    executor->executeAsync(toRuntimeTaskPriority(priority),
+                           [task](jsi::Runtime &) { task->invoke(); });
     return makeOk();
   } catch (const std::exception &ex) {
     return makeError(55, ex.what());
@@ -2938,7 +2961,11 @@ uint8_t canExecuteSync(expo_jsi_runtime_handle runtime)
   // accessor throws. No exception may leave the C ABI.
   try {
     auto *runtimeHandle = tryRuntimeHandleWithoutAccess(runtime, nullptr);
-    return runtimeHandle != nullptr && runtimeHandle->runtimeExecutor().canExecuteSync() ? 1 : 0;
+    if (runtimeHandle == nullptr) {
+      return 0;
+    }
+    auto executor = takeExecutor(*runtimeHandle, expo::dotnet::TaskCallForTesting::CanExecuteSync);
+    return executor->canExecuteSync() ? 1 : 0;
   } catch (...) {
     return 0;
   }
@@ -2963,11 +2990,12 @@ expo_jsi_error executeSync(expo_jsi_runtime_handle runtime,
     if (runtimeHandle == nullptr) {
       return error;
     }
-    if (!runtimeHandle->runtimeExecutor().canExecuteSync()) {
+    auto executor = takeExecutor(*runtimeHandle, expo::dotnet::TaskCallForTesting::ExecuteSync);
+    if (!executor->canExecuteSync()) {
       return makeError(58, "Synchronous runtime execution is not supported.");
     }
 
-    runtimeHandle->runtimeExecutor().executeSync([task](jsi::Runtime &) { task->invoke(); });
+    executor->executeSync([task](jsi::Runtime &) { task->invoke(); });
     return makeOk();
   } catch (const std::exception &ex) {
     return makeError(59, ex.what());
@@ -3129,6 +3157,11 @@ void resumeLongLivedRegistrationForTesting(expo_jsi_runtime_handle runtime) noex
     registrationGate.resumed = true;
     registrationGate.condition.notify_all();
   }
+}
+
+void setTaskCallHookForTesting(TaskCallHookForTesting hook) noexcept
+{
+  taskCallHook.store(hook, std::memory_order_release);
 }
 #endif
 

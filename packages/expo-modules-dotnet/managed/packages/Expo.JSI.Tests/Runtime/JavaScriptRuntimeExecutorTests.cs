@@ -459,4 +459,196 @@ public sealed class JavaScriptRuntimeExecutorTests
         async () => await executeTask.WaitAsync(TimeSpan.FromSeconds(1), testCancellation)
     );
   }
+  // A task call takes the executor and then uses it with no lock held. The host
+  // may destroy the connector between these two steps, so the call must keep the
+  // executor alive by itself. The gate stops the call exactly there.
+  // @ref docs/specs/runtime-and-abi.md "Native runtime lifetime ownership"
+  [Fact]
+  public async Task CanExecuteSyncReturnsWhenTheConnectorIsDestroyedDuringTheCall()
+  {
+    using var fixture = HermesRuntimeFixture.Create();
+
+    // The answer is not part of the rule: the runtime ends during the call.
+    await RunCallAcrossConnectorDestruction(
+        fixture,
+        NativeTestHost.BridgeCallOperation.CanExecuteSync,
+        () => _ = fixture.Runtime.CanExecuteSync);
+
+    Assert.False(fixture.Runtime.CanExecuteSync);
+  }
+
+  [Fact]
+  public async Task ScheduleAsyncFaultsWhenTheConnectorIsDestroyedDuringTheCall()
+  {
+    using var fixture = HermesRuntimeFixture.Create();
+    fixture.ResetCounters();
+    var ran = false;
+    Task? scheduled = null;
+
+    await RunCallAcrossConnectorDestruction(
+        fixture,
+        NativeTestHost.BridgeCallOperation.ScheduleTask,
+        () => scheduled = fixture.Runtime.ScheduleAsync(_ => ran = true));
+
+    await Assert.ThrowsAsync<ObjectDisposedException>(
+        () => scheduled!.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken));
+    Assert.False(ran);
+    Assert.Equal(1u, fixture.Counters.ReleasedTaskContexts);
+  }
+
+  [Fact]
+  public async Task ExecuteFailsWhenTheConnectorIsDestroyedDuringTheCall()
+  {
+    using var fixture = HermesRuntimeFixture.Create();
+    fixture.ResetCounters();
+    var ran = false;
+    Exception? error = null;
+
+    await RunCallAcrossConnectorDestruction(
+        fixture,
+        NativeTestHost.BridgeCallOperation.ExecuteSync,
+        () => error = Record.Exception(() => fixture.Runtime.Execute(_ => ran = true)));
+
+    Assert.IsType<InvalidOperationException>(error);
+    Assert.Contains("Hermes runtime loop is not running", error.Message);
+    Assert.False(ran);
+    Assert.Equal(1u, fixture.Counters.SyncExecuteCalls);
+    Assert.Equal(1u, fixture.Counters.ReleasedTaskContexts);
+  }
+
+  private static async Task RunCallAcrossConnectorDestruction(
+      HermesRuntimeFixture fixture,
+      NativeTestHost.BridgeCallOperation operation,
+      Action call)
+  {
+    fixture.PauseNextBridgeCall(operation);
+    var caller = Task.Run(call, TestContext.Current.CancellationToken);
+    try
+    {
+      Assert.True(fixture.WaitUntilBridgeCallBlocked());
+      TearDownAndDestroyConnector(fixture);
+    }
+    finally
+    {
+      fixture.ResumeBridgeCall();
+    }
+    await caller.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+  }
+
+  private static void TearDownAndDestroyConnector(HermesRuntimeFixture fixture)
+  {
+    fixture.PrepareRuntimeForInvalidation();
+    fixture.InvalidateRuntime();
+    fixture.ReleaseBridgeRuntimeHandle();
+    fixture.DestroyConnector();
+  }
+
+  // The tests above stop a call at one known point. These rounds let the
+  // teardown meet a running call at any point. Each call must complete or fail,
+  // and each task context must be released once: a second release frees native
+  // memory twice, and a missing one leaves a task that never completes.
+  private const int TeardownRounds = 200;
+
+  [Fact]
+  public async Task CanExecuteSyncSurvivesTeardownOnAnotherThread()
+  {
+    for (var round = 0; round < TeardownRounds; round++)
+    {
+      using var fixture = HermesRuntimeFixture.Create();
+      await TearDownDuringCalls(fixture, () => fixture.Runtime.CanExecuteSync);
+      Assert.False(fixture.Runtime.CanExecuteSync);
+    }
+  }
+
+  [Fact]
+  public async Task ScheduleAsyncSurvivesTeardownOnAnotherThread()
+  {
+    for (var round = 0; round < TeardownRounds; round++)
+    {
+      using var fixture = HermesRuntimeFixture.Create();
+      fixture.ResetCounters();
+      var ran = 0;
+      var scheduled = new List<Task>();
+      await TearDownDuringCalls(fixture, () =>
+      {
+        try
+        {
+          scheduled.Add(fixture.Runtime.ScheduleAsync(_ => ran++));
+          return true;
+        }
+        catch (InvalidOperationException error)
+        {
+          Assert.Contains("Runtime connector is invalid", error.Message);
+          return false;
+        }
+      });
+
+      var completed = 0;
+      foreach (var task in scheduled)
+      {
+        var error = await Record.ExceptionAsync(
+            () => task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken));
+        if (error is null)
+        {
+          completed++;
+        }
+        else
+        {
+          Assert.IsType<ObjectDisposedException>(error);
+        }
+      }
+      Assert.Equal(ran, completed);
+      // The refused last call also owns a context. The testhost counts it only
+      // when that call started before the handle release.
+      var released = fixture.Counters.ReleasedTaskContexts;
+      Assert.InRange(released, (uint)scheduled.Count, (uint)scheduled.Count + 1);
+    }
+  }
+
+  [Fact]
+  public async Task ExecuteSurvivesTeardownOnAnotherThread()
+  {
+    for (var round = 0; round < TeardownRounds; round++)
+    {
+      using var fixture = HermesRuntimeFixture.Create();
+      fixture.ResetCounters();
+      var ran = 0;
+      var completed = 0;
+      await TearDownDuringCalls(fixture, () =>
+      {
+        try
+        {
+          fixture.Runtime.Execute(_ => ran++);
+          completed++;
+          return true;
+        }
+        catch (Exception error) when (error is InvalidOperationException or NotSupportedException)
+        {
+          return false;
+        }
+      });
+
+      Assert.Equal(ran, completed);
+      Assert.Equal(fixture.Counters.SyncExecuteCalls, fixture.Counters.ReleasedTaskContexts);
+    }
+  }
+
+  // Repeats the call on another thread until it reports that the runtime ended.
+  // The teardown starts after the first call returned, so the calls overlap it.
+  private static async Task TearDownDuringCalls(HermesRuntimeFixture fixture, Func<bool> call)
+  {
+    var testCancellation = TestContext.Current.CancellationToken;
+    using var calling = new ManualResetEventSlim(false);
+    var caller = Task.Run(() =>
+    {
+      while (call())
+      {
+        calling.Set();
+      }
+    }, testCancellation);
+
+    Assert.True(calling.Wait(TimeSpan.FromSeconds(5), testCancellation));
+    TearDownAndDestroyConnector(fixture);
+    await caller.WaitAsync(TimeSpan.FromSeconds(5), testCancellation);
+  }
 }

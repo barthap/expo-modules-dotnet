@@ -112,6 +112,11 @@ EXPO_JSI_TESTHOST_EXPORT void expo_jsi_testhost_set_sync_execution_supported(
   expo_jsi_testhost_runtime_handle testhost_runtime, uint8_t supported);
 EXPO_JSI_TESTHOST_EXPORT void expo_jsi_testhost_invalidate_runtime(
   expo_jsi_testhost_runtime_handle testhost_runtime);
+// Destroys the connector as a host does after it released the bridge runtime
+// handle. The counters and the API table stay alive, so a call that is still
+// running can return. Controls that need the connector then fail or do nothing.
+EXPO_JSI_TESTHOST_EXPORT void expo_jsi_testhost_destroy_connector(
+  expo_jsi_testhost_runtime_handle testhost_runtime);
 EXPO_JSI_TESTHOST_EXPORT void expo_jsi_testhost_prepare_runtime_for_invalidation(
   expo_jsi_testhost_runtime_handle testhost_runtime);
 EXPO_JSI_TESTHOST_EXPORT void expo_jsi_testhost_fail_next_promise_handle_allocation(
@@ -125,11 +130,11 @@ EXPO_JSI_TESTHOST_EXPORT void expo_jsi_testhost_resume_long_lived_registration(
 EXPO_JSI_TESTHOST_EXPORT void
 expo_jsi_testhost_invalidate_bridge_runtime_state_without_deleting_handle(
   expo_jsi_testhost_runtime_handle testhost_runtime);
-EXPO_JSI_TESTHOST_EXPORT void expo_jsi_testhost_pause_next_promise_call(
+EXPO_JSI_TESTHOST_EXPORT void expo_jsi_testhost_pause_next_bridge_call(
   expo_jsi_testhost_runtime_handle testhost_runtime, int32_t operation);
-EXPO_JSI_TESTHOST_EXPORT expo_jsi_error expo_jsi_testhost_wait_until_promise_call_blocked(
-  expo_jsi_testhost_runtime_handle testhost_runtime);
-EXPO_JSI_TESTHOST_EXPORT void expo_jsi_testhost_resume_promise_call(
+EXPO_JSI_TESTHOST_EXPORT expo_jsi_error
+expo_jsi_testhost_wait_until_bridge_call_blocked(expo_jsi_testhost_runtime_handle testhost_runtime);
+EXPO_JSI_TESTHOST_EXPORT void expo_jsi_testhost_resume_bridge_call(
   expo_jsi_testhost_runtime_handle testhost_runtime);
 EXPO_JSI_TESTHOST_EXPORT expo_jsi_error
 expo_jsi_testhost_validate_array_buffer_snapshot(expo_jsi_testhost_runtime_handle testhost_runtime,

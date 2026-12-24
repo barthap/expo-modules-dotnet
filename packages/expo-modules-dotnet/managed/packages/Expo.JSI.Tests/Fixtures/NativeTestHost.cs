@@ -36,21 +36,25 @@ internal static unsafe class NativeTestHost
   private static delegate* unmanaged[Cdecl]<nint, void> resumeLongLivedRegistration;
   private static delegate* unmanaged[Cdecl]<nint, void>
       invalidateBridgeRuntimeStateWithoutDeletingHandle;
-  private static delegate* unmanaged[Cdecl]<nint, int, void> pauseNextPromiseCall;
-  private static delegate* unmanaged[Cdecl]<nint, ExpoJsiError> waitUntilPromiseCallBlocked;
-  private static delegate* unmanaged[Cdecl]<nint, void> resumePromiseCall;
+  private static delegate* unmanaged[Cdecl]<nint, int, void> pauseNextBridgeCall;
+  private static delegate* unmanaged[Cdecl]<nint, ExpoJsiError> waitUntilBridgeCallBlocked;
+  private static delegate* unmanaged[Cdecl]<nint, void> resumeBridgeCall;
 
-  internal enum PromiseCallOperation
+  internal enum BridgeCallOperation
   {
     AsValue = 1,
     Resolve = 2,
     Reject = 3,
+    ScheduleTask = 4,
+    CanExecuteSync = 5,
+    ExecuteSync = 6,
   }
   private static delegate* unmanaged[Cdecl]<nint, byte, int, int, ExpoJsiError>
       validateArrayBufferSnapshot;
   private static delegate* unmanaged[Cdecl]<nint, ulong, ExpoJsiError>
       validateArrayBufferLength;
   private static delegate* unmanaged[Cdecl]<nint, void> invalidateRuntime;
+  private static delegate* unmanaged[Cdecl]<nint, void> destroyConnector;
   private static delegate* unmanaged[Cdecl]<nint, void> releaseRuntime;
 
   private static bool initialized;
@@ -309,16 +313,16 @@ internal static unsafe class NativeTestHost
     invalidateBridgeRuntimeStateWithoutDeletingHandle(testHostRuntime);
   }
 
-  internal static void PauseNextPromiseCall(nint testHostRuntime, PromiseCallOperation operation)
+  internal static void PauseNextBridgeCall(nint testHostRuntime, BridgeCallOperation operation)
   {
     EnsureLoaded();
-    pauseNextPromiseCall(testHostRuntime, (int)operation);
+    pauseNextBridgeCall(testHostRuntime, (int)operation);
   }
 
-  internal static bool WaitUntilPromiseCallBlocked(nint testHostRuntime)
+  internal static bool WaitUntilBridgeCallBlocked(nint testHostRuntime)
   {
     EnsureLoaded();
-    var error = waitUntilPromiseCallBlocked(testHostRuntime);
+    var error = waitUntilBridgeCallBlocked(testHostRuntime);
     if (error.Code != 0)
     {
       error.GetMessageAndRelease();
@@ -327,10 +331,10 @@ internal static unsafe class NativeTestHost
     return true;
   }
 
-  internal static void ResumePromiseCall(nint testHostRuntime)
+  internal static void ResumeBridgeCall(nint testHostRuntime)
   {
     EnsureLoaded();
-    resumePromiseCall(testHostRuntime);
+    resumeBridgeCall(testHostRuntime);
   }
 
   internal static void ValidateArrayBufferSnapshot(
@@ -367,6 +371,12 @@ internal static unsafe class NativeTestHost
   {
     EnsureLoaded();
     invalidateRuntime(testHostRuntime);
+  }
+
+  internal static void DestroyConnector(nint testHostRuntime)
+  {
+    EnsureLoaded();
+    destroyConnector(testHostRuntime);
   }
 
   internal static void ReleaseRuntime(nint testHostRuntime)
@@ -506,20 +516,20 @@ internal static unsafe class NativeTestHost
           library,
           "expo_jsi_testhost_invalidate_bridge_runtime_state_without_deleting_handle"
       );
-    pauseNextPromiseCall =
+    pauseNextBridgeCall =
       (delegate* unmanaged[Cdecl]<nint, int, void>)LoadExport(
           library,
-          "expo_jsi_testhost_pause_next_promise_call"
+          "expo_jsi_testhost_pause_next_bridge_call"
       );
-    waitUntilPromiseCallBlocked =
+    waitUntilBridgeCallBlocked =
       (delegate* unmanaged[Cdecl]<nint, ExpoJsiError>)LoadExport(
           library,
-          "expo_jsi_testhost_wait_until_promise_call_blocked"
+          "expo_jsi_testhost_wait_until_bridge_call_blocked"
       );
-    resumePromiseCall =
+    resumeBridgeCall =
       (delegate* unmanaged[Cdecl]<nint, void>)LoadExport(
           library,
-          "expo_jsi_testhost_resume_promise_call"
+          "expo_jsi_testhost_resume_bridge_call"
       );
     validateArrayBufferSnapshot =
       (delegate* unmanaged[Cdecl]<nint, byte, int, int, ExpoJsiError>)LoadExport(
@@ -535,6 +545,11 @@ internal static unsafe class NativeTestHost
       (delegate* unmanaged[Cdecl]<nint, void>)LoadExport(
           library,
           "expo_jsi_testhost_invalidate_runtime"
+      );
+    destroyConnector =
+      (delegate* unmanaged[Cdecl]<nint, void>)LoadExport(
+          library,
+          "expo_jsi_testhost_destroy_connector"
       );
     releaseRuntime =
       (delegate* unmanaged[Cdecl]<nint, void>)LoadExport(

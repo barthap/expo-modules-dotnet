@@ -22,12 +22,11 @@ namespace expo::dotnet {
 namespace jsi = facebook::jsi;
 #endif
 
-class HermesConsoleRuntimeConnector;
 class HermesConsoleRuntimeTestControl;
 
 class HermesConsoleRuntimeExecutor final : public JsiRuntimeExecutor {
 public:
-  explicit HermesConsoleRuntimeExecutor(HermesConsoleRuntimeConnector &connector);
+  HermesConsoleRuntimeExecutor();
   ~HermesConsoleRuntimeExecutor() override;
 
   // Returns the Hermes runtime for code that is already running on the executor
@@ -126,7 +125,6 @@ private:
   // must hold mutex_.
   void notifyIdleIfNeededLocked();
 
-  HermesConsoleRuntimeConnector *connector_;
   // Protects lifecycle state, queue_, runtime publication, runtimeThreadId_,
   // and activeTasks_. It must never be held while running user/managed code.
   mutable std::mutex mutex_;
@@ -156,7 +154,7 @@ public:
   ~HermesConsoleRuntimeConnector() override;
 
   jsi::Runtime &runtime() override;
-  JsiRuntimeExecutor &runtimeExecutor() override;
+  std::shared_ptr<JsiRuntimeExecutor> runtimeExecutor() override;
   bool isRuntimeValid() const override;
   void waitUntilIdle();
   void invalidate() override;
@@ -172,7 +170,7 @@ private:
   bool waitUntilRuntimeTaskCountForTesting(JsiRuntimeTaskPriority priority, size_t count);
   bool dropQueuedRuntimeTaskForTesting(JsiRuntimeTaskPriority priority);
 
-  HermesConsoleRuntimeExecutor runtimeExecutor_;
+  std::shared_ptr<HermesConsoleRuntimeExecutor> runtimeExecutor_;
 };
 
 } // namespace expo::dotnet

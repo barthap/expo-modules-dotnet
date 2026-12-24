@@ -324,9 +324,10 @@ specific to an authored module SHALL live in that package's `.Tests` project.
 ### Requirement: Deterministic Runtime Queue Controls
 
 The Hermes testhost SHALL expose test-only pause/resume, queue-observation,
-drop-next, drop-queued, and bridge-handle-release controls. These controls
-SHALL use condition-variable barriers rather than sleeps or polling so lifetime
-tests can force release-versus-teardown orderings. The testhost counters SHALL
+drop-next, drop-queued, bridge-handle-release, and connector-destruction
+controls. These controls SHALL use condition-variable barriers rather than
+sleeps or polling so lifetime tests can force release-versus-teardown
+orderings. The testhost counters SHALL
 report ArrayBuffer release and abandonment separately from generic collection
 metrics. They SHALL also report owned value handles swept at preparation, owned
 value handles abandoned, and owned value handles still tracked.
@@ -337,6 +338,14 @@ a Promise entry, after the handle check of its ABI call. A call that starts
 after the collection closes stops at that check, so only the gate can test a
 registration that the collection refuses. The gate SHALL NOT be compiled into
 apps.
+
+The connector-destruction control SHALL destroy only the connector. The counters
+and the API table SHALL stay alive, so a task call that is still running can
+return. The testhost SHALL also expose a gate that pauses one task call after it
+took the executor and before it uses it. The time between these two steps is too
+short for a test that only repeats the teardown, so the gate and the control
+together prove that the call keeps the executor alive. The gate SHALL NOT be
+compiled into apps.
 
 #### Scenario: A queued release is dropped
 - **GIVEN** the executor is paused and a release task is observed in its queue
@@ -357,6 +366,14 @@ apps.
 - **WHEN** the test invalidates the runtime state and then opens the gate
 - **THEN** the call SHALL return an error
 - **AND** the counters SHALL report zero remaining long-lived entries
+
+#### Scenario: The connector is destroyed while a task call waits
+- **GIVEN** a task call waits at the gate between taking and using the executor
+- **WHEN** the test tears the runtime down, destroys only the connector, and
+  then opens the gate
+- **THEN** the call SHALL return without use of freed memory
+- **AND** the counters SHALL report one released task context for each scheduled
+  or synchronous task
 
 #### Scenario: Fixture disposal models abrupt scheduler shutdown
 - **GIVEN** an active runtime callback and queued managed work

@@ -145,13 +145,13 @@ public sealed unsafe class HermesRuntimeFixture : IDisposable
   public void InvalidateBridgeRuntimeStateWithoutDeletingHandle() =>
       NativeTestHost.InvalidateBridgeRuntimeStateWithoutDeletingHandle(testHostRuntime);
 
-  internal void PauseNextPromiseCall(NativeTestHost.PromiseCallOperation operation) =>
-      NativeTestHost.PauseNextPromiseCall(testHostRuntime, operation);
+  internal void PauseNextBridgeCall(NativeTestHost.BridgeCallOperation operation) =>
+      NativeTestHost.PauseNextBridgeCall(testHostRuntime, operation);
 
-  internal bool WaitUntilPromiseCallBlocked() =>
-      NativeTestHost.WaitUntilPromiseCallBlocked(testHostRuntime);
+  internal bool WaitUntilBridgeCallBlocked() =>
+      NativeTestHost.WaitUntilBridgeCallBlocked(testHostRuntime);
 
-  public void ResumePromiseCall() => NativeTestHost.ResumePromiseCall(testHostRuntime);
+  public void ResumeBridgeCall() => NativeTestHost.ResumeBridgeCall(testHostRuntime);
 
   public void ValidateArrayBufferSnapshot(bool detached, int currentLength, int capturedLength) =>
       NativeTestHost.ValidateArrayBufferSnapshot(
@@ -165,6 +165,9 @@ public sealed unsafe class HermesRuntimeFixture : IDisposable
       NativeTestHost.ValidateArrayBufferLength(testHostRuntime, length);
 
   public void InvalidateRuntime() => NativeTestHost.InvalidateRuntime(testHostRuntime);
+
+  /// <summary>Destroys only the connector. The counters and the API table stay alive.</summary>
+  public void DestroyConnector() => NativeTestHost.DestroyConnector(testHostRuntime);
 
   public JavaScriptValue Evaluate(string source, string sourceUrl = "expo-jsi-test.js")
   {

@@ -10,8 +10,7 @@
 
 namespace expo::dotnet {
 
-HermesConsoleRuntimeExecutor::HermesConsoleRuntimeExecutor(HermesConsoleRuntimeConnector &connector)
-  : connector_(&connector)
+HermesConsoleRuntimeExecutor::HermesConsoleRuntimeExecutor()
 {
   runtimeThread_ = std::thread([this]() { threadMain(); });
 
@@ -431,7 +430,7 @@ void HermesConsoleRuntimeExecutor::notifyIdleIfNeededLocked()
 }
 
 HermesConsoleRuntimeConnector::HermesConsoleRuntimeConnector()
-  : runtimeExecutor_(*this)
+  : runtimeExecutor_(std::make_shared<HermesConsoleRuntimeExecutor>())
 {
 }
 
@@ -442,54 +441,54 @@ HermesConsoleRuntimeConnector::~HermesConsoleRuntimeConnector()
 
 jsi::Runtime &HermesConsoleRuntimeConnector::runtime()
 {
-  return runtimeExecutor_.runtime();
+  return runtimeExecutor_->runtime();
 }
 
-JsiRuntimeExecutor &HermesConsoleRuntimeConnector::runtimeExecutor()
+std::shared_ptr<JsiRuntimeExecutor> HermesConsoleRuntimeConnector::runtimeExecutor()
 {
   return runtimeExecutor_;
 }
 
 bool HermesConsoleRuntimeConnector::isRuntimeValid() const
 {
-  return runtimeExecutor_.isRuntimeValid();
+  return runtimeExecutor_->isRuntimeValid();
 }
 
 void HermesConsoleRuntimeConnector::waitUntilIdle()
 {
-  runtimeExecutor_.waitUntilIdle();
+  runtimeExecutor_->waitUntilIdle();
 }
 
 void HermesConsoleRuntimeConnector::pauseRuntimeExecutorForTesting()
 {
-  runtimeExecutor_.pauseForTesting();
+  runtimeExecutor_->pauseForTesting();
 }
 
 void HermesConsoleRuntimeConnector::resumeRuntimeExecutorForTesting()
 {
-  runtimeExecutor_.resumeForTesting();
+  runtimeExecutor_->resumeForTesting();
 }
 
 void HermesConsoleRuntimeConnector::dropNextRuntimeTaskForTesting(JsiRuntimeTaskPriority priority)
 {
-  runtimeExecutor_.dropNextTaskForTesting(priority);
+  runtimeExecutor_->dropNextTaskForTesting(priority);
 }
 
 bool HermesConsoleRuntimeConnector::waitUntilRuntimeTaskQueuedForTesting(
   JsiRuntimeTaskPriority priority)
 {
-  return runtimeExecutor_.waitUntilTaskQueuedForTesting(priority);
+  return runtimeExecutor_->waitUntilTaskQueuedForTesting(priority);
 }
 
 bool HermesConsoleRuntimeConnector::waitUntilRuntimeTaskCountForTesting(
   JsiRuntimeTaskPriority priority, size_t count)
 {
-  return runtimeExecutor_.waitUntilTaskCountForTesting(priority, count);
+  return runtimeExecutor_->waitUntilTaskCountForTesting(priority, count);
 }
 
 bool HermesConsoleRuntimeConnector::dropQueuedRuntimeTaskForTesting(JsiRuntimeTaskPriority priority)
 {
-  return runtimeExecutor_.dropQueuedTaskForTesting(priority);
+  return runtimeExecutor_->dropQueuedTaskForTesting(priority);
 }
 
 void HermesConsoleRuntimeTestControl::pause(HermesConsoleRuntimeConnector &connector)
@@ -529,7 +528,7 @@ bool HermesConsoleRuntimeTestControl::dropQueuedTask(HermesConsoleRuntimeConnect
 
 void HermesConsoleRuntimeConnector::invalidate()
 {
-  runtimeExecutor_.shutdown();
+  runtimeExecutor_->shutdown();
 }
 
 } // namespace expo::dotnet

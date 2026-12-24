@@ -72,7 +72,9 @@ prepare runtime handle -> invalidate connector -> tear down managed context
 invalidation path must clear that borrow before the connector is destroyed.
 When final long-lived release schedules executor work, retain RuntimeState's
 connector coordination through the enqueue itself; do not let an executor
-reference escape for later use.
+reference escape for later use. Task calls (`ScheduleAsync`, `Execute`,
+`CanExecuteSync`) do the opposite: they copy the shared executor reference under
+that coordination and use the copy with no lock held.
 
 ## Handle Scope
 

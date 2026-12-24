@@ -608,14 +608,14 @@ public sealed class JavaScriptPromiseTests
 
     var gateOperation = operation switch
     {
-      GatedPromiseOperation.AsValue => NativeTestHost.PromiseCallOperation.AsValue,
-      GatedPromiseOperation.Resolve => NativeTestHost.PromiseCallOperation.Resolve,
-      GatedPromiseOperation.Reject => NativeTestHost.PromiseCallOperation.Reject,
+      GatedPromiseOperation.AsValue => NativeTestHost.BridgeCallOperation.AsValue,
+      GatedPromiseOperation.Resolve => NativeTestHost.BridgeCallOperation.Resolve,
+      GatedPromiseOperation.Reject => NativeTestHost.BridgeCallOperation.Reject,
       _ => throw new ArgumentOutOfRangeException(nameof(operation)),
     };
 
     var promise = fixture.Runtime.Execute(runtime => runtime.CreatePromise());
-    fixture.PauseNextPromiseCall(gateOperation);
+    fixture.PauseNextBridgeCall(gateOperation);
 
     var operationTask = Task.Run(() => fixture.Runtime.Execute(runtime =>
     {
@@ -634,7 +634,7 @@ public sealed class JavaScriptPromiseTests
       return true;
     }), TestContext.Current.CancellationToken);
 
-    Assert.True(fixture.WaitUntilPromiseCallBlocked());
+    Assert.True(fixture.WaitUntilBridgeCallBlocked());
 
     Exception? disposeException = null;
     try
@@ -652,7 +652,7 @@ public sealed class JavaScriptPromiseTests
     Exception? drainException = null;
     try
     {
-      fixture.ResumePromiseCall();
+      fixture.ResumeBridgeCall();
     }
     catch (Exception ex)
     {
