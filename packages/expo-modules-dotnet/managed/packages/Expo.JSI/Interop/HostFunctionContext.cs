@@ -1,4 +1,3 @@
-using System.Collections.Concurrent;
 using System.Runtime.InteropServices;
 using System.Text;
 using Expo.JSI;
@@ -8,8 +7,7 @@ namespace Expo.JSI.Interop;
 
 internal sealed unsafe class HostFunctionContext
 {
-  private static readonly ConcurrentDictionary<nint, HostFunctionContext> activeContexts = new();
-  private static long nextContextId;
+  private static readonly CallbackContextRegistry<HostFunctionContext> activeContexts = new();
 
   private byte* lastErrorMessage;
   private int lastErrorMessageLength;
@@ -59,33 +57,13 @@ internal sealed unsafe class HostFunctionContext
     return new ExpoJsiError(100, lastErrorMessage, lastErrorMessageLength, 0, null);
   }
 
-  public nint ToIntPtr()
-  {
-    while (true)
-    {
-      var pointer = unchecked((nint)Interlocked.Increment(ref nextContextId));
-      if (pointer != 0 && activeContexts.TryAdd(pointer, this))
-      {
-        return pointer;
-      }
-    }
-  }
+  public nint ToIntPtr() => activeContexts.Add(this);
 
-  public static HostFunctionContext FromIntPtr(nint pointer)
-  {
-    if (
-      pointer == 0
-      || !activeContexts.TryGetValue(pointer, out var context)
-    )
-    {
-      throw new ObjectDisposedException(nameof(HostFunctionContext));
-    }
-    return context;
-  }
+  public static HostFunctionContext FromIntPtr(nint pointer) => activeContexts.Get(pointer);
 
   public static void Release(nint pointer)
   {
-    if (pointer == 0 || !activeContexts.TryRemove(pointer, out var context))
+    if (!activeContexts.TryRemove(pointer, out var context))
     {
       return;
     }

@@ -523,6 +523,7 @@ public sealed unsafe class JavaScriptRuntime
     );
     if (!result.IsOk)
     {
+      // Native code may have released the context already. This call cannot tell, so it always runs.
       HostObjectContext.Release(callbackContext);
       JsiContext.ThrowNativeError(result.Error, "Failed to create JavaScript host object.");
     }
@@ -863,10 +864,9 @@ public sealed unsafe class JavaScriptRuntime
       int nameLength
   )
   {
-    HostObjectContext? context = null;
     try
     {
-      context = HostObjectContext.FromIntPtr(callbackContext);
+      var context = HostObjectContext.FromIntPtr(callbackContext);
       var runtime = new JavaScriptRuntime(context.JsiContext);
       var propertyName = HostObjectContext.DecodePropertyName(name, nameLength);
       using var scope = JavaScriptHandleScope.Enter(context.JsiContext);
@@ -880,7 +880,7 @@ public sealed unsafe class JavaScriptRuntime
     catch (Exception ex)
     {
       Console.Error.WriteLine(ex);
-      return new ExpoJsiValueResult(0, 0, context?.CaptureException(ex) ?? default);
+      return new ExpoJsiValueResult(0, 0, HostObjectContext.CaptureException(ex));
     }
   }
 
@@ -893,10 +893,9 @@ public sealed unsafe class JavaScriptRuntime
       ExpoJsiValueHandle valueHandle
   )
   {
-    HostObjectContext? context = null;
     try
     {
-      context = HostObjectContext.FromIntPtr(callbackContext);
+      var context = HostObjectContext.FromIntPtr(callbackContext);
       var setter = context.Descriptor.Set;
       if (setter is null)
       {
@@ -916,7 +915,7 @@ public sealed unsafe class JavaScriptRuntime
     catch (Exception ex)
     {
       Console.Error.WriteLine(ex);
-      return context?.CaptureException(ex) ?? default;
+      return HostObjectContext.CaptureException(ex);
     }
   }
 
@@ -926,10 +925,9 @@ public sealed unsafe class JavaScriptRuntime
       ExpoJsiRuntimeHandle runtimeHandle
   )
   {
-    HostObjectContext? context = null;
     try
     {
-      context = HostObjectContext.FromIntPtr(callbackContext);
+      var context = HostObjectContext.FromIntPtr(callbackContext);
       var names = context.Descriptor.GetPropertyNames?.Invoke(context.Descriptor.State) ?? [];
       return HostObjectContext.CreatePropertyNamesResult(names);
     }
@@ -942,7 +940,7 @@ public sealed unsafe class JavaScriptRuntime
           0,
           0,
           null,
-          context?.CaptureException(ex) ?? default
+          HostObjectContext.CaptureException(ex)
       );
     }
   }

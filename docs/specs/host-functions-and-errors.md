@@ -25,19 +25,38 @@ functions through native JSI.
 
 ### Requirement: Callback Context Lifetime
 
-Managed callback state SHALL be rooted while native owns the host function and
-released exactly once when native destroys the host function.
+Managed callback state SHALL be rooted while native owns the host function or
+host object, and released exactly once when native destroys it.
 
 Each callback context SHALL be rooted in an active-context registry behind a
 nonzero opaque token. Terminal release SHALL atomically remove the registry
 entry before cleanup, so repeated or concurrent release attempts are safe
-no-ops.
+no-ops. A token SHALL NOT be a `GCHandle` value, because the runtime reuses the
+slot of a freed handle, and a second release would then free the handle of an
+unrelated object.
 
-#### Scenario: Host function creation fails
+When creation fails, managed code SHALL always run the terminal release. Native
+code releases the context itself when the failure occurs after it took
+ownership, and managed code cannot see which case occurred.
+
+#### Scenario: Host function or host object creation fails
 - **GIVEN** managed code allocated a callback context
-- **WHEN** native fails to create the host function
+- **WHEN** native fails to create a host function or a host object
 - **THEN** managed code SHALL invoke the common terminal release operation on
   the failure path
+
+#### Scenario: Native releases the context and then reports a failed creation
+- **GIVEN** native took ownership of a callback context and released it
+- **WHEN** it reports a failed creation
+- **THEN** the managed release SHALL be a no-op
+- **AND** no other managed handle SHALL change
+- **AND** the caller SHALL get the creation error
+
+#### Scenario: Callback uses a released token
+- **GIVEN** a callback context reached terminal release
+- **WHEN** a callback runs with its token
+- **THEN** the callback SHALL report a structured error
+- **AND** it SHALL NOT read the released context
 
 #### Scenario: Host function is released
 - **GIVEN** native no longer owns the host function
