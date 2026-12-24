@@ -7,6 +7,11 @@ plugins {
 group = 'expo.modules.dotnet'
 version = '0.1.0'
 
+def reactNativeArchitectures() {
+  def value = project.getProperties().get("reactNativeArchitectures")
+  return value ? value.split(",") : ["armeabi-v7a", "x86", "x86_64", "arm64-v8a"]
+}
+
 def appRoot = rootProject.projectDir.parentFile
 def stagedJniLibsDir = objects.directoryProperty()
 stagedJniLibsDir.set(
@@ -75,6 +80,7 @@ android {
 
     externalNativeBuild {
       cmake {
+        abiFilters(*reactNativeArchitectures())
         arguments "-DANDROID_STL=c++_shared",
           "-DANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES=ON",
           "-DADAPTER_ROOT=${project.projectDir}/.."
