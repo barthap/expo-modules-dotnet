@@ -1,6 +1,17 @@
+using System;
 using System.Threading.Tasks;
 
 namespace Expo.ModulesCore.Tests.Modules;
+
+// The generated Release reads the property, so it fails. The decode only calls the constructor.
+public sealed record FailingReleaseRecord(ArrayBuffer Buffer)
+{
+  private readonly ArrayBuffer decoded = Buffer;
+
+  public ArrayBuffer Buffer => throw new InvalidOperationException("release failed");
+
+  public void DisposeBuffer() => decoded.Dispose();
+}
 
 // Each async member counts its starts before anything else, so a test can see if authored code ran.
 [ExpoModule("AsyncStart", Classes = new[] { typeof(AsyncStartEntry) })]
@@ -49,6 +60,13 @@ public sealed partial class AsyncStartModule : Module
 
   [JS]
   public Task FailVoidAsync(ArrayBuffer value) => throw new CodedException("ERR_CUSTOM", "custom code");
+
+  [JS]
+  public Task FailWithFailingReleaseAsync(FailingReleaseRecord value)
+  {
+    value.DisposeBuffer();
+    throw new CodedException("ERR_CUSTOM", "custom code");
+  }
 
   [JS]
   public async Task<int> CallThenWaitAsync(JavaScriptCallback<int> callback)

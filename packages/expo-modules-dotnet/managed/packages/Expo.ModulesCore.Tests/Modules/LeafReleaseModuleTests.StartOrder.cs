@@ -73,6 +73,24 @@ public sealed partial class LeafReleaseModuleTests
     Assert.Equal(1u, leaf.Fixture.Counters.LongLivedArrayBuffersReleased);
   }
 
+  // The release failure replaces the authored exception, but the call still returns a Promise.
+  [Fact]
+  public async Task AReleaseFailureAfterAThrowBeforeTheTaskRejectsThePromise()
+  {
+    using var leaf = LeafReleaseFixture.Create();
+
+    leaf.StartOutcome(
+        "(() => { try { return _expoDotnet.modules.AsyncStart.failWithFailingReleaseAsync({ buffer: new ArrayBuffer(4) }); } " +
+        "catch (error) { return Promise.reject(new Error('thrown by the call: ' + error.message)); } })()"
+    );
+    await leaf.WaitForOutcomeAsync();
+
+    Assert.Equal("rejected:ERR_UNEXPECTED", leaf.ReadString("`${__outcome.status}:${__outcome.code}`"));
+    var message = leaf.ReadString("__outcome.message");
+    Assert.Contains("release failed", message);
+    Assert.DoesNotContain("thrown by the call", message);
+  }
+
   // The host has no synchronous execution, so Invoke works only inside the host-function frame.
   [Fact]
   public async Task TheSynchronousPartOfAnAsyncMethodHasRuntimeAccess()
