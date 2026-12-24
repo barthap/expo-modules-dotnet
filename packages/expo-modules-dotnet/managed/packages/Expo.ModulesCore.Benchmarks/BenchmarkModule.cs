@@ -37,6 +37,15 @@ public abstract record BenchSamplesOrRecord
   public sealed record Record(BenchRecord4 Value) : BenchSamplesOrRecord;
 }
 
+// The list case comes first, so a record argument fails the list case before it decodes as the
+// record case. The case shows what that refused case costs.
+[Union]
+public abstract record BenchNumbersOrRecord
+{
+  public sealed record Numbers(IReadOnlyList<double> Value) : BenchNumbersOrRecord;
+  public sealed record Record(BenchRecord4 Value) : BenchNumbersOrRecord;
+}
+
 public sealed record BenchRect(double Width, double Height);
 
 public sealed record BenchCircle(double Radius);
@@ -391,6 +400,22 @@ public sealed partial class BenchmarkModule
         receivedChecksum = samples.ByteOffset;
         break;
       case BenchSamplesOrRecord.Record(var record):
+        receivedCount = 4;
+        receivedChecksum = record.A + record.D;
+        break;
+    }
+  }
+
+  [JS]
+  public void TakeNumbersOrRecord(BenchNumbersOrRecord value)
+  {
+    switch (value)
+    {
+      case BenchNumbersOrRecord.Numbers(var numbers):
+        receivedCount = numbers.Count;
+        receivedChecksum = 0;
+        break;
+      case BenchNumbersOrRecord.Record(var record):
         receivedCount = 4;
         receivedChecksum = record.A + record.D;
         break;
