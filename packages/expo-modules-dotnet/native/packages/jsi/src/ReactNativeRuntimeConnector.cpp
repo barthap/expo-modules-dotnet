@@ -201,11 +201,6 @@ expo_jsi_runtime_handle createReactNativeRuntimeHandle(ReactNativeRuntimeConnect
   return createRuntimeHandle(connector);
 }
 
-void releaseReactNativeRuntimeHandle(expo_jsi_runtime_handle runtime)
-{
-  releaseRuntimeHandle(runtime);
-}
-
 void endReactNativeRuntime(std::unique_ptr<ReactNativeRuntimeConnector> connector,
                            expo_jsi_runtime_handle runtimeHandle,
                            void *managedContext,

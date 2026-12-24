@@ -27,37 +27,21 @@ struct InstalledRuntime {
   {
   }
 
+  // @ref docs/specs/runtime-and-abi.md "React Native Adapter Teardown Does Not Enter The Runtime"
   ~InstalledRuntime()
   {
-    if (connector != nullptr) {
-      if (runtimeHandle != nullptr) {
-        expo::dotnet::prepareRuntimeHandleForInvalidation(runtimeHandle);
-      }
-      connector->invalidate();
-    }
-    if (managedRuntimeContext != nullptr && teardownRuntimeContext != nullptr) {
-      teardownRuntimeContext(managedRuntimeContext);
-      managedRuntimeContext = nullptr;
-    }
-    if (runtimeHandle != nullptr) {
-      expo::dotnet::releaseReactNativeRuntimeHandle(runtimeHandle);
+    expo::dotnet::endReactNativeRuntime(
+      std::move(connector), runtimeHandle, managedRuntimeContext, teardownRuntimeContext);
+    if (registered) {
+      __android_log_print(ANDROID_LOG_INFO, kLogTag, "NativeAOT runtime ended.");
     }
   }
 };
 
-std::mutex installedRuntimeMutex;
-std::shared_ptr<InstalledRuntime> installedRuntime;
-std::string lastError;
-
-void setLastError(std::string message)
+void setLastError(std::string &lastError, std::string message)
 {
   __android_log_print(ANDROID_LOG_ERROR, kLogTag, "%s", message.c_str());
   lastError = std::move(message);
-}
-
-void clearLastError()
-{
-  lastError.clear();
 }
 
 std::string takeRuntimeContextError(expo::modules::dotnet::RuntimeContextError &error)
@@ -115,7 +99,7 @@ expo::modules::dotnet::TeardownRuntimeContextFn resolveTeardownRuntimeContext(st
   return reinterpret_cast<expo::modules::dotnet::TeardownRuntimeContextFn>(symbol);
 }
 
-bool registerDotnetModules(InstalledRuntime &installedRuntime)
+bool registerDotnetModules(InstalledRuntime &installedRuntime, std::string &lastError)
 {
   if (installedRuntime.registered) {
     return true;
@@ -127,10 +111,11 @@ bool registerDotnetModules(InstalledRuntime &installedRuntime)
   auto teardownRuntimeContext = resolveTeardownRuntimeContext(teardownError);
   if (createRuntimeContextV3 == nullptr || teardownRuntimeContext == nullptr) {
     auto detail = createRuntimeContextV3 == nullptr ? createError : teardownError;
-    setLastError("Failed to resolve structured expo_dotnet_create/teardown_runtime_context. " +
-                 detail +
-                 " Run the expo-modules-dotnet-autolinking link command (or a full app build, "
-                 "which runs it as a Gradle task) before launching the Android app.");
+    setLastError(lastError,
+                 "Failed to resolve structured expo_dotnet_create/teardown_runtime_context. " +
+                   detail +
+                   " Run the expo-modules-dotnet-autolinking link command (or a full app build, "
+                   "which runs it as a Gradle task) before launching the Android app.");
     return false;
   }
 
@@ -141,66 +126,92 @@ bool registerDotnetModules(InstalledRuntime &installedRuntime)
   installedRuntime.teardownRuntimeContext = teardownRuntimeContext;
   if (result.ok == 0 || result.runtimeContext == nullptr) {
     auto managedError = takeRuntimeContextError(result.error);
-    setLastError(managedError.empty() ? "NativeAOT runtime context registration failed."
+    setLastError(lastError,
+                 managedError.empty() ? "NativeAOT runtime context registration failed."
                                       : std::move(managedError));
     return false;
   }
 
   installedRuntime.managedRuntimeContext = result.runtimeContext;
   installedRuntime.registered = true;
-  clearLastError();
+  lastError.clear();
   __android_log_print(
     ANDROID_LOG_INFO, kLogTag, "NativeAOT ExpoDotnetHost managed modules registered.");
   return true;
 }
 
-void prepareDotnetModuleRuntime(facebook::jsi::Runtime &runtime,
-                                const std::shared_ptr<facebook::react::CallInvoker> &callInvoker)
-{
-  auto connector =
-    std::make_unique<expo::dotnet::ReactNativeRuntimeConnector>(runtime, callInvoker);
-  auto runtimeHandle = expo::dotnet::createReactNativeRuntimeHandle(*connector);
-
-  std::lock_guard<std::mutex> lock(installedRuntimeMutex);
-  installedRuntime = std::make_shared<InstalledRuntime>(std::move(connector), runtimeHandle);
-  __android_log_print(ANDROID_LOG_INFO, kLogTag, "NativeAOT module runtime captured.");
-}
-
-bool installDotnetModules()
-{
-  std::lock_guard<std::mutex> lock(installedRuntimeMutex);
-  if (installedRuntime == nullptr) {
-    setLastError("NativeAOT module runtime is not ready.");
-    return false;
+// The install record of one Kotlin module instance, which belongs to one React Native instance.
+class RuntimeInstaller final {
+public:
+  // React Native skips the remaining modules when one invalidate() throws, so end() may not have
+  // run.
+  ~RuntimeInstaller()
+  {
+    end();
   }
 
-  return registerDotnetModules(*installedRuntime);
-}
+  void prepare(facebook::jsi::Runtime &runtime,
+               const std::shared_ptr<facebook::react::CallInvoker> &callInvoker)
+  {
+    // Declared before the lock, so a replaced record ends after the unlock.
+    std::unique_ptr<InstalledRuntime> installedRuntime;
+    std::lock_guard<std::mutex> lock(mutex_);
+    if (ended_) {
+      return;
+    }
+    auto connector =
+      std::make_unique<expo::dotnet::ReactNativeRuntimeConnector>(runtime, callInvoker);
+    auto runtimeHandle = expo::dotnet::createReactNativeRuntimeHandle(*connector);
+    installedRuntime = std::make_unique<InstalledRuntime>(std::move(connector), runtimeHandle);
+    installedRuntime_.swap(installedRuntime);
+    __android_log_print(ANDROID_LOG_INFO, kLogTag, "NativeAOT module runtime captured.");
+  }
 
-std::string getDotnetModulesLastError()
-{
-  std::lock_guard<std::mutex> lock(installedRuntimeMutex);
-  return lastError;
-}
+  bool installModules()
+  {
+    std::lock_guard<std::mutex> lock(mutex_);
+    if (installedRuntime_ == nullptr) {
+      setLastError(lastError_, "NativeAOT module runtime is not ready.");
+      return false;
+    }
+    return registerDotnetModules(*installedRuntime_, lastError_);
+  }
 
-void invalidateDotnetModules()
-{
-  std::lock_guard<std::mutex> lock(installedRuntimeMutex);
-  installedRuntime.reset();
-}
+  std::string lastError()
+  {
+    std::lock_guard<std::mutex> lock(mutex_);
+    return lastError_;
+  }
+
+  void end()
+  {
+    // Declared before the lock, so the managed teardown runs after the unlock.
+    std::unique_ptr<InstalledRuntime> installedRuntime;
+    std::lock_guard<std::mutex> lock(mutex_);
+    ended_ = true;
+    installedRuntime = std::move(installedRuntime_);
+  }
+
+private:
+  std::mutex mutex_;
+  std::unique_ptr<InstalledRuntime> installedRuntime_;
+  std::string lastError_;
+  bool ended_ = false;
+};
 
 } // namespace
 
 namespace expo::modules::dotnet {
 
 class ExpoModulesDotnetBindingsInstaller
-  : public facebook::jni::JavaClass<ExpoModulesDotnetBindingsInstaller> {
+  : public facebook::jni::HybridClass<ExpoModulesDotnetBindingsInstaller> {
 public:
   static constexpr auto kJavaDescriptor = "Lexpo/modules/dotnet/ExpoModulesDotnetTurboModule;";
 
   static void registerNatives()
   {
-    javaClassLocal()->registerNatives({
+    registerHybrid({
+      makeNativeMethod("initHybrid", ExpoModulesDotnetBindingsInstaller::initHybrid),
       makeNativeMethod("getBindingsInstaller",
                        ExpoModulesDotnetBindingsInstaller::getBindingsInstaller),
       makeNativeMethod("installModules", ExpoModulesDotnetBindingsInstaller::installModules),
@@ -210,31 +221,42 @@ public:
   }
 
 private:
-  static facebook::jni::local_ref<facebook::react::BindingsInstallerHolder::javaobject>
-  getBindingsInstaller(facebook::jni::alias_ref<ExpoModulesDotnetBindingsInstaller>)
+  friend HybridBase;
+
+  static facebook::jni::local_ref<jhybriddata> initHybrid(facebook::jni::alias_ref<jhybridobject>)
   {
+    return makeCxxInstance();
+  }
+
+  facebook::jni::local_ref<facebook::react::BindingsInstallerHolder::javaobject>
+  getBindingsInstaller()
+  {
+    std::weak_ptr<RuntimeInstaller> weakInstaller = installer_;
     return facebook::react::BindingsInstallerHolder::newObjectCxxArgs(
-      [](facebook::jsi::Runtime &runtime,
-         const std::shared_ptr<facebook::react::CallInvoker> &callInvoker) {
-        prepareDotnetModuleRuntime(runtime, callInvoker);
+      [weakInstaller](facebook::jsi::Runtime &runtime,
+                      const std::shared_ptr<facebook::react::CallInvoker> &callInvoker) {
+        if (auto installer = weakInstaller.lock()) {
+          installer->prepare(runtime, callInvoker);
+        }
       });
   }
 
-  static bool installModules(facebook::jni::alias_ref<ExpoModulesDotnetBindingsInstaller>)
+  bool installModules()
   {
-    return installDotnetModules();
+    return installer_->installModules();
   }
 
-  static facebook::jni::local_ref<facebook::jni::JString> getLastError(
-    facebook::jni::alias_ref<ExpoModulesDotnetBindingsInstaller>)
+  facebook::jni::local_ref<facebook::jni::JString> getLastError()
   {
-    return facebook::jni::make_jstring(getDotnetModulesLastError());
+    return facebook::jni::make_jstring(installer_->lastError());
   }
 
-  static void invalidateRuntime(facebook::jni::alias_ref<ExpoModulesDotnetBindingsInstaller>)
+  void invalidateRuntime()
   {
-    invalidateDotnetModules();
+    installer_->end();
   }
+
+  std::shared_ptr<RuntimeInstaller> installer_ = std::make_shared<RuntimeInstaller>();
 };
 
 } // namespace expo::modules::dotnet

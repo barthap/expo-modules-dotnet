@@ -1,5 +1,6 @@
 package expo.modules.dotnet
 
+import com.facebook.jni.HybridData
 import com.facebook.proguard.annotations.DoNotStrip
 import com.facebook.react.bridge.ReactApplicationContext
 import com.facebook.react.bridge.ReactContextBaseJavaModule
@@ -16,6 +17,12 @@ class ExpoModulesDotnetTurboModule(reactContext: ReactApplicationContext) :
   ReactContextBaseJavaModule(reactContext),
   TurboModule,
   TurboModuleWithJSIBindings {
+  // The native code reads this field by name.
+  @DoNotStrip
+  private val mHybridData: HybridData = initHybrid()
+
+  private external fun initHybrid(): HybridData
+
   override fun getName() = NAME
 
   @DoNotStrip
