@@ -321,7 +321,9 @@ internal static class FileSystemRelocation
     }
     if (OperatingSystem.IsWindows())
     {
-      ClearReadOnly(entry);
+      // A normal path to an entry such as `AUX` or `end.` opens a device or another entry.
+      var literal = LiteralPath(path);
+      ClearReadOnly(entry is DirectoryInfo ? new DirectoryInfo(literal) : new FileInfo(literal));
     }
     if (entry is DirectoryInfo directory && entry.LinkTarget is null)
     {
@@ -332,6 +334,10 @@ internal static class FileSystemRelocation
       entry.Delete();
     }
   }
+
+  // Returns the form of an absolute Windows path that turns off the Win32 name rules.
+  private static string LiteralPath(string path) =>
+      path.StartsWith(@"\\", StringComparison.Ordinal) ? @"\\?\UNC\" + path[2..] : @"\\?\" + path;
 
   private static void ClearReadOnly(FileSystemInfo entry)
   {

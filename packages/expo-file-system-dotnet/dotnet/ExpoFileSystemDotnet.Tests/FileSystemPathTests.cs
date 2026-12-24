@@ -454,4 +454,46 @@ public sealed class FileSystemPathTests
     Assert.Equal("A", File.ReadAllText(Path.Combine(temp.Path, "A.txt")));
     Assert.Equal("N", File.ReadAllText(Path.Combine(temp.Path, "D", "n.txt")));
   }
+
+  // A normal path to one of these entries opens a device or another entry, so the step that clears
+  // the attribute must not use one.
+  [Theory]
+  [InlineData(false)]
+  [InlineData(true)]
+  public void ATreeWithNamesThatNoLocationAcceptsIsRemoved(bool create)
+  {
+    Assert.SkipUnless(OperatingSystem.IsWindows(), "Only Windows has these names.");
+    using var platform = PlatformScope.Supported();
+    using var temp = new TemporaryDirectory();
+    var outside = WriteReadOnly(Path.Combine(temp.Path, "outside", "a"));
+    var path = Path.Combine(temp.Path, "d");
+    var raw = @"\\?\" + path;
+    Directory.CreateDirectory(Path.Combine(raw, "AUX"));
+    File.WriteAllText(Path.Combine(raw, "AUX", "in.txt"), "in");
+    WriteReadOnly(Path.Combine(raw, "CON"));
+    WriteReadOnly(Path.Combine(raw, "NUL.txt"));
+    WriteReadOnly(Path.Combine(raw, "end.", "a"));
+    try
+    {
+      // A normal path to `end.\a` leads through this link to the file outside.
+      Directory.CreateSymbolicLink(Path.Combine(path, "end"), Path.GetDirectoryName(outside)!);
+    }
+    catch (IOException)
+    {
+      // No right to create a link: the other entries still make the test useful.
+    }
+
+    if (create)
+    {
+      NewDirectory(path).Create(new CreateOptions(Overwrite: true));
+      Assert.Empty(Directory.GetFileSystemEntries(path));
+    }
+    else
+    {
+      NewDirectory(path).Delete();
+      Assert.False(Directory.Exists(path));
+    }
+    Assert.Equal("old", File.ReadAllText(outside));
+    Assert.True(File.GetAttributes(outside).HasFlag(FileAttributes.ReadOnly));
+  }
 }

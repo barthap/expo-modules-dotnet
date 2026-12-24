@@ -327,14 +327,27 @@ SHALL also remove a file, directory, or symbolic link that has the read-only
 attribute, at the location or anywhere in its tree. Windows refuses to delete
 such an entry, so the module SHALL clear the attribute first. macOS deletes a
 read-only file without this step, and `copy` and `move` with `overwrite` remove
-read-only entries on both systems, so the same call has the same result. The
-module SHALL NOT follow a link: the target of the link SHALL keep its contents
-and its attributes. When the delete fails for another reason, the entries that
-remain can have lost the attribute.
+read-only files on both systems, so a call on a read-only file has the same
+result.
+
+The step SHALL reach each entry through a `\\?\` path. A tree can hold names such
+as `AUX` or `end.`, and a normal path to them opens a device or another entry.
+The module SHALL NOT follow a link: the target of the link SHALL keep its
+contents and its attributes. When the delete fails for another reason, the
+entries that remain can have lost the attribute. Another hard link to a deleted
+file also loses it, because Windows keeps the attribute on the file and not on
+the name.
 
 #### Scenario: Delete a tree with read-only entries
 
 - **GIVEN** a directory on Windows that is read-only and holds a read-only file
+- **WHEN** `delete()` runs on the directory
+- **THEN** the directory and its entries SHALL be gone
+
+#### Scenario: Delete a tree with names that no location accepts
+
+- **GIVEN** a directory on Windows that holds a folder `AUX` with a file, and a
+  read-only file `NUL.txt`
 - **WHEN** `delete()` runs on the directory
 - **THEN** the directory and its entries SHALL be gone
 
