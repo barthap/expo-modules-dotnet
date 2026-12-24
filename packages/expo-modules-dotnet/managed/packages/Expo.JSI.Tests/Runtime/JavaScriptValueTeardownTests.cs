@@ -118,11 +118,16 @@ public sealed class JavaScriptValueTeardownTests
   public void NumberReadAfterTeardownFailsWithError()
   {
     using var fixture = HermesRuntimeFixture.Create();
-    var retained = (JavaScriptValue)CreateRetained(fixture, "value");
+    var retained = fixture.Runtime.Execute(runtime => runtime.CreateNumber(42));
+    // The read must work before teardown, and the error must name the teardown.
+    // Otherwise the test also passes for a value that is not a number, or for a
+    // read on the wrong thread.
+    Assert.Equal(42, fixture.Runtime.Execute(_ => retained.AsDouble()));
     fixture.PrepareRuntimeForInvalidation();
     fixture.InvalidateRuntime();
 
-    Assert.Throws<InvalidOperationException>(() => retained.AsDouble());
+    var error = Assert.Throws<InvalidOperationException>(() => retained.AsDouble());
+    Assert.Contains("Runtime connector is invalid", error.Message);
     retained.Dispose();
   }
 
