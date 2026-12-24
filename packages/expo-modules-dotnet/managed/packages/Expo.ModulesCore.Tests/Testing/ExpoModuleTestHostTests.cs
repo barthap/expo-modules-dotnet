@@ -328,6 +328,7 @@ public sealed partial class ExpoModuleTestHostTests
   public async Task LateSettlementAfterTimeoutIsSafe()
   {
     using var host = ExpoModuleTestHost.Create((_, _) => { });
+    var tracked = host.TestRuntime.Counters.OwnedValuesTracked;
     var pending = host.EvaluatePromiseAsync(
         """
         new Promise(resolve => {
@@ -350,6 +351,7 @@ public sealed partial class ExpoModuleTestHostTests
     });
     host.TestRuntime.WaitUntilIdle();
     Assert.Equal(0, host.ActivePromiseEvaluationCount);
+    Assert.Equal(tracked, host.TestRuntime.Counters.OwnedValuesTracked);
   }
 
   [Fact]

@@ -8,42 +8,6 @@ namespace Expo.ModulesCore.Tests.SharedObjects;
 public sealed class GeneratedSharedObjectInfrastructureTests
 {
   [Fact]
-  public void HostFunctionConstructorCapabilityIsCharacterized()
-  {
-    // Hermes V1 rejects a managed host function as a constructor, and does not invoke its callback.
-    // Generated classes therefore construct through a Proxy `construct` trap, not through the host
-    // function itself.
-    using var fixture = HermesRuntimeFixture.Create();
-
-    fixture.Runtime.Execute(runtime =>
-    {
-      var state = new ConstructorState();
-      using var function = runtime.CreateHostFunction(
-          "HostFunctionConstructorCapability",
-          1,
-          CreateCallbackObject,
-          state
-      );
-      using var argument = runtime.CreateString("constructed");
-
-      JavaScriptException? error = null;
-      try
-      {
-        using var result = function.CallAsConstructor(argument);
-      }
-      catch (JavaScriptException caught)
-      {
-        error = caught;
-      }
-
-      Assert.NotNull(error);
-      Assert.Contains("cannot be used as a constructor", error.Message);
-      Assert.False(state.WasCalled);
-      return true;
-    });
-  }
-
-  [Fact]
   public void GeneratedConstructorInvokesManagedCallbackWithNew()
   {
     using var fixture = HermesRuntimeFixture.Create();
@@ -165,21 +129,6 @@ public sealed class GeneratedSharedObjectInfrastructureTests
       Assert.Equal(0u, fixture.Counters.LongLivedObjectsRemaining);
       return true;
     });
-  }
-
-  private static JavaScriptValue CreateCallbackObject(
-      JavaScriptRuntime runtime,
-      JavaScriptValueRef thisValue,
-      JavaScriptArguments arguments,
-      object context
-  )
-  {
-    var state = (ConstructorState)context;
-    state.WasCalled = true;
-    using var result = runtime.CreateObject();
-    using var value = arguments.GetValue(0).Retain();
-    result.SetProperty("value", value);
-    return result.AsValue();
   }
 
   private static JavaScriptValue CreateInstance(

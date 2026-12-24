@@ -72,6 +72,37 @@ public sealed class PublicSharedObjectRegistryTests
   }
 
   [Fact]
+  public void ReleaseDuringARepeatEncodeFailsTheEncode()
+  {
+    using var fixture = HermesRuntimeFixture.Create();
+
+    fixture.Runtime.Execute(runtime =>
+    {
+      using var registry = new SharedObjectRegistry(runtime);
+      using var registration = SharedObjectClassRegistration.Create(
+          registry,
+          typeof(PublicTestSharedObject)
+      );
+      var instance = new PublicTestSharedObject();
+      using var first = registry.GetOrCreateJavaScriptObject(instance, registration);
+      registry.PairingStepForTesting = _ =>
+      {
+        registry.PairingStepForTesting = null;
+        registry.ReleaseFromJavaScript(first);
+      };
+
+      var tracked = fixture.Counters.OwnedValuesTracked;
+      var error = Assert.Throws<InvalidOperationException>(
+          () => registry.GetOrCreateJavaScriptObject(instance, registration)
+      );
+
+      Assert.Contains("already been released", error.Message);
+      Assert.Equal(tracked, fixture.Counters.OwnedValuesTracked);
+      return true;
+    });
+  }
+
+  [Fact]
   public void AnotherContextCannotPairTheSameManagedInstance()
   {
     using var fixture = HermesRuntimeFixture.Create();
@@ -117,6 +148,33 @@ public sealed class PublicSharedObjectRegistryTests
       Assert.Equal(1, registryA.Count);
       Assert.Equal(0, instance.ReleaseCount);
       Assert.Same(instance, registryA.ResolveManaged(paired));
+      return true;
+    });
+  }
+
+  [Fact]
+  public void ObjectOfAnotherRegistryCannotReleaseAnEntry()
+  {
+    using var fixture = HermesRuntimeFixture.Create();
+
+    fixture.Runtime.Execute(runtime =>
+    {
+      using var registryA = new SharedObjectRegistry(runtime);
+      using var registryB = new SharedObjectRegistry(runtime);
+      using var registrationA = SharedObjectClassRegistration.Create(
+          registryA,
+          typeof(PublicTestSharedObject)
+      );
+      using var registrationB = SharedObjectClassRegistration.Create(
+          registryB,
+          typeof(PublicTestSharedObject)
+      );
+      using var pairedA = registryA.GetOrCreateJavaScriptObject(new PublicTestSharedObject(), registrationA);
+      using var pairedB = registryB.GetOrCreateJavaScriptObject(new PublicTestSharedObject(), registrationB);
+
+      Assert.Throws<InvalidOperationException>(() => registryB.ReleaseFromJavaScript(pairedA));
+
+      Assert.Equal(1, registryB.Count);
       return true;
     });
   }
@@ -305,6 +363,7 @@ public sealed class PublicSharedObjectRegistryTests
         }
       };
 
+      var tracked = fixture.Counters.OwnedValuesTracked;
       var failure = Assert.Throws<AggregateException>(
           () => registry.GetOrCreateJavaScriptObject(instance, registration)
       );
@@ -312,6 +371,7 @@ public sealed class PublicSharedObjectRegistryTests
           Assert.Single(failure.InnerExceptions)
       );
       Assert.Equal("encode failure", encodeFailure.Message);
+      Assert.Equal(tracked, fixture.Counters.OwnedValuesTracked);
       Assert.Equal(0, registry.Count);
       Assert.Equal(0, instance.ReleaseCount);
 
@@ -463,7 +523,10 @@ public sealed class PublicSharedObjectRegistryTests
       var failing = new PublicTestSharedObject(
           () => throw new InvalidOperationException("teardown hook failure")
       );
-      var succeeding = new PublicTestSharedObject();
+      bool? gateEnteredDuringRelease = null;
+      var succeeding = new PublicTestSharedObject(
+          () => gateEnteredDuringRelease = registry.IsGateEnteredForTesting
+      );
       using var first = registry.GetOrCreateJavaScriptObject(failing, registration);
       using var second = registry.GetOrCreateJavaScriptObject(succeeding, registration);
 
@@ -475,6 +538,7 @@ public sealed class PublicSharedObjectRegistryTests
       );
       Assert.Equal(1, failing.ReleaseCount);
       Assert.Equal(1, succeeding.ReleaseCount);
+      Assert.False(gateEnteredDuringRelease ?? true);
       Assert.Equal(0, registry.Count);
       return true;
     });

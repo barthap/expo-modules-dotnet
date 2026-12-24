@@ -254,6 +254,12 @@ public sealed class TypedArrayCodecTests
       }
       Assert.Equal("true:true:true:8:2:false", EvaluateString(fixture, string.Format(CultureInfo.InvariantCulture, Check, kind)));
       Assert.Equal(2, view.Length);
+
+      // The first encode fills caches. An encode must not hold a handle besides the one it returns.
+      EncodeKind(view, runtime).Dispose();
+      var tracked = fixture.Counters.OwnedValuesTracked;
+      EncodeKind(view, runtime).Dispose();
+      Assert.Equal(tracked, fixture.Counters.OwnedValuesTracked);
       return 0;
     });
   }

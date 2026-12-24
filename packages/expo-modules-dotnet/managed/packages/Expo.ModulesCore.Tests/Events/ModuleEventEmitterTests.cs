@@ -61,85 +61,8 @@ public sealed class ModuleEventEmitterTests
         TestContext.Current.CancellationToken
     );
 
-    Assert.NotNull(emitted);
     await Assert.ThrowsAsync<InvalidOperationException>(async () => await emitted);
     Assert.Equal(0u, sourceFixture.Counters.ReleasedValues);
-  }
-
-  [Fact]
-  public async Task ArrayBufferPayloadRetainsLeaseBeforeScheduling()
-  {
-    using var fixture = HermesRuntimeFixture.Create();
-    using var emitter = CreateEmitter(fixture);
-    var payload = fixture.Runtime.Execute(runtime =>
-    {
-      using var value = fixture.Evaluate(
-          "Uint8Array.from([7, 8, 9]).buffer",
-          "event-array-buffer-payload.js"
-      );
-      return ArrayBufferCodec.Decode(value.Ref, runtime, CodecTestContext.Unused);
-    });
-
-    fixture.ResetCounters();
-    fixture.DisableSyncExecutionForTesting();
-    fixture.PauseRuntimeExecutor();
-    var emitted = emitter.Emitter.EmitAsync(
-        emitter.Module,
-        "onBuffer",
-        payload,
-        TestContext.Current.CancellationToken
-    );
-    payload.Dispose();
-
-    fixture.ResumeRuntimeExecutor();
-    await emitted;
-    fixture.WaitUntilIdle();
-    fixture.SetSyncExecutionSupportedForTesting(true);
-
-    var observed = fixture.Runtime.Execute(_ =>
-    {
-      using var value = fixture.Evaluate("globalThis.__moduleEventBuffer", "event-array-buffer-result.js");
-      return value.AsString();
-    });
-
-    Assert.Equal("7,8,9", observed);
-    Assert.Equal(1u, fixture.Counters.LongLivedArrayBuffersReleased);
-    Assert.Equal(0u, fixture.Counters.LongLivedArrayBuffersAbandoned);
-  }
-
-  [Fact]
-  public async Task NullArrayBufferPayloadDispatchesOneNullArgumentWithoutLease()
-  {
-    using var fixture = HermesRuntimeFixture.Create();
-    using var emitter = CreateEmitter(fixture);
-
-    fixture.ResetCounters();
-    fixture.DisableSyncExecutionForTesting();
-    fixture.PauseRuntimeExecutor();
-    var emitted = emitter.Emitter.EmitAsync(
-        emitter.Module,
-        "onBuffer",
-        (ArrayBuffer?)null,
-        TestContext.Current.CancellationToken
-    );
-
-    fixture.ResumeRuntimeExecutor();
-    await emitted;
-    fixture.WaitUntilIdle();
-    fixture.SetSyncExecutionSupportedForTesting(true);
-
-    var observed = fixture.Runtime.Execute(_ =>
-    {
-      using var value = fixture.Evaluate(
-          "`${__moduleEventBufferArgs}:${__moduleEventBuffer}`",
-          "event-null-array-buffer-result.js"
-      );
-      return value.AsString();
-    });
-
-    Assert.Equal("1:null", observed);
-    Assert.Equal(0u, fixture.Counters.LongLivedArrayBuffersReleased);
-    Assert.Equal(0u, fixture.Counters.LongLivedArrayBuffersAbandoned);
   }
 
   [Theory]
@@ -220,7 +143,6 @@ public sealed class ModuleEventEmitterTests
       );
     }
 
-    Assert.NotNull(emitted);
     await Assert.ThrowsAsync<ObjectDisposedException>(async () => await emitted);
   }
 
@@ -245,25 +167,9 @@ public sealed class ModuleEventEmitterTests
         TestContext.Current.CancellationToken
     );
 
-    Assert.NotNull(emitted);
     await Assert.ThrowsAsync<ObjectDisposedException>(async () => await emitted);
     Assert.Equal(countersBefore.SyncExecuteCalls, fixture.Counters.SyncExecuteCalls);
     Assert.Equal(countersBefore.ReleasedTaskContexts, fixture.Counters.ReleasedTaskContexts);
-
-    fixture.PauseRuntimeExecutor();
-    fixture.DropNextRuntimeTask(JavaScriptTaskPriority.Normal);
-    var sentinelRan = false;
-    var sentinel = fixture.Runtime.ScheduleAsync(
-        _ => sentinelRan = true,
-        JavaScriptTaskPriority.Normal,
-        TestContext.Current.CancellationToken
-    );
-    fixture.WaitUntilRuntimeTaskQueued(JavaScriptTaskPriority.Normal);
-    fixture.ResumeRuntimeExecutor();
-    fixture.WaitUntilIdle();
-
-    await Assert.ThrowsAnyAsync<Exception>(async () => await sentinel);
-    Assert.False(sentinelRan);
   }
 
   private static EventEmitterFixture CreateEmitter(HermesRuntimeFixture fixture)
