@@ -390,14 +390,14 @@ public sealed partial class ExpoModulesGenerator
       "global::System.Threading.Tasks.Task";
 
   private static string? GetUnsupportedEventPayload(ITypeSymbol payloadType, IAssemblySymbol assembly) =>
-      GetUnsupportedEventPayload(payloadType, assembly, new HashSet<ITypeSymbol>(SymbolEqualityComparer.Default));
+      GetUnsupportedEventPayload(payloadType, assembly, new VisitedTypes());
 
   private static string? GetUnsupportedEventPayload(
       ITypeSymbol typeSymbol,
       IAssemblySymbol assembly,
-      HashSet<ITypeSymbol> visitedTypes)
+      VisitedTypes visitedTypes)
   {
-    if (!TryVisit(visitedTypes, typeSymbol))
+    if (!visitedTypes.TryEnter(typeSymbol))
     {
       return "it contains a recursive record codec";
     }
@@ -450,7 +450,7 @@ public sealed partial class ExpoModulesGenerator
     }
     finally
     {
-      visitedTypes.Remove(typeSymbol);
+      visitedTypes.Leave(typeSymbol);
     }
   }
 

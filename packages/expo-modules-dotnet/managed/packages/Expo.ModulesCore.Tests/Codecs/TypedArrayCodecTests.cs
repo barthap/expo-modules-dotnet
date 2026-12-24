@@ -417,6 +417,40 @@ public sealed class TypedArrayCodecTests
     Assert.Equal(0u, fixture.Counters.LongLivedObjectsRemaining);
   }
 
+  // Each field is read on its own, so a getter that throws names the field that failed. The buffer
+  // is valid in these rows, so the failure after it must not leave a lease behind either.
+  [Theory]
+  [InlineData("Float32Array", "buffer")]
+  [InlineData("Float32Array", "byteOffset")]
+  [InlineData("Float32Array", "byteLength")]
+  [InlineData("DataView", "byteOffset")]
+  [InlineData("DataView", "byteLength")]
+  public void AViewWhoseFieldGetterThrowsNamesTheField(string type, string field)
+  {
+    var construction = type == "DataView" ? "new DataView(new ArrayBuffer(16))" : $"new {type}(new ArrayBuffer(16))";
+    using var fixture = HermesRuntimeFixture.Create();
+    fixture.ResetCounters();
+
+    fixture.Runtime.Execute(runtime =>
+    {
+      using var context = CodecTestContext.Create(runtime);
+      using var source = fixture.Evaluate(
+          $"Object.defineProperty({construction}, '{field}', {{ get() {{ throw new Error('unreadable'); }} }})",
+          "typed-throwing-field.js");
+      var error = Assert.Throws<NotTypedArrayException>(() => DecodeAny(type, source.Ref, runtime, context));
+      Assert.Equal(
+          $"Expected {Article(type)} {type}, but got {Article(type)} {type} whose {field} cannot be read",
+          error.Message);
+      Assert.Equal("ERR_NOT_TYPED_ARRAY", error.Code);
+      Assert.IsType<JavaScriptException>(error.InnerException);
+      return 0;
+    });
+    fixture.WaitUntilIdle();
+
+    Assert.Equal(0u, fixture.Counters.LongLivedArrayBuffersReleased);
+    Assert.Equal(0u, fixture.Counters.LongLivedObjectsRemaining);
+  }
+
   [Fact]
   public void AnAbsentGlobalConstructorIsNoMatch()
   {

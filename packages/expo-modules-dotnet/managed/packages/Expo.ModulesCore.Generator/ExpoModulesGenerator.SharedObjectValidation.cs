@@ -200,12 +200,12 @@ public sealed partial class ExpoModulesGenerator
   // is or contains any shared object. A union case cannot hold one, so the walk skips unions.
   private static bool TryFindNestedSharedObjectType(ITypeSymbol typeSymbol, IAssemblySymbol assembly, out ITypeSymbol sharedObjectType) => TryFindNestedSharedObjectType(typeSymbol, assembly, includeValidClasses: false, out sharedObjectType);
 
-  private static bool TryFindNestedSharedObjectType(ITypeSymbol typeSymbol, IAssemblySymbol assembly, bool includeValidClasses, out ITypeSymbol sharedObjectType) => TryFindNestedSharedObjectType(typeSymbol, assembly, includeValidClasses, new HashSet<ITypeSymbol>(SymbolEqualityComparer.Default), out sharedObjectType);
+  private static bool TryFindNestedSharedObjectType(ITypeSymbol typeSymbol, IAssemblySymbol assembly, bool includeValidClasses, out ITypeSymbol sharedObjectType) => TryFindNestedSharedObjectType(typeSymbol, assembly, includeValidClasses, new VisitedTypes(), out sharedObjectType);
 
-  private static bool TryFindNestedSharedObjectType(ITypeSymbol typeSymbol, IAssemblySymbol assembly, bool includeValidClasses, HashSet<ITypeSymbol> visitedTypes, out ITypeSymbol sharedObjectType)
+  private static bool TryFindNestedSharedObjectType(ITypeSymbol typeSymbol, IAssemblySymbol assembly, bool includeValidClasses, VisitedTypes visitedTypes, out ITypeSymbol sharedObjectType)
   {
     sharedObjectType = typeSymbol;
-    if (!TryVisit(visitedTypes, typeSymbol) || typeSymbol is not INamedTypeSymbol namedType) return false;
+    if (!visitedTypes.TryEnter(typeSymbol) || typeSymbol is not INamedTypeSymbol namedType) return false;
     if (namedType.IsTupleType) return TryFindFirstNestedSharedObjectType(namedType.TupleElements.Select(element => element.Type), assembly, includeValidClasses, visitedTypes, out sharedObjectType);
     if (IsJavaScriptCallbackType(namedType)) return TryFindFirstNestedSharedObjectType(namedType.TypeArguments, assembly, includeValidClasses, visitedTypes, out sharedObjectType);
     if (IsDelegateType(namedType)) return TryFindFirstNestedSharedObjectType(namedType.TypeArguments, assembly, includeValidClasses, visitedTypes, out sharedObjectType);
@@ -215,7 +215,7 @@ public sealed partial class ExpoModulesGenerator
     return namedType.IsRecord && GetRecordCodecConstructor(namedType, assembly) is { } constructor && TryFindFirstNestedSharedObjectType(constructor.Parameters.Select(parameter => parameter.Type), assembly, includeValidClasses, visitedTypes, out sharedObjectType);
   }
 
-  private static bool TryFindFirstNestedSharedObjectType(IEnumerable<ITypeSymbol> typeSymbols, IAssemblySymbol assembly, bool includeValidClasses, HashSet<ITypeSymbol> visitedTypes, out ITypeSymbol sharedObjectType)
+  private static bool TryFindFirstNestedSharedObjectType(IEnumerable<ITypeSymbol> typeSymbols, IAssemblySymbol assembly, bool includeValidClasses, VisitedTypes visitedTypes, out ITypeSymbol sharedObjectType)
   {
     foreach (var typeSymbol in typeSymbols)
     {

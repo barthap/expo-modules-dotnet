@@ -57,7 +57,7 @@ public sealed partial class ExpoModulesGenerator
       ITypeSymbol typeSymbol,
       INamedTypeSymbol union,
       IAssemblySymbol assembly,
-      HashSet<ITypeSymbol> path)
+      VisitedTypes path)
   {
     if (SymbolEqualityComparer.Default.Equals(typeSymbol.OriginalDefinition, union))
     {
@@ -69,7 +69,7 @@ public sealed partial class ExpoModulesGenerator
       return UnionPayloadWalk.None;
     }
 
-    if (!TryVisit(path, namedType))
+    if (!path.TryEnter(namedType))
     {
       return UnionPayloadWalk.Cycle;
     }
@@ -89,30 +89,82 @@ public sealed partial class ExpoModulesGenerator
     }
     finally
     {
-      path.Remove(namedType);
+      path.Leave(namedType);
     }
   }
 
   // @ref docs/specs/modules-core-records-and-enums.md "Invalid Records Are Build Diagnostics"
   // A record such as Grow<T>(Grow<IReadOnlyList<T>>? Next) builds a new constructed type at every
-  // step, so a walk that keeps a set of visited types never meets one twice. No valid type nests
-  // type arguments this deep, so a walk treats a deeper type as visited.
-  private const int MaxTypeNesting = 64;
+  // step, so a walk that keeps a set of visited types never meets one twice. A finite set of type
+  // definitions gives only a finite number of types up to a given size, so a walk that never
+  // repeats a type must reach a type larger than any valid one. No hand-written type has this many
+  // type nodes.
+  private const int MaxTypeSize = 128;
 
-  private static bool TryVisit(HashSet<ITypeSymbol> visited, ITypeSymbol typeSymbol) =>
-      GetTypeNesting(typeSymbol) <= MaxTypeNesting && visited.Add(typeSymbol);
-
-  private static int GetTypeNesting(ITypeSymbol typeSymbol) => typeSymbol switch
+  // Counts the nodes of a type: the type, its type arguments, array elements, and the type and the
+  // type arguments of its containing types. Returns true as soon as the count passes the limit, so
+  // a type that doubles at each step costs at most the limit.
+  private static bool IsTypeTooLarge(ITypeSymbol typeSymbol)
   {
-    INamedTypeSymbol { TypeArguments.Length: > 0 } named => 1 + named.TypeArguments.Max(GetTypeNesting),
-    IArrayTypeSymbol array => 1 + GetTypeNesting(array.ElementType),
-    _ => 0,
-  };
+    var count = 0;
+    return CountTypeNodes(typeSymbol, ref count);
+  }
 
-  // True when `typeSymbol` is `record`, or any type that its codec decodes is. A type nested deeper
-  // than the limit counts: a growing generic record holds a copy of itself that is never equal.
+  private static bool CountTypeNodes(ITypeSymbol typeSymbol, ref int count)
+  {
+    if (++count > MaxTypeSize)
+    {
+      return true;
+    }
+
+    switch (typeSymbol)
+    {
+      case IArrayTypeSymbol array:
+        return CountTypeNodes(array.ElementType, ref count);
+      case INamedTypeSymbol named:
+        foreach (var argument in named.TypeArguments)
+        {
+          if (CountTypeNodes(argument, ref count))
+          {
+            return true;
+          }
+        }
+
+        return named.ContainingType is { } containing && CountTypeNodes(containing, ref count);
+      default:
+        return false;
+    }
+  }
+
+  // The types that a walk over record fields has entered. The first type that is too large ends the
+  // whole walk, siblings included: TooLarge stays set and every later TryEnter fails, so each walk
+  // returns its "already visited" result and the pending calls end at once.
+  private sealed class VisitedTypes
+  {
+    private readonly HashSet<ITypeSymbol> types = new(SymbolEqualityComparer.Default);
+
+    public bool TooLarge { get; private set; }
+
+    public bool TryEnter(ITypeSymbol typeSymbol)
+    {
+      if (TooLarge || IsTypeTooLarge(typeSymbol))
+      {
+        TooLarge = true;
+        return false;
+      }
+
+      return types.Add(typeSymbol);
+    }
+
+    // For a walk that keeps only the types on the current path.
+    public void Leave(ITypeSymbol typeSymbol) => types.Remove(typeSymbol);
+  }
+
+  // True when `typeSymbol` is `record`, or any type that its codec decodes is. A type that is too
+  // large counts, because a growing generic record has no finite codec either. TooLarge tells the two
+  // apart: the growing record can be a field type, and then `record` does not contain itself.
   private static bool ContainsRecord(
-      ITypeSymbol typeSymbol, INamedTypeSymbol record, IAssemblySymbol assembly, HashSet<ITypeSymbol> visited)
+      ITypeSymbol typeSymbol, INamedTypeSymbol record, IAssemblySymbol assembly, VisitedTypes visited)
   {
     if (SymbolEqualityComparer.Default.Equals(typeSymbol, record))
     {
@@ -124,9 +176,9 @@ public sealed partial class ExpoModulesGenerator
       return false;
     }
 
-    return GetTypeNesting(namedType) > MaxTypeNesting ||
-        (visited.Add(namedType) &&
-         GetPayloadChildTypes(namedType, assembly).Any(child => ContainsRecord(child, record, assembly, visited)));
+    return visited.TryEnter(namedType)
+        ? GetPayloadChildTypes(namedType, assembly).Any(child => ContainsRecord(child, record, assembly, visited))
+        : visited.TooLarge;
   }
 
   // The types that the codec of `namedType` decodes: a Nullable<T> inner type, a list element, a
@@ -716,7 +768,7 @@ public sealed partial class ExpoModulesGenerator
       return $"its payload type binds to the case '{payloadType.Name}' of this union; rename that case or qualify the payload type";
     }
 
-    if (WalkUnionPayload(payloadType, union, scratch.Assembly, new HashSet<ITypeSymbol>(SymbolEqualityComparer.Default)) ==
+    if (WalkUnionPayload(payloadType, union, scratch.Assembly, new VisitedTypes()) ==
         UnionPayloadWalk.Cycle)
     {
       return $"its payload type '{payloadType.ToDisplayString()}' contains itself, which generated codecs do not support";
@@ -851,7 +903,7 @@ public sealed partial class ExpoModulesGenerator
     {
       var parameters = GetPositionalParameters(candidate);
       if (parameters.Count == 1 &&
-          WalkUnionPayload(parameters[0].Type, union, assembly, new HashSet<ITypeSymbol>(SymbolEqualityComparer.Default)) ==
+          WalkUnionPayload(parameters[0].Type, union, assembly, new VisitedTypes()) ==
           UnionPayloadWalk.ReachesUnion)
       {
         return $"it contains itself through case '{candidate.Name}'";

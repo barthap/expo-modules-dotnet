@@ -1580,6 +1580,14 @@ JSI Value` in `runtime-and-abi.md`).
   'ERR_NOT_TYPED_ARRAY'`, SHALL have the engine error as its cause, and SHALL
   hold no lease
 
+#### Scenario: A view field whose getter throws
+- **GIVEN** `void Fill(Float32Array samples)` and a `Float32Array` whose own
+  `byteOffset` property is a getter that throws
+- **WHEN** JavaScript passes it, and then one with a throwing `byteLength`
+- **THEN** the messages SHALL be `Expected a Float32Array, but got a Float32Array
+  whose byteOffset cannot be read`, and the same for `byteLength`
+- **AND** each SHALL have the thrown error as its cause and SHALL hold no lease
+
 #### Scenario: Abstract and DataView parameters
 - **GIVEN** `void Any(TypedArray array)` and `void View(DataView view)`
 - **WHEN** JavaScript passes a `DataView` to `Any`, an `ArrayBuffer` to `Any`, a
