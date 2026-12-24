@@ -1,5 +1,8 @@
+using System.Runtime.InteropServices;
+using System.Runtime.Versioning;
 using System.Security.Cryptography;
 using System.Text;
+using Microsoft.Win32.SafeHandles;
 using Xunit;
 
 namespace ExpoFileSystemDotnet.Tests;
@@ -143,4 +146,99 @@ public sealed class FileSystemFileTests
     Assert.Equal("ERR_FILE_TOO_LARGE", error.Code);
     Assert.Equal("File is too large to read into memory: file:///a", error.Message);
   }
+
+  [Theory]
+  [InlineData("base64Sync")]
+  [InlineData("base64")]
+  [InlineData("digest")]
+  [InlineData("bytes")]
+  public async Task ReadingADirectoryAsAFileFailsWithTheTypeError(string member)
+  {
+    using var platform = PlatformScope.Supported();
+    using var temp = new TemporaryDirectory();
+    var file = new FileSystemFile(
+        FileSystemLocation.Parse(temp.Path, isDirectory: false, PathFlavors.Current));
+
+    await Assert.ThrowsAsync<InvalidTypeFileException>(async () =>
+    {
+      switch (member)
+      {
+        case "base64Sync":
+          file.Base64Sync();
+          break;
+        case "base64":
+          await file.Base64();
+          break;
+        case "digest":
+          await file.Digest("MD5");
+          break;
+        case "bytes":
+          await file.Bytes();
+          break;
+        default:
+          throw new ArgumentOutOfRangeException(nameof(member));
+      }
+    });
+  }
+
+  [Fact]
+  public void Md5OfAnUnreadableFileIsNull()
+  {
+    using var platform = PlatformScope.Supported();
+    var (temp, path, file) = Fixture([1]);
+    using (temp)
+    {
+      using (FileLocks.BlockRead(path))
+      {
+        Assert.Null(file.Md5);
+      }
+      Assert.NotNull(file.Md5);
+    }
+  }
+
+  // The low 32 bits of this length are 1, so a plain cast to int would return one byte as the
+  // whole file.
+  [Fact]
+  public void BytesOfAFileAboveTheLimitFail()
+  {
+    using var platform = PlatformScope.Supported();
+    var (temp, path, file) = Fixture([1]);
+    using (temp)
+    {
+      using (var stream = new FileStream(path, FileMode.Open, FileAccess.ReadWrite))
+      {
+        if (OperatingSystem.IsWindows())
+        {
+          MakeSparseOrSkip(stream.SafeFileHandle);
+        }
+        stream.SetLength((1L << 32) + 1);
+      }
+
+      var error = Assert.Throws<FileTooLargeException>(() => file.BytesSync());
+
+      Assert.Equal($"File is too large to read into memory: {file.Uri}", error.Message);
+    }
+  }
+
+  // Without this, NTFS allocates disk space for the full length. Other systems do not.
+  [SupportedOSPlatform("windows")]
+  private static void MakeSparseOrSkip(SafeFileHandle file)
+  {
+    const uint FsctlSetSparse = 0x000900C4;
+    Assert.SkipUnless(
+        DeviceIoControl(file, FsctlSetSparse, 0, 0, 0, 0, out _, 0),
+        "The volume does not support sparse files.");
+  }
+
+  [DllImport("kernel32.dll", SetLastError = true)]
+  [return: MarshalAs(UnmanagedType.Bool)]
+  private static extern bool DeviceIoControl(
+      SafeFileHandle device,
+      uint controlCode,
+      nint input,
+      uint inputSize,
+      nint output,
+      uint outputSize,
+      out uint returned,
+      nint overlapped);
 }

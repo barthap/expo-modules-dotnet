@@ -133,6 +133,38 @@ public sealed class FileSystemModuleTests
         drive.AvailableFreeSpace + Tolerance);
   }
 
+  [Fact]
+  public void DiskSpaceIsNullWithoutADocumentsDirectory()
+  {
+    using var platform = PlatformScope.Supported();
+    using var host = ExpoModuleTestHost.Create(ExpoModulesProvider_ExpoFileSystemDotnet.Register);
+
+    var result = Eval(
+        host,
+        "(() => { const m = _expoDotnet.modules.FileSystem;" +
+        " return [m.totalDiskSpace, m.availableDiskSpace].map(String).join(','); })()"
+    );
+
+    Assert.Equal("null,null", result);
+  }
+
+  [Fact]
+  public void DiskSpaceIsFoundForADriveLetterInLowerCase()
+  {
+    Assert.SkipUnless(OperatingSystem.IsWindows(), "Only Windows has drive letters.");
+    using var platform = PlatformScope.Supported();
+    using var documents = new TemporaryDirectory();
+    var root = Path.GetPathRoot(documents.Path)!;
+    using var host = ExpoModuleTestHost.Create(
+        new AppDirectories(persistentFilesDirectory: root.ToLowerInvariant() + documents.Path[root.Length..]),
+        ExpoModulesProvider_ExpoFileSystemDotnet.Register
+    );
+
+    var total = Eval(host, "String(_expoDotnet.modules.FileSystem.totalDiskSpace)");
+
+    Assert.Equal(new DriveInfo(root).TotalSize.ToString(), total);
+  }
+
   [Theory]
   [InlineData("/Volumes/Data2/x", "/")]
   [InlineData("/Volumes/Data/x", "/Volumes/Data")]
