@@ -1514,25 +1514,6 @@ public sealed partial class ExpoModulesGeneratorTests
     Assert.Contains("? -0.0 :", source, StringComparison.Ordinal);
   }
 
-  // A record field named `context` must not collide with the codec's `context` parameter. The
-  // names of the other fields are in ExpoModulesGeneratorTests.RecordFieldNames.cs.
-  [Fact]
-  public void GeneratorCompilesRecordFieldNamedContext()
-  {
-    var result = GeneratorTestHost.Run(
-        ModuleSource(
-            "public record ContextRecord(string Context);",
-            "[JS] public ContextRecord Echo(ContextRecord value) => value;"
-        )
-    );
-
-    Assert.Empty(GeneratorDiagnosticIds(result));
-    AssertNoCompilerDiagnostics(result);
-    var source = GeneratedText(result);
-    Assert.Contains("__expoField0", source, StringComparison.Ordinal);
-    Assert.Contains("\"context\"", source, StringComparison.Ordinal);
-  }
-
   [Fact]
   public void GeneratorRendersValueTypeDefaultsAsDefaultExpressions()
   {

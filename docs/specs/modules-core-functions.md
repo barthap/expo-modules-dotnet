@@ -15,7 +15,8 @@ Generated `[JS]` property accessors and `[Constant]` properties are in
 Generated synchronous and asynchronous `[JS]` methods SHALL default to the
 lower-camel form of the authored C# method name. The mapping SHALL lowercase
 only the first character invariantly. An explicit `[JS(name)]` name SHALL be
-exported verbatim.
+exported verbatim. A method named with an escaped C# keyword, such as `@class`,
+SHALL export as `class`, and generated code SHALL call it by its escaped name.
 
 #### Scenario: Implicit method name is lower camel
 - **GIVEN** a module declares `[JS] public double Add(double a, double b)`

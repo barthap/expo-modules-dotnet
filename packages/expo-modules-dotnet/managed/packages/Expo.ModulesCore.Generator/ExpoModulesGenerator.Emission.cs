@@ -845,7 +845,7 @@ public sealed partial class ExpoModulesGenerator
   }
 
   private static string GetLifecycleHookExpression(ExpoLifecycleHookModel? hook) =>
-      hook is null ? "null" : $"static module => module.{hook.MethodName}()";
+      hook is null ? "null" : $"static module => module.{EscapeIdentifier(hook.MethodName)}()";
 
   private static void EmitObservingHookRegistration(
       StringBuilder builder,
@@ -921,7 +921,7 @@ public sealed partial class ExpoModulesGenerator
           builder.AppendLine($"{indent}{GetLocalDeclaration(parameter.Codec, GetParameterLocalName(index), GetParameterExpression(parameter, index, runtimeParameterName))}");
         }
 
-        EmitSyncInvocation(builder, indent, function, $"module.{function.MethodName}({argumentList})");
+        EmitSyncInvocation(builder, indent, function, $"module.{EscapeIdentifier(function.MethodName)}({argumentList})");
       });
     }
     builder.AppendLine("  }");
@@ -966,7 +966,7 @@ public sealed partial class ExpoModulesGenerator
     // The lambda calls the authored method, so the method never runs when the Promise cannot be
     // created. CreatePromise runs the lambda inline as its last step that can fail.
     // @ref docs/specs/modules-core-functions.md "Async Function Generation Returns Promises"
-    var invocation = $"module.{function.MethodName}({argumentList})";
+    var invocation = $"module.{EscapeIdentifier(function.MethodName)}({argumentList})";
     builder.AppendLine(hasLeafArguments
         ? $"      __expoPromiseValue = {runtimeParameterName}.CreatePromise("
         : $"      using var __expoPromiseValue = {runtimeParameterName}.CreatePromise(");
@@ -1276,7 +1276,7 @@ public sealed partial class ExpoModulesGenerator
     {
       // A constant never holds a leaf or a shared object, so there is no release step. The encoded
       // value is defined on `this` after the encode, so a failed getter or encode caches nothing.
-      builder.AppendLine($"    var __expoEncoded = {property.Codec.Expression}.Encode(module.{property.PropertyName}, runtime, __expoRuntimeContext);");
+      builder.AppendLine($"    var __expoEncoded = {property.Codec.Expression}.Encode(module.{EscapeIdentifier(property.PropertyName)}, runtime, __expoRuntimeContext);");
       builder.AppendLine("    try");
       builder.AppendLine("    {");
       builder.AppendLine($"      GeneratedProperty.CacheConstant(runtime, thisValue, \"{EscapeString(property.JavaScriptName)}\", {(shared is null ? "true" : "false")}, __expoEncoded);");
@@ -1294,7 +1294,7 @@ public sealed partial class ExpoModulesGenerator
         builder,
         Array.Empty<LeafValue>(),
         GetLeafResult(property.Codec),
-        indent => EmitEncodedReturn(builder, indent, property.Codec, $"module.{property.PropertyName}")
+        indent => EmitEncodedReturn(builder, indent, property.Codec, $"module.{EscapeIdentifier(property.PropertyName)}")
     );
     builder.AppendLine("  }");
   }
@@ -1327,7 +1327,7 @@ public sealed partial class ExpoModulesGenerator
     EmitLeafReleasingCall(builder, leafValues, null, indent =>
     {
       builder.AppendLine($"{indent}{GetLocalDeclaration(property.Codec, "__expoValue", GetDecodeExpression(property.Codec, 0, "runtime"))}");
-      builder.AppendLine($"{indent}module.{property.PropertyName} = __expoValue;");
+      builder.AppendLine($"{indent}module.{EscapeIdentifier(property.PropertyName)} = __expoValue;");
       builder.AppendLine($"{indent}return runtime.CreateUndefined();");
     });
     builder.AppendLine("  }");
@@ -1378,7 +1378,7 @@ public sealed partial class ExpoModulesGenerator
         builder.AppendLine($"{indent}{GetLocalDeclaration(parameter.Codec, GetParameterLocalName(index), GetParameterExpression(parameter, index, "runtime"))}");
       }
       builder.AppendLine($"{indent}using var {spanBuffer} = ArrayBufferCodec.Decode(arguments.GetValue({spanIndex}), runtime, __expoRuntimeContext);");
-      var invocation = $"module.{function.MethodName}({argumentList})";
+      var invocation = $"module.{EscapeIdentifier(function.MethodName)}({argumentList})";
       if (function.ReturnsVoid || function.ReturnPassingKind != ExpoReturnPassingKind.Codec)
       {
         // @ref docs/specs/managed-jsi-wrappers.md "Low-Level ArrayBuffer Wrappers"
@@ -1431,12 +1431,12 @@ public sealed partial class ExpoModulesGenerator
       {
         builder.AppendLine($"    if (__expoEventName == \"{EscapeString(hook.EventName)}\")");
         builder.AppendLine("    {");
-        builder.AppendLine($"      module.{hook.MethodName}();");
+        builder.AppendLine($"      module.{EscapeIdentifier(hook.MethodName)}();");
         builder.AppendLine("    }");
       }
       else
       {
-        builder.AppendLine($"    module.{hook.MethodName}(__expoEventName);");
+        builder.AppendLine($"    module.{EscapeIdentifier(hook.MethodName)}(__expoEventName);");
       }
     }
     builder.AppendLine("    return runtime.CreateUndefined();");
@@ -1803,7 +1803,7 @@ public sealed partial class ExpoModulesGenerator
     for (var index = 0; index < cases.Count; index++)
     {
       var unionCase = cases[index];
-      builder.AppendLine($"        {unionCase.CaseTypeName} __expoCase{index} => {unionCase.PayloadCodec.Expression}.Encode(__expoCase{index}.{unionCase.PayloadPropertyName}, runtime, context),");
+      builder.AppendLine($"        {unionCase.CaseTypeName} __expoCase{index} => {unionCase.PayloadCodec.Expression}.Encode(__expoCase{index}.{EscapeIdentifier(unionCase.PayloadPropertyName)}, runtime, context),");
     }
     var notACaseName = unionTypeName.StartsWith("global::", StringComparison.Ordinal) ? unionTypeName.Substring("global::".Length) : unionTypeName;
     builder.AppendLine($"        _ => throw global::Expo.ModulesCore.Codecs.UnionCodecErrors.NotACase(value, \"{EscapeString(notACaseName)}\"),");
@@ -1834,7 +1834,7 @@ public sealed partial class ExpoModulesGenerator
                 new LeafValue(
                     unionCase.PayloadCodec.ValueTypeName,
                     unionCase.PayloadCodec.Expression,
-                    $"__expoCase{index}.{unionCase.PayloadPropertyName}"),
+                    $"__expoCase{index}.{EscapeIdentifier(unionCase.PayloadPropertyName)}"),
             });
         builder.AppendLine("          return;");
         builder.AppendLine("        }");

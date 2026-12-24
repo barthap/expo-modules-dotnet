@@ -1,4 +1,3 @@
-using System.Collections.Concurrent;
 using System.Text;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
@@ -6,75 +5,65 @@ using Xunit;
 
 namespace Expo.ModulesCore.Generator.Tests;
 
-// A field name is author text. A C# keyword, or a name that a codec declares for itself, must not
-// stop the generated code from compiling. For every name, one record with a plain field, one with
-// a leaf field, and one labeled tuple go through one compilation. A keyword in a local breaks the
-// parse and so the errors of every later codec, so a clean compilation passes every case, and a
-// failing one compiles each name alone to find the names that fail.
+// An authored name is C# text in the generated code, so a keyword or a name that a codec declares
+// for itself must not break the build. Each test compiles all names together. A keyword in a local
+// breaks the parse and every later error, so on a failure each name is compiled alone and the
+// failing names are listed with their first error.
 public sealed partial class ExpoModulesGeneratorTests
 {
-  private static readonly string[] KeywordNames = GetKeywordNames(SyntaxFacts.GetReservedKeywordKinds());
+  private static readonly string[] ReservedKeywords = GetKeywordNames(SyntaxFacts.GetReservedKeywordKinds());
 
-  private static readonly string[] ContextualKeywordNames = GetKeywordNames(SyntaxFacts.GetContextualKeywordKinds());
+  private static readonly string[] ContextualKeywords = GetKeywordNames(SyntaxFacts.GetContextualKeywordKinds());
 
-  private static readonly string[] CapitalizedKeywordNames =
-      KeywordNames.Select(name => char.ToUpperInvariant(name[0]) + name[1..]).ToArray();
-
-  private static readonly string[] EscapedKeywordNames =
-      KeywordNames.Concat(ContextualKeywordNames).Select(name => "@" + name).ToArray();
-
-  // The names that the generated codecs declare as locals or parameters, in both cases.
-  private static readonly string[] CodecLocalNames =
+  [Fact]
+  public void RecordAndTupleFieldNamesCompile()
   {
-    "value", "runtime", "context", "obj", "array", "length", "decoded", "result",
-    "Value", "Runtime", "Context", "Obj", "Array", "Length", "Decoded", "Result",
-    "__expoValue", "__expoContext", "__expoKind", "__expoPayload0", "__expoDecoded0", "__expoReleaseFailures",
-    "__expoField0", "__expoField0Value",
-  };
-
-  public static TheoryData<string> CapitalizedKeywordFields() => new(CapitalizedKeywordNames);
-
-  public static TheoryData<string> EscapedKeywordFields() => new(EscapedKeywordNames);
-
-  public static TheoryData<string> CodecLocalFields() => new(CodecLocalNames);
-
-  private static readonly Lazy<string[]> AllRecordFieldNames = new(() =>
-  {
-    var names = CapitalizedKeywordNames.Concat(EscapedKeywordNames).Concat(CodecLocalNames).ToArray();
+    var names = ReservedKeywords.Select(name => char.ToUpperInvariant(name[0]) + name[1..])
+        .Concat(ReservedKeywords.Concat(ContextualKeywords).Select(name => "@" + name))
+        // The names that the generated codecs declare as locals or parameters, in both cases.
+        .Concat(new[]
+        {
+          "value", "runtime", "context", "obj", "array", "length", "decoded", "result",
+          "Value", "Runtime", "Context", "Obj", "Array", "Length", "Decoded", "Result",
+          "__expoValue", "__expoContext", "__expoKind", "__expoPayload0", "__expoDecoded0", "__expoReleaseFailures",
+          "__expoField0", "__expoField0Value",
+        })
+        .ToArray();
     Assert.Equal(names.Length, names.Distinct(StringComparer.Ordinal).Count());
-    return names;
-  });
 
-  private static readonly Lazy<string[]> AllRecordFieldNamesErrors = new(() => CompileRecordFieldNames(AllRecordFieldNames.Value));
+    AssertEveryNameCompiles(names, RecordFieldNamesSource);
+  }
 
-  private static readonly ConcurrentDictionary<string, Lazy<string[]>> SingleRecordFieldNameErrors = new();
+  // The members that generated code reaches through `module.<name>` or `value.<name>`.
+  [Fact]
+  public void KeywordMemberNamesCompile() =>
+      AssertEveryNameCompiles(ReservedKeywords.Select(name => "@" + name).ToArray(), MemberNamesSource);
 
-  [Theory]
-  [MemberData(nameof(CapitalizedKeywordFields))]
-  public void RecordFieldNamedLikeACapitalizedKeywordCompiles(string name) => AssertRecordFieldNameCompiles(name);
-
-  [Theory]
-  [MemberData(nameof(EscapedKeywordFields))]
-  public void RecordFieldNamedWithAnEscapedKeywordCompiles(string name) => AssertRecordFieldNameCompiles(name);
-
-  [Theory]
-  [MemberData(nameof(CodecLocalFields))]
-  public void RecordFieldNamedLikeACodecLocalCompiles(string name) => AssertRecordFieldNameCompiles(name);
-
-  private static void AssertRecordFieldNameCompiles(string name)
+  private static void AssertEveryNameCompiles(IReadOnlyList<string> names, Func<IReadOnlyList<string>, string> source)
   {
-    if (AllRecordFieldNamesErrors.Value.Length == 0)
+    if (CompileErrors(source(names)).Length == 0)
     {
       return;
     }
 
-    var errors = SingleRecordFieldNameErrors
-        .GetOrAdd(name, key => new Lazy<string[]>(() => CompileRecordFieldNames(new[] { key })))
-        .Value;
-    Assert.True(errors.Length == 0, $"Field '{name}' has {errors.Length} errors:\n{string.Join("\n", errors.Take(3))}");
+    var failures = names
+        .Select(name => (Name: name, Errors: CompileErrors(source(new[] { name }))))
+        .Where(item => item.Errors.Length > 0)
+        .Select(item => $"{item.Name}: {item.Errors[0]}")
+        .ToArray();
+    Assert.Fail(failures.Length == 0
+        ? "The names compile alone but not together."
+        : $"{failures.Length} of {names.Count} names do not compile:\n{string.Join("\n", failures)}");
   }
 
-  private static string[] CompileRecordFieldNames(IReadOnlyList<string> names)
+  private static string[] CompileErrors(string source) =>
+      GeneratorTestHost.Run(source).Diagnostics
+          .Where(item => item.Severity == DiagnosticSeverity.Error)
+          .Select(item => $"{item.GetMessage()} in `{item.Location.SourceTree?.GetText().Lines[item.Location.GetLineSpan().StartLinePosition.Line].ToString().Trim()}`")
+          .ToArray();
+
+  // A record with a plain field, a record with a leaf field, and two labeled tuples for each name.
+  private static string RecordFieldNamesSource(IReadOnlyList<string> names)
   {
     var declarations = new StringBuilder();
     var members = new StringBuilder();
@@ -82,17 +71,44 @@ public sealed partial class ExpoModulesGeneratorTests
     {
       var name = names[index];
       declarations.AppendLine($"public sealed record Plain{index}(string {name}, int Tail);");
-      declarations.AppendLine($"public sealed record Leaf{index}(byte[] {name}, int Tail);");
+      declarations.AppendLine($"public sealed record Leaf{index}(ArrayBuffer {name}, int Tail);");
       members.AppendLine($"[JS] public Plain{index} EchoPlain{index}(Plain{index} record) => record;");
       members.AppendLine($"[JS] public Leaf{index} EchoLeaf{index}(Leaf{index} record) => record;");
       members.AppendLine($"[JS] public (string {name}, int Count) EchoTuple{index}((string {name}, int Count) tuple) => tuple;");
+      members.AppendLine($"[JS] public (ArrayBuffer {name}, int Count) EchoLeafTuple{index}((ArrayBuffer {name}, int Count) tuple) => tuple;");
     }
 
-    var result = GeneratorTestHost.Run(ModuleSource(declarations.ToString(), members.ToString()));
-    return result.Diagnostics
-        .Where(item => item.Severity == DiagnosticSeverity.Error)
-        .Select(item => $"{item}\n    {item.Location.SourceTree?.GetText().Lines[item.Location.GetLineSpan().StartLinePosition.Line].ToString().Trim()}")
-        .ToArray();
+    return ModuleSource(declarations.ToString(), members.ToString());
+  }
+
+  // Every kind of member that the generator calls by name: sync, async, and span methods, a
+  // property, a constant, lifecycle and observing hooks, the members of a shared object, and the
+  // payload property of a union case.
+  private static string MemberNamesSource(IReadOnlyList<string> names)
+  {
+    var declarations = new StringBuilder();
+    for (var index = 0; index < names.Count; index++)
+    {
+      var name = names[index];
+      declarations.AppendLine($$"""
+          [ExpoModule("SyncMethod{{index}}")] public sealed partial class SyncMethod{{index}} { [JS] public int {{name}}(int x) => x; }
+          [ExpoModule("AsyncMethod{{index}}")] public sealed partial class AsyncMethod{{index}} { [JS] public Task<int> {{name}}(int x) => Task.FromResult(x); }
+          [ExpoModule("SpanMethod{{index}}")] public sealed partial class SpanMethod{{index}} { [JS] public int {{name}}(ReadOnlySpan<byte> x) => x.Length; }
+          [ExpoModule("Property{{index}}")] public sealed partial class Property{{index}} { [JS] public int {{name}} { get; set; } }
+          [ExpoModule("Constant{{index}}")] public sealed partial class Constant{{index}} { [JS] [Constant] public int {{name}} => 1; }
+          [ExpoModule("Create{{index}}")] public sealed partial class Create{{index}} { [OnCreate] public void {{name}}() { } }
+          [ExpoModule("Destroy{{index}}")] public sealed partial class Destroy{{index}} { [OnDestroy] public void {{name}}() { } }
+          [ExpoModule("Start{{index}}")] [Events("change")] public sealed partial class Start{{index}} { [OnStartObserving("change")] public void {{name}}() { } }
+          [ExpoModule("Stop{{index}}")] [Events("change")] public sealed partial class Stop{{index}} { [OnStopObserving("change")] public void {{name}}() { } }
+          [ExpoSharedObject("SharedMethod{{index}}")] public sealed partial class SharedMethod{{index}} : SharedObject { [JS] public SharedMethod{{index}}() { } [JS] public int {{name}}(int x) => x; }
+          [ExpoSharedObject("SharedProperty{{index}}")] public sealed partial class SharedProperty{{index}} : SharedObject { [JS] public SharedProperty{{index}}() { } [JS] public int {{name}} { get; set; } }
+          [Union] public abstract record Union{{index}} { public sealed record Plain(string {{name}}) : Union{{index}}; public sealed record Leaf(ArrayBuffer {{name}}) : Union{{index}}; }
+          [ExpoModule("Registry{{index}}", Classes = new[] { typeof(SharedMethod{{index}}), typeof(SharedProperty{{index}}) })]
+          public sealed partial class Registry{{index}} { [JS] public Union{{index}} Echo(Union{{index}} value) => value; }
+          """);
+    }
+
+    return ModuleSource(declarations.ToString(), string.Empty);
   }
 
   private static string[] GetKeywordNames(IEnumerable<SyntaxKind> kinds) =>
