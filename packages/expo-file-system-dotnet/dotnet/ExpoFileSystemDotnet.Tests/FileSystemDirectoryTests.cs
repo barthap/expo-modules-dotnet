@@ -30,6 +30,8 @@ public sealed class FileSystemDirectoryTests
     var written = new DateTime(2025, 1, 2, 3, 4, 5, DateTimeKind.Utc);
     Directory.SetCreationTimeUtc(temp.Path, created);
     Directory.SetLastWriteTimeUtc(temp.Path, written);
+    // .NET cannot set a creation time on Linux, so read it back.
+    created = Directory.GetCreationTimeUtc(temp.Path);
     var directory = NewDirectory(temp.Path);
 
     Assert.Equal(12, directory.Size);

@@ -97,7 +97,8 @@ public sealed class FileSystemFileTests
       System.IO.File.SetCreationTimeUtc(path, created);
       System.IO.File.SetLastWriteTimeUtc(path, written);
       var expectedMs = new DateTimeOffset(written).ToUnixTimeMilliseconds();
-      var createdMs = new DateTimeOffset(created).ToUnixTimeMilliseconds();
+      // .NET cannot set a creation time on Linux, so read it back.
+      var createdMs = new DateTimeOffset(System.IO.File.GetCreationTimeUtc(path)).ToUnixTimeMilliseconds();
 
       Assert.Equal(5, file.Size);
       Assert.Equal(Convert.ToHexStringLower(MD5.HashData(Encoding.UTF8.GetBytes("hello"))), file.Md5);
