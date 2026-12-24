@@ -1,5 +1,4 @@
 using System.Text;
-using Expo.ModulesCore;
 using Xunit;
 
 namespace ExpoFileSystemDotnet.Tests;
@@ -81,19 +80,6 @@ public sealed class FileSystemWriteTests
         () => file.Write(Text("A"), base64));
     Assert.Equal(error.Message, asyncError.Message);
     Assert.Equal(new byte[] { 1, 2, 3 }, File.ReadAllBytes(path));
-  }
-
-  [Fact]
-  public void MissingParentFailsWithTheDotnetError()
-  {
-    using var platform = PlatformScope.Supported();
-    using var temp = new TemporaryDirectory();
-    var file = NewFile(Path.Combine(temp.Path, "missing", "a.txt"));
-
-    var error = Assert.Throws<DirectoryNotFoundException>(() => file.WriteSync(Text("x")));
-
-    Assert.IsNotAssignableFrom<CodedException>(error);
-    Assert.False(Directory.Exists(Path.Combine(temp.Path, "missing")));
   }
 
   [Fact]

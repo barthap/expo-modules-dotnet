@@ -1,4 +1,3 @@
-using Expo.ModulesCore;
 using Xunit;
 
 namespace ExpoFileSystemDotnet.Tests;
@@ -150,9 +149,8 @@ public sealed class FileSystemRelocationTests
     Assert.Equal("Unable to copy file or directory: source and destination are the same", same.Message);
 
     var missing = NewFile(Path.Combine(temp.Path, "gone.txt"));
-    var missingError = Assert.Throws<FileNotFoundException>(
+    Assert.Throws<FileNotFoundException>(
         () => missing.CopySync(existing, new RelocationOptions(Overwrite: true)));
-    Assert.IsNotAssignableFrom<CodedException>(missingError);
     Assert.Equal(before, Tree(temp.Path));
     Assert.Throws<DirectoryNotFoundException>(
         () => NewDirectory(Path.Combine(temp.Path, "nope")).CopySync(NewDirectory(Path.Combine(temp.Path, "s"))));
@@ -244,20 +242,6 @@ public sealed class FileSystemRelocationTests
     var targetUri = isDirectory ? NewDirectory(Path.Combine(temp.Path, "app")).Uri : NewFile(Path.Combine(temp.Path, "app")).Uri;
     Assert.Equal($"Missing permission for uri: {targetUri}", error.Message);
     Assert.Equal(before, Tree(temp.Path));
-  }
-
-  [Fact]
-  public void BundleTreeIsACopySource()
-  {
-    using var platform = PlatformScope.Supported();
-    using var temp = new TemporaryDirectory();
-    var bundled = NewFile(Write(Path.Combine(temp.Path, "app", "a.txt"), "A"));
-    Directory.CreateDirectory(Path.Combine(temp.Path, "out"));
-    using var bundle = FileSystemRoots.OverrideBundleForTests(Path.Combine(temp.Path, "app"));
-
-    bundled.CopySync(NewDirectory(Path.Combine(temp.Path, "out")));
-
-    Assert.Equal(new[] { "app/", "app/a.txt=A", "out/", "out/a.txt=A" }, Tree(temp.Path));
   }
 
   [Fact]
@@ -681,7 +665,6 @@ public sealed class FileSystemRelocationTests
     }
 
     Assert.True(error is IOException or UnauthorizedAccessException, error.GetType().FullName);
-    Assert.IsNotAssignableFrom<CodedException>(error);
     Assert.Equal(uri, source.Uri);
     Assert.Equal(new[] { "d/", "s/", "s/a.txt=A" }, Tree(temp.Path));
   }

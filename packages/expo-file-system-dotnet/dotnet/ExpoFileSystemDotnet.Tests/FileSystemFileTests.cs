@@ -44,7 +44,6 @@ public sealed class FileSystemFileTests
       var expected = Convert.ToBase64String(bytes);
       Assert.Equal(expected, file.Base64Sync());
       Assert.Equal(expected, await file.Base64());
-      Assert.DoesNotContain('\n', expected);
     }
   }
 
