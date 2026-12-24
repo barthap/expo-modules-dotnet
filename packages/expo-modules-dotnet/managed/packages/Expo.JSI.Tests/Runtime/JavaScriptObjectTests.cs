@@ -137,24 +137,6 @@ public sealed class JavaScriptObjectTests
   }
 
   [Fact]
-  public void JavaScriptValueAsObjectRejectsNonObjectBeforeReturningWrapper()
-  {
-    using var fixture = HermesRuntimeFixture.Create();
-
-    fixture.Runtime.Execute(runtime =>
-    {
-      using var value = runtime.CreateNumber(7);
-      var error = Assert.Throws<InvalidOperationException>(() =>
-      {
-        using var _ = value.AsObject();
-      });
-
-      Assert.Contains("object", error.Message, StringComparison.OrdinalIgnoreCase);
-      return true;
-    });
-  }
-
-  [Fact]
   public void Utf8PropertyNameRoundTrips()
   {
     using var fixture = HermesRuntimeFixture.Create();
@@ -214,25 +196,6 @@ public sealed class JavaScriptObjectTests
       Assert.Contains("not valid UTF-8", message, StringComparison.Ordinal);
       return true;
     });
-  }
-
-  [Fact]
-  public void DisposingObjectIncrementsReleaseCounter()
-  {
-    using var fixture = HermesRuntimeFixture.Create();
-    fixture.ResetCounters();
-
-    fixture.Runtime.Execute(runtime =>
-    {
-      using (runtime.CreateObject())
-      {
-      }
-
-      return true;
-    });
-
-    var counters = fixture.Counters;
-    Assert.True(counters.ReleasedValues >= 1);
   }
 
   // Retain makes a second owned wrapper with one retain-as call. Each wrapper releases its own

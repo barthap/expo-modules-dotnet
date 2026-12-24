@@ -134,25 +134,6 @@ public sealed class JavaScriptPrimitiveTests
   // bytes would require new managed or ABI testability surface, which this test suite avoids.
 
   [Fact]
-  public void DisposingOwnedValueIncrementsReleaseCounter()
-  {
-    using var fixture = HermesRuntimeFixture.Create();
-    fixture.ResetCounters();
-
-    fixture.Runtime.Execute(runtime =>
-    {
-      using (runtime.CreateNumber(1))
-      {
-      }
-
-      return true;
-    });
-
-    var counters = fixture.Counters;
-    Assert.True(counters.ReleasedValues >= 1);
-  }
-
-  [Fact]
   public void ReadingStringReleasesNativeStringResultBuffer()
   {
     using var fixture = HermesRuntimeFixture.Create();

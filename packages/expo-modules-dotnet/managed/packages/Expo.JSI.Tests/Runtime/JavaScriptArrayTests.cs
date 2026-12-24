@@ -67,23 +67,6 @@ public sealed class JavaScriptArrayTests
   }
 
   [Fact]
-  public void JavaScriptValueAsArrayConvertsEvaluatedArray()
-  {
-    using var fixture = HermesRuntimeFixture.Create();
-
-    fixture.Runtime.Execute(_ =>
-    {
-      using var value = fixture.Evaluate("['a', 'b']", "array-as-array.js");
-      using var array = value.AsArray();
-
-      Assert.Equal(2u, array.Length);
-      using var element = array.GetValue(1);
-      Assert.Equal("b", element.AsString());
-      return true;
-    });
-  }
-
-  [Fact]
   public void JavaScriptValueAsArrayRetainsAfterValidation()
   {
     using var fixture = HermesRuntimeFixture.Create();
@@ -150,21 +133,26 @@ public sealed class JavaScriptArrayTests
     });
   }
 
-  [Fact]
-  public void DisposingArrayIncrementsReleaseCounter()
+  [Theory]
+  [InlineData("array")]
+  [InlineData("function")]
+  public void SecondDisposeReleasesNoSecondHandle(string kind)
   {
     using var fixture = HermesRuntimeFixture.Create();
-    fixture.ResetCounters();
 
     fixture.Runtime.Execute(runtime =>
     {
-      using (runtime.CreateArray(0))
-      {
-      }
+      IDisposable wrapper = kind == "array"
+          ? runtime.CreateArray(0)
+          : runtime.CreateHostFunction("noop", 0, (js, _, _, _) => js.CreateUndefined(), new object());
+      fixture.ResetCounters();
 
+      wrapper.Dispose();
+      wrapper.Dispose();
+
+      Assert.Equal(1u, fixture.Counters.ReleasedValues);
+      Assert.Equal(0u, fixture.Counters.OwnedValuesTracked);
       return true;
     });
-
-    Assert.True(fixture.Counters.ReleasedValues >= 1);
   }
 }

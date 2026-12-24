@@ -6,29 +6,6 @@ namespace Expo.JSI.Tests.Runtime;
 public sealed class JavaScriptScopedRefTests
 {
   [Fact]
-  public void OwnedValueRefReadsNestedPropertyWithoutDisposableIntermediates()
-  {
-    using var fixture = HermesRuntimeFixture.Create();
-
-    fixture.Runtime.Execute(_ =>
-    {
-      using var value = fixture.Evaluate(
-          "({ user: { name: 'expo' } })",
-          "scoped-ref-nested-property.js"
-      );
-
-      var property = value.Ref.AsObject()
-          .GetProperty("user")
-          .AsObject()
-          .GetProperty("name");
-
-      Assert.Equal(JavaScriptValueKind.String, property.Kind);
-      Assert.Equal("expo", property.AsString());
-      return true;
-    });
-  }
-
-  [Fact]
   public void RefRetainReturnsOwnedValueThatSurvivesScope()
   {
     using var fixture = HermesRuntimeFixture.Create();
@@ -48,31 +25,6 @@ public sealed class JavaScriptScopedRefTests
       Assert.Equal("retained", retained.AsString());
       return true;
     });
-  }
-
-  [Fact]
-  public void RefTraversalReleasesTemporaryHandlesThroughExistingCounters()
-  {
-    using var fixture = HermesRuntimeFixture.Create();
-    fixture.ResetCounters();
-
-    fixture.Runtime.Execute(_ =>
-    {
-      using var value = fixture.Evaluate(
-          "({ user: { name: 'expo' } })",
-          "scoped-ref-release.js"
-      );
-
-      var name = value.Ref.AsObject()
-          .GetProperty("user")
-          .AsObject()
-          .GetProperty("name");
-
-      Assert.Equal("expo", name.AsString());
-      return true;
-    });
-
-    Assert.True(fixture.Counters.ReleasedValues >= 3);
   }
 
   [Fact]

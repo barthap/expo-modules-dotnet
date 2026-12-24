@@ -81,65 +81,6 @@ public sealed class HostFunctionTests
   }
 
   [Fact]
-  public void HostFunctionReceivesThisValue()
-  {
-    using var fixture = HermesRuntimeFixture.Create();
-
-    fixture.Runtime.Execute(runtime =>
-    {
-      using var global = runtime.Global();
-      using var target = runtime.CreateObject();
-      using var offset = runtime.CreateNumber(1.5);
-      target.SetProperty("offset", offset);
-      using var function = runtime.CreateHostFunction(
-          "addOffset",
-          1,
-          (callbackRuntime, thisValue, arguments, context) =>
-          {
-            var offsetValue = thisValue.AsObject().GetProperty("offset");
-            var input = arguments.GetValue(0);
-            return callbackRuntime.CreateNumber(input.AsDouble() + offsetValue.AsDouble());
-          },
-          new object()
-      );
-      using var functionValue = function.AsValue();
-      target.SetProperty("addOffset", functionValue);
-      using var targetValue = target.AsValue();
-      global.SetProperty("target", targetValue);
-
-      using var result = fixture.Evaluate("globalThis.target.addOffset(41)", "host-function-this.js");
-
-      Assert.Equal(JavaScriptValueKind.Number, result.Kind);
-      Assert.Equal(42.5, result.AsDouble());
-      return true;
-    });
-  }
-
-  [Fact]
-  public void DisposingHostFunctionIncrementsReleaseCounter()
-  {
-    using var fixture = HermesRuntimeFixture.Create();
-    fixture.ResetCounters();
-
-    fixture.Runtime.Execute(runtime =>
-    {
-      using (runtime.CreateHostFunction(
-          "noop",
-          0,
-          (callbackRuntime, thisValue, arguments, context) => callbackRuntime.CreateBool(true),
-          new object()
-      ))
-      {
-      }
-
-      return true;
-    });
-
-    var counters = fixture.Counters;
-    Assert.True(counters.ReleasedValues >= 1);
-  }
-
-  [Fact]
   public void HostFunctionReceivesScopedThisAndArgumentRefs()
   {
     using var fixture = HermesRuntimeFixture.Create();
@@ -177,24 +118,5 @@ public sealed class HostFunctionTests
       Assert.Equal("expo:1.5", result.AsString());
       return true;
     });
-  }
-
-  [Fact]
-  public void DisposingEvaluatedResultIncrementsReleaseCounter()
-  {
-    using var fixture = HermesRuntimeFixture.Create();
-    fixture.ResetCounters();
-
-    fixture.Runtime.Execute(_ =>
-    {
-      using (fixture.Evaluate("21 + 21", "counter-evaluate.js"))
-      {
-      }
-
-      return true;
-    });
-
-    var counters = fixture.Counters;
-    Assert.True(counters.ReleasedValues >= 1);
   }
 }

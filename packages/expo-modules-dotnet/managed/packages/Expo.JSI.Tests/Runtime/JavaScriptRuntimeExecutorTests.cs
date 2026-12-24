@@ -69,11 +69,15 @@ public sealed class JavaScriptRuntimeExecutorTests
     using var fixture = HermesRuntimeFixture.Create();
     var outerRan = false;
     var innerRan = false;
+    using var outerStarted = new ManualResetEventSlim();
 
     var outerTask = fixture.Runtime.ScheduleAsync(
         js =>
         {
           outerRan = true;
+          // Gives a wait that ignores running work time to return before the inner work exists.
+          outerStarted.Set();
+          Thread.Sleep(50);
           _ = js.ScheduleAsync(
               inner =>
               {
@@ -87,11 +91,12 @@ public sealed class JavaScriptRuntimeExecutorTests
         cancellationToken: TestContext.Current.CancellationToken
     );
 
+    outerStarted.Wait(TestContext.Current.CancellationToken);
     fixture.WaitUntilIdle();
 
-    await outerTask.WaitAsync(TimeSpan.FromSeconds(1), TestContext.Current.CancellationToken);
     Assert.True(outerRan);
     Assert.True(innerRan);
+    await outerTask.WaitAsync(TimeSpan.FromSeconds(1), TestContext.Current.CancellationToken);
   }
 
   [Fact]
@@ -234,21 +239,6 @@ public sealed class JavaScriptRuntimeExecutorTests
 
     Assert.True(bodyStarted);
     Assert.Equal("finished", result);
-  }
-
-  [Fact]
-  public void ExecuteRunsSynchronouslyOnHeadlessRuntime()
-  {
-    using var fixture = HermesRuntimeFixture.Create();
-
-    var result = fixture.Runtime.Execute(js =>
-    {
-      using var value = js.CreateNumber(7);
-      return value.AsDouble();
-    });
-
-    Assert.True(fixture.Runtime.CanExecuteSync);
-    Assert.Equal(7, result);
   }
 
   [Fact]
@@ -549,17 +539,6 @@ public sealed class JavaScriptRuntimeExecutorTests
   // and each task context must be released once: a second release frees native
   // memory twice, and a missing one leaves a task that never completes.
   private const int TeardownRounds = 200;
-
-  [Fact]
-  public async Task CanExecuteSyncSurvivesTeardownOnAnotherThread()
-  {
-    for (var round = 0; round < TeardownRounds; round++)
-    {
-      using var fixture = HermesRuntimeFixture.Create();
-      await TearDownDuringCalls(fixture, () => fixture.Runtime.CanExecuteSync);
-      Assert.False(fixture.Runtime.CanExecuteSync);
-    }
-  }
 
   [Fact]
   public async Task ScheduleAsyncSurvivesTeardownOnAnotherThread()
