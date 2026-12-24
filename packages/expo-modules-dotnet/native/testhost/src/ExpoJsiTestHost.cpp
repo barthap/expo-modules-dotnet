@@ -11,6 +11,8 @@
 #include <optional>
 #include <string>
 #include <unordered_map>
+#include <utility>
+#include <vector>
 
 #include "BenchmarkControls.h"
 #include "ExpoJsiBridge.h"
@@ -40,11 +42,81 @@ struct BridgeCallGate {
   expo_jsi_promise_handle deferredReleasePromise = nullptr;
 };
 
+// What the counted table entries and the release callbacks change. They run on the
+// runtime thread, on thread-pool threads, and on the thread that tears the runtime
+// down, also after the testhost is released.
+struct CallCounters {
+  std::atomic<uint32_t> releasedValues{0};
+  std::atomic<uint32_t> releasedPromises{0};
+  std::atomic<uint32_t> releasedPromisesOffRuntimeThread{0};
+  std::atomic<uint32_t> releasedStrings{0};
+  std::atomic<uint32_t> releasedErrors{0};
+  std::atomic<uint32_t> releasedTaskContexts{0};
+  std::atomic<uint32_t> releasedNativeStates{0};
+  std::atomic<uint32_t> syncExecuteCalls{0};
+  std::atomic<uint32_t> primitiveValueCreates{0};
+  std::atomic<uint32_t> deprecatedNumberCreates{0};
+  std::atomic<uint32_t> deprecatedBoolCreates{0};
+  std::atomic<uint32_t> ownedValuesCreatedLinked{0};
+  std::atomic<uint32_t> ownedValuesCreatedUnlinked{0};
+  std::atomic<uint32_t> borrowedValuesCreated{0};
+  std::atomic<uint32_t> externalMemoryPressureCalls{0};
+  std::atomic<uint64_t> externalMemoryPressureLastAmount{0};
+
+  void copyTo(expo_jsi_testhost_counters &counters) const
+  {
+    counters.released_values = releasedValues;
+    counters.released_promises = releasedPromises;
+    counters.released_promises_off_runtime_thread = releasedPromisesOffRuntimeThread;
+    counters.released_strings = releasedStrings;
+    counters.released_errors = releasedErrors;
+    counters.released_task_contexts = releasedTaskContexts;
+    counters.released_native_states = releasedNativeStates;
+    counters.sync_execute_calls = syncExecuteCalls;
+    counters.primitive_value_creates = primitiveValueCreates;
+    counters.deprecated_number_creates = deprecatedNumberCreates;
+    counters.deprecated_bool_creates = deprecatedBoolCreates;
+    counters.owned_values_created_linked = ownedValuesCreatedLinked;
+    counters.owned_values_created_unlinked = ownedValuesCreatedUnlinked;
+    counters.borrowed_values_created = borrowedValuesCreated;
+    counters.external_memory_pressure_calls = externalMemoryPressureCalls;
+    counters.external_memory_pressure_last_amount = externalMemoryPressureLastAmount;
+  }
+
+  void reset()
+  {
+    releasedValues = 0;
+    releasedPromises = 0;
+    releasedPromisesOffRuntimeThread = 0;
+    releasedStrings = 0;
+    releasedErrors = 0;
+    releasedTaskContexts = 0;
+    releasedNativeStates = 0;
+    syncExecuteCalls = 0;
+    primitiveValueCreates = 0;
+    deprecatedNumberCreates = 0;
+    deprecatedBoolCreates = 0;
+    ownedValuesCreatedLinked = 0;
+    ownedValuesCreatedUnlinked = 0;
+    borrowedValuesCreated = 0;
+    externalMemoryPressureCalls = 0;
+    externalMemoryPressureLastAmount = 0;
+  }
+};
+
+// Stays allocated after its release, because managed code keeps the pointer to
+// countedApi, and a call that found this object can still use it. The release frees
+// the parts that are separate allocations.
+// @ref docs/specs/hermes-testhost.md "Released Testhost Stays Readable"
 struct expo_jsi_testhost_runtime_t {
-  // Null after the test destroyed only the connector. A separate allocation, so
-  // AddressSanitizer reports a use after that point.
+  // Null after the release, or after the test destroyed only the connector. A
+  // separate allocation, so AddressSanitizer reports a use after that point.
   std::unique_ptr<expo::dotnet::HermesConsoleRuntimeConnector> connector =
     std::make_unique<expo::dotnet::HermesConsoleRuntimeConnector>();
+  // Held while a counted call uses the connector, and while a teardown takes the
+  // connector out. Never held while the connector is destroyed, because that waits
+  // for the runtime thread.
+  std::mutex connectorMutex;
   // Set only when the bridge handle uses the React Native connector. The Hermes
   // connector then has the part of React Native: it owns the runtime and the
   // queue. The fake host stays set after a test destroyed the connector.
@@ -56,12 +128,10 @@ struct expo_jsi_testhost_runtime_t {
   expo_jsi_runtime_handle runtime = nullptr;
   expo_jsi_api countedApi{};
   const expo_jsi_api *innerApi = nullptr;
+  // Only the final long-lived counters of a released bridge handle.
   expo_jsi_testhost_counters counters{};
-  // Task calls update these from the calling thread, the runtime thread, and the
-  // thread that tears the runtime down.
-  std::atomic<uint32_t> releasedTaskContexts{0};
-  std::atomic<uint32_t> syncExecuteCalls{0};
-  bool syncExecutionSupported = true;
+  CallCounters callCounters;
+  std::atomic<bool> syncExecutionSupported{true};
   BridgeCallGate bridgeCallGate;
 };
 
@@ -164,7 +234,7 @@ void countedReleaseError(void *releaseContext)
 {
   auto *context = static_cast<CountedErrorReleaseContext *>(releaseContext);
   if (context->testhost != nullptr) {
-    context->testhost->counters.released_errors++;
+    context->testhost->callCounters.releasedErrors++;
   }
   if (context->release != nullptr) {
     context->release(context->releaseContext);
@@ -222,14 +292,14 @@ void countCreatedValue(expo_jsi_testhost_runtime_t *testhost, const expo_jsi_val
     return;
   }
   if (!result.value->isOwned()) {
-    testhost->counters.borrowed_values_created++;
+    testhost->callCounters.borrowedValuesCreated++;
     return;
   }
   const auto &value = result.value->value();
   if (value.isUndefined() || value.isNull() || value.isBool() || value.isNumber()) {
-    testhost->counters.owned_values_created_unlinked++;
+    testhost->callCounters.ownedValuesCreatedUnlinked++;
   } else {
-    testhost->counters.owned_values_created_linked++;
+    testhost->callCounters.ownedValuesCreatedLinked++;
   }
 }
 
@@ -237,7 +307,7 @@ expo_jsi_value_result countedCreateNumber(expo_jsi_runtime_handle runtime, doubl
 {
   auto *testhost = runtimeFor(runtime);
   if (testhost != nullptr) {
-    testhost->counters.deprecated_number_creates++;
+    testhost->callCounters.deprecatedNumberCreates++;
   }
   const auto *api = testhost != nullptr ? testhost->innerApi : expo::dotnet::api();
   auto result = api->create_number(runtime, value);
@@ -249,7 +319,7 @@ expo_jsi_value_result countedCreateBool(expo_jsi_runtime_handle runtime, uint8_t
 {
   auto *testhost = runtimeFor(runtime);
   if (testhost != nullptr) {
-    testhost->counters.deprecated_bool_creates++;
+    testhost->callCounters.deprecatedBoolCreates++;
   }
   const auto *api = testhost != nullptr ? testhost->innerApi : expo::dotnet::api();
   auto result = api->create_bool(runtime, value);
@@ -263,7 +333,7 @@ expo_jsi_value_result countedCreatePrimitiveValue(expo_jsi_runtime_handle runtim
 {
   auto *testhost = runtimeFor(runtime);
   if (testhost != nullptr) {
-    testhost->counters.primitive_value_creates++;
+    testhost->callCounters.primitiveValueCreates++;
   }
   const auto *api = testhost != nullptr ? testhost->innerApi : expo::dotnet::api();
   auto result = api->create_primitive_value(runtime, kind, value);
@@ -291,7 +361,7 @@ void countedReleaseValue(expo_jsi_runtime_handle runtime, expo_jsi_value_handle 
 {
   auto *testhost = runtimeFor(runtime);
   if (testhost != nullptr && value != nullptr) {
-    testhost->counters.released_values++;
+    testhost->callCounters.releasedValues++;
   }
   const auto *api = testhost != nullptr ? testhost->innerApi : expo::dotnet::api();
   api->release_value(runtime, value);
@@ -378,14 +448,15 @@ void countedReleasePromise(expo_jsi_runtime_handle runtime, expo_jsi_promise_han
 {
   auto *testhost = runtimeFor(runtime);
   if (testhost != nullptr && promise != nullptr) {
-    testhost->counters.released_promises++;
+    testhost->callCounters.releasedPromises++;
     try {
+      std::lock_guard<std::mutex> connectorLock(testhost->connectorMutex);
       if (testhost->connector == nullptr) {
         throw std::runtime_error("Runtime connector is destroyed.");
       }
       (void)testhost->connector->runtime();
     } catch (...) {
-      testhost->counters.released_promises_off_runtime_thread++;
+      testhost->callCounters.releasedPromisesOffRuntimeThread++;
     }
 
     auto &gate = testhost->bridgeCallGate;
@@ -441,7 +512,7 @@ void countedReleaseString(void *releaseContext)
 {
   auto *context = static_cast<CountedStringReleaseContext *>(releaseContext);
   if (context->testhost != nullptr) {
-    context->testhost->counters.released_strings++;
+    context->testhost->callCounters.releasedStrings++;
   }
   if (context->release != nullptr) {
     context->release(context->releaseContext);
@@ -484,7 +555,7 @@ void countedReleaseTaskContext(void *taskContext)
 {
   auto *context = static_cast<CountedTaskContext *>(taskContext);
   if (context->testhost != nullptr) {
-    context->testhost->releasedTaskContexts++;
+    context->testhost->callCounters.releasedTaskContexts++;
   }
   if (context->release != nullptr) {
     context->release(context->taskContext);
@@ -536,7 +607,7 @@ expo_jsi_error countedExecuteSync(expo_jsi_runtime_handle runtime,
 {
   auto *testhost = runtimeFor(runtime);
   if (testhost != nullptr) {
-    testhost->syncExecuteCalls++;
+    testhost->callCounters.syncExecuteCalls++;
   }
   const auto *api = testhost != nullptr ? testhost->innerApi : expo::dotnet::api();
   auto *countedContext =
@@ -562,7 +633,7 @@ void countedReleaseNativeState(void *releaseContext,
 {
   auto *context = static_cast<CountedNativeStateReleaseContext *>(releaseContext);
   if (context->testhost != nullptr) {
-    context->testhost->counters.released_native_states++;
+    context->testhost->callCounters.releasedNativeStates++;
   }
   if (context->innerRelease != nullptr) {
     context->innerRelease(context->innerContext, typeId, registryId, generation);
@@ -845,8 +916,8 @@ expo_jsi_error countedSetExternalMemoryPressure(expo_jsi_runtime_handle runtime,
 {
   auto *testhost = runtimeFor(runtime);
   if (testhost != nullptr) {
-    testhost->counters.external_memory_pressure_calls++;
-    testhost->counters.external_memory_pressure_last_amount = amount;
+    testhost->callCounters.externalMemoryPressureCalls++;
+    testhost->callCounters.externalMemoryPressureLastAmount = amount;
   }
   const auto *api = testhost != nullptr ? testhost->innerApi : expo::dotnet::api();
   return api->object_set_external_memory_pressure(runtime, object, amount);
@@ -899,6 +970,36 @@ const expo_jsi_api *makeCountedApi(expo_jsi_testhost_runtime_t &runtime)
 expo_jsi_testhost_runtime_t *testhostWithConnector(expo_jsi_testhost_runtime_handle testhost)
 {
   return testhost != nullptr && testhost->connector != nullptr ? testhost : nullptr;
+}
+
+void destroyConnector(expo_jsi_testhost_runtime_t &testhost)
+{
+  std::unique_ptr<expo::dotnet::HermesConsoleRuntimeConnector> connector;
+  {
+    std::lock_guard<std::mutex> lock(testhost.connectorMutex);
+    connector = std::move(testhost.connector);
+  }
+}
+
+void openBridgeCallGate(BridgeCallGate &gate)
+{
+  std::lock_guard<std::mutex> lock(gate.mutex);
+  gate.armed = false;
+  if (gate.blocked) {
+    gate.resumed = true;
+    gate.condition.notify_all();
+  }
+}
+
+// The list is never destroyed, so leak checkers can reach the testhosts, and a call
+// during the end of the process still finds valid memory.
+// @ref docs/specs/hermes-testhost.md "Released Testhost Stays Readable"
+void keepReleasedTesthost(expo_jsi_testhost_runtime_t &testhost)
+{
+  static auto &mutex = *new std::mutex();
+  static auto &releasedTesthosts = *new std::vector<expo_jsi_testhost_runtime_t *>();
+  std::lock_guard<std::mutex> lock(mutex);
+  releasedTesthosts.push_back(&testhost);
 }
 
 // After the bridge handle is released. Keeps its final counters for the test.
@@ -1151,8 +1252,7 @@ extern "C" expo_jsi_testhost_counters expo_jsi_testhost_get_counters(
     return {};
   }
   auto counters = testhost->counters;
-  counters.released_task_contexts = testhost->releasedTaskContexts;
-  counters.sync_execute_calls = testhost->syncExecuteCalls;
+  testhost->callCounters.copyTo(counters);
   if (testhost->runtime != nullptr) {
     auto longLived = expo::dotnet::getRuntimeLongLivedCounters(testhost->runtime);
     counters.long_lived_array_buffers_released = longLived.arrayBuffersReleased;
@@ -1174,8 +1274,7 @@ extern "C" void expo_jsi_testhost_reset_counters(expo_jsi_testhost_runtime_handl
   auto *testhost = static_cast<expo_jsi_testhost_runtime_t *>(testhostRuntime);
   if (testhost != nullptr) {
     testhost->counters = expo_jsi_testhost_counters{};
-    testhost->releasedTaskContexts = 0;
-    testhost->syncExecuteCalls = 0;
+    testhost->callCounters.reset();
     expo::dotnet::resetRuntimeLongLivedCounters(testhost->runtime);
   }
 }
@@ -1395,7 +1494,7 @@ extern "C" void expo_jsi_testhost_destroy_connector(
     return;
   }
   if (testhost->reactNativeHost == nullptr) {
-    testhost->connector.reset();
+    destroyConnector(*testhost);
   } else {
     testhost->reactNativeConnector.reset();
   }
@@ -1499,13 +1598,7 @@ extern "C" void expo_jsi_testhost_resume_bridge_call(
   if (testhost == nullptr) {
     return;
   }
-  auto &gate = testhost->bridgeCallGate;
-  std::lock_guard<std::mutex> lock(gate.mutex);
-  gate.armed = false;
-  if (gate.blocked) {
-    gate.resumed = true;
-    gate.condition.notify_all();
-  }
+  openBridgeCallGate(testhost->bridgeCallGate);
 }
 
 extern "C" expo_jsi_error expo_jsi_testhost_validate_array_buffer_snapshot(
@@ -1572,6 +1665,8 @@ extern "C" void expo_jsi_testhost_release_runtime(expo_jsi_testhost_runtime_hand
   if (testhost == nullptr) {
     return;
   }
+  // No test can resume a paused call after this point.
+  openBridgeCallGate(testhost->bridgeCallGate);
   if (testhost->reactNativeHost != nullptr) {
     testhost->reactNativeHost->release();
     std::lock_guard<std::mutex> waitForEnd(testhost->reactNativeEndMutex);
@@ -1586,8 +1681,7 @@ extern "C" void expo_jsi_testhost_release_runtime(expo_jsi_testhost_runtime_hand
   testhost->runtime = nullptr;
   // It borrows the runtime that the Hermes connector destroys next.
   testhost->reactNativeConnector.reset();
-  if (testhost->connector != nullptr) {
-    testhost->connector->invalidate();
-  }
-  delete testhost;
+  testhost->reactNativeHost.reset();
+  destroyConnector(*testhost);
+  keepReleasedTesthost(*testhost);
 }
