@@ -187,9 +187,7 @@ public sealed class ModuleEventEmitterTests
           "const events = globalThis._expoDotnet.modules.DirectPayloadEvents;" +
           "events.addListener('onValue', value => { globalThis.__moduleEventValue = String(value); });" +
           "events.addListener('onBuffer', (...args) => { " +
-          "globalThis.__moduleEventBufferArgs = args.length; " +
-          "globalThis.__moduleEventBuffer = args[0] === null ? 'null' : " +
-          "Array.from(new Uint8Array(args[0])).join(','); }); true",
+          "globalThis.__moduleEventBufferArgs = args.length; }); true",
           "module-event-emitter-listeners.js"
       ).Dispose();
       return true;

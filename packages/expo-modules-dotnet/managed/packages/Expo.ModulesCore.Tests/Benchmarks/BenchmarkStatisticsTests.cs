@@ -31,6 +31,8 @@ public sealed class BenchmarkStatisticsTests
   {
     Assert.False(BenchmarkStatistics.IsNoisy([10, 10, 12]));
     Assert.True(BenchmarkStatistics.IsNoisy([10, 10, 12.1]));
+    Assert.False(BenchmarkStatistics.IsNoisy([10, 12, 12]));
+    Assert.True(BenchmarkStatistics.IsNoisy([10, 12.1, 12.1]));
   }
 
   [Fact]

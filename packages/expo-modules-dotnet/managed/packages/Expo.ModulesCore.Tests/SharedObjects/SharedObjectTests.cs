@@ -2027,6 +2027,7 @@ public sealed class GeneratedSharedObjectTests
         "m.echoCounter(new m.CounterEntry(1)).release(); return 'released'; })()",
         "generated-shared-object-release-kept.js"
     ).Dispose();
+    Assert.NotNull(SharedThingsModule.LastSeenCounter);
     var instance = new WeakReference(SharedThingsModule.LastSeenCounter);
     SharedThingsModule.LastSeenCounter = null;
     return instance;

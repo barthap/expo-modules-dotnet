@@ -10,8 +10,8 @@ constructors and members, codecs, and release.
 ### Requirement: Internal Shared-Object Identity Registry
 
 Each `DotnetRuntimeContext` SHALL own one internal `SharedObjectRegistry` for
-the runtime. The registry SHALL map a managed internal lifetime-contract
-instance to one live JavaScript object entry by reference identity, and map a
+the runtime. The registry SHALL map a managed `SharedObject` instance to one
+live JavaScript object entry by reference identity, and map a
 private entry id back to that same instance. Each entry may retain only its
 managed lifetime state, NativeState token, and opaque `JavaScriptWeakObject`;
 it SHALL NOT retain an ordinary object, function, value, or prototype wrapper
@@ -35,8 +35,8 @@ after conversion returns.
 - **AND** the same managed instance SHALL not form a replacement pair
 
 #### Scenario: NativeState callback reaches the registry
-- **GIVEN** NativeState cleanup reaches the registry
-- **WHEN** its callback identifies a terminal entry
+- **GIVEN** NativeState cleanup reaches the registry for an active entry
+- **WHEN** its callback makes that entry terminal
 - **THEN** it SHALL remove the entry under the registry gate and run terminal
   work after the gate has been released
 - **AND** the registry SHALL NOT call into the runtime while holding the gate

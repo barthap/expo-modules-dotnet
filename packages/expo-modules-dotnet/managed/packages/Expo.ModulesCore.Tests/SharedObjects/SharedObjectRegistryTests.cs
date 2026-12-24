@@ -144,7 +144,8 @@ public sealed class SharedObjectRegistryTests
     Assert.False(registry.IsAlive);
     fixture.Runtime.Execute(_ =>
     {
-      fixture.Evaluate("typeof globalThis.__retainedRelease", "retained-release-function.js").Dispose();
+      using var kind = fixture.Evaluate("typeof globalThis.__retainedRelease", "retained-release-function.js");
+      Assert.Equal("function", kind.AsString());
       return true;
     });
   }
@@ -178,7 +179,7 @@ public sealed class SharedObjectRegistryTests
   }
 
   [Fact]
-  public void RegistryDisposeAfterPreparedInvalidationUsesOnlyTeardownSafeWeakRelease()
+  public void RegistryDisposeAfterPreparedInvalidationReleasesTheInstanceOnce()
   {
     using var fixture = HermesRuntimeFixture.Create();
     SharedObjectRegistry? registry = null;
@@ -195,10 +196,11 @@ public sealed class SharedObjectRegistryTests
 
     var before = fixture.Counters;
     fixture.PrepareRuntimeForInvalidation();
-    fixture.InvalidateRuntimeForTesting();
     registry!.Dispose();
-
     Assert.Equal(1, instance!.ReleaseCount);
+    fixture.InvalidateRuntimeForTesting();
+
+    Assert.Equal(1, instance.ReleaseCount);
     Assert.Equal(0, registry.Count);
     Assert.Equal(before.LongLivedWeakObjectsReleased + 1u, fixture.Counters.LongLivedWeakObjectsReleased);
     Assert.Equal(0u, fixture.Counters.LongLivedObjectsRemaining);

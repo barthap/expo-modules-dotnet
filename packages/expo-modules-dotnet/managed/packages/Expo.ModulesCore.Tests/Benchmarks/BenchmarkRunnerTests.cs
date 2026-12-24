@@ -19,11 +19,12 @@ public sealed class BenchmarkRunnerTests
 {
   private static readonly RunnerOptions Small = new(2, TimeSpan.FromMilliseconds(1), 10);
 
-  // A steady loop, and a loop that alternates between a short and a long count on each call.
-  private const string Steady = "(function () { for (var k = 0; k < 300000; k++); })()";
+  // A steady busy-wait, and one that alternates between a short and a long wait on each call. The
+  // waits are measured in clock time, so the 20 to 1 ratio holds on a machine of any speed.
+  private const string Steady = "(function () { var end = Date.now() + 2; while (Date.now() < end); })()";
 
   private const string Alternating =
-      "(function () { globalThis.t = (globalThis.t || 0) + 1; var n = globalThis.t % 2 ? 300000 : 6000000; for (var k = 0; k < n; k++); })()";
+      "(function () { globalThis.t = (globalThis.t || 0) + 1; var end = Date.now() + (globalThis.t % 2 ? 2 : 40); while (Date.now() < end); })()";
 
   private static BenchmarkCase Case(string name, BenchmarkDirection direction) =>
       BenchmarkCases.All.Single(benchmarkCase => benchmarkCase.Name == name && benchmarkCase.Direction == direction);

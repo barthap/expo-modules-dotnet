@@ -8,7 +8,7 @@ internal interface ISharedObjectLifetime
 }
 
 /// <summary>
-/// Pairing steps of the registered-class route that must run outside the registry gate.
+/// Pairing steps that must run outside the registry gate.
 /// Tests observe them to inject failures and assert lock-free JSI work.
 /// </summary>
 internal enum SharedObjectPairingStep
