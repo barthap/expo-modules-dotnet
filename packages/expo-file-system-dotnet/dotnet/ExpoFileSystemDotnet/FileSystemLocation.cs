@@ -228,6 +228,9 @@ internal sealed class FileSystemLocation
   /// <summary>Returns whether <see cref="Child"/> accepts the name.</summary>
   public bool AcceptsName(string name) => IsValidName(name, _flavor, IsUnc);
 
+  /// <summary>Returns whether Windows opens a device, not a file, for an entry with this name in the tree of this location.</summary>
+  public bool OpensDevice(string name) => _flavor == PathFlavor.Windows && !IsUnc && IsWindowsDeviceName(name);
+
   public static void ValidateName(string name, PathFlavor flavor, bool isUnc = false)
   {
     if (!IsValidName(name, flavor, isUnc))

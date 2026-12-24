@@ -785,4 +785,59 @@ public sealed class FileSystemRelocationTests
       File.Delete(raw);
     }
   }
+
+  [Fact]
+  public void AnOverwriteKeepsTheTargetWhenTheSourceHoldsADeviceName()
+  {
+    Assert.SkipUnless(OperatingSystem.IsWindows(), "Device names are a Windows rule.");
+    using var platform = PlatformScope.Supported();
+    using var temp = new TemporaryDirectory();
+    Directory.CreateDirectory(Path.Combine(temp.Path, "s", "z"));
+    var old = Write(Path.Combine(temp.Path, "t", "s", "old.txt"), "O");
+    // The prefix turns off the Win32 name rules, so the entry really exists.
+    var raw = @"\\?\" + Path.Combine(temp.Path, "s", "z", "NUL.txt");
+    var moved = @"\\?\" + Path.Combine(temp.Path, "t", "s", "z", "NUL.txt");
+    File.WriteAllText(raw, "data");
+    try
+    {
+      var source = NewDirectory(Path.Combine(temp.Path, "s"));
+      var target = NewDirectory(Path.Combine(temp.Path, "t"));
+
+      Assert.Throws<InvalidNameException>(() => source.CopySync(target, new RelocationOptions(Overwrite: true)));
+      Assert.Equal("O", File.ReadAllText(old));
+      Assert.Equal("data", File.ReadAllText(raw));
+
+      // On one volume, a move renames the directory and does not touch its entries.
+      source.MoveSync(target, new RelocationOptions(Overwrite: true));
+      Assert.False(File.Exists(old));
+      Assert.Equal("data", File.ReadAllText(moved));
+    }
+    finally
+    {
+      if (File.Exists(raw))
+      {
+        File.Delete(raw);
+      }
+      if (Directory.Exists(Path.Combine(temp.Path, "t", "s", "z")))
+      {
+        File.Delete(moved);
+      }
+    }
+  }
+
+  // NTFS accepts a name that is not valid UTF-16. No location can name the entry, but a copy of its
+  // directory keeps it.
+  [Fact]
+  public void ADirectoryCopyKeepsANameThatNoLocationAccepts()
+  {
+    Assert.SkipUnless(OperatingSystem.IsWindows(), "Other file systems refuse a lone surrogate.");
+    using var platform = PlatformScope.Supported();
+    using var temp = new TemporaryDirectory();
+    var name = "x" + (char)0xD800 + ".txt";
+    Write(Path.Combine(temp.Path, "s", name), "S");
+
+    NewDirectory(Path.Combine(temp.Path, "s")).CopySync(NewDirectory(Path.Combine(temp.Path, "m")));
+
+    Assert.Equal("S", File.ReadAllText(Path.Combine(temp.Path, "m", name)));
+  }
 }

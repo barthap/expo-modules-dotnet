@@ -174,9 +174,10 @@ the same device for `NUL.txt`, `NUL.tar.gz`, and `NUL .txt`. The rule SHALL NOT
 depend on the Windows version, so that a name is valid on every PC or on none.
 `COM0` and `LPT0` are not device names and SHALL stay valid.
 
-A directory copy, and a directory move that copies, SHALL apply the entry name
-rule of the target to every entry of the tree, and SHALL fail with
-`Invalid file name: '<name>'`. Without this check, a copy from a network share
+A directory copy, and a directory move that copies, SHALL refuse a device name
+for every entry of the tree when the target is on a drive, and SHALL fail with
+`Invalid file name: '<name>'`. With `Overwrite`, this check SHALL run before the
+existing target is deleted. Without this check, a copy from a network share
 to a drive writes `NUL.txt` to the device and reports success, and a move then
 deletes the source.
 
@@ -208,7 +209,8 @@ that uses the normal path cannot open or delete the resulting file.
 - **GIVEN** a directory that holds `a.txt` and an entry `NUL.txt`
 - **WHEN** it is copied to a Windows drive, or moved there by a copy
 - **THEN** the call SHALL fail with `code` `ERR_INVALID_NAME`
-- **AND** no target SHALL remain and the source SHALL be unchanged
+- **AND** no new target SHALL remain and the source SHALL be unchanged
+- **AND** with `overwrite: true`, an existing target SHALL be unchanged
 
 #### Scenario: Similar names stay valid
 

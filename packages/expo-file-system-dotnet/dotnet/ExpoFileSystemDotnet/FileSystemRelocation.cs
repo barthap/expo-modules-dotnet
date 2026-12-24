@@ -158,6 +158,12 @@ internal static class FileSystemRelocation
             ? new UnableToMoveException("destination contains the source")
             : new UnableToCopyException("destination contains the source");
       }
+      // The copy checks each name again, but then the existing target is gone. A move on one volume
+      // copies nothing.
+      if (source.IsDirectory && (!move || !OnSameVolume(sourcePath, targetPath)))
+      {
+        EnsureNoDevices(new DirectoryInfo(sourcePath), target);
+      }
       DeleteEntry(targetPath);
     }
     return (target, false);
@@ -201,7 +207,7 @@ internal static class FileSystemRelocation
     {
       if (source.IsDirectory)
       {
-        CopyDirectory(source.NativePath, target);
+        CopyDirectory(source.NativePath, target.NativePath, target);
       }
       else
       {
@@ -222,16 +228,13 @@ internal static class FileSystemRelocation
     }
   }
 
-  private static void CopyDirectory(string source, FileSystemLocation target)
+  private static void CopyDirectory(string source, string target, FileSystemLocation root)
   {
-    Directory.CreateDirectory(target.NativePath);
+    Directory.CreateDirectory(target);
     foreach (var entry in new DirectoryInfo(source).EnumerateFileSystemInfos("*", AllEntries))
     {
-      // Child refuses a name that the target cannot hold. Without it, File.Copy from a network
-      // share writes `NUL.txt` to a device and reports success.
-      // @ref docs/specs/modules/expo-file-system.md "Expo File System Dotnet Refuses Windows Device Names"
-      var child = target.Child(entry.Name, isDirectory: entry is DirectoryInfo);
-      var destination = child.NativePath;
+      EnsureNotDevice(entry, root);
+      var destination = Path.Join(target, entry.Name);
       if (entry.LinkTarget is { } linkTarget)
       {
         if (entry is DirectoryInfo)
@@ -245,11 +248,33 @@ internal static class FileSystemRelocation
       }
       else if (entry is DirectoryInfo)
       {
-        CopyDirectory(entry.FullName, child);
+        CopyDirectory(entry.FullName, destination, root);
       }
       else
       {
         File.Copy(entry.FullName, destination, overwrite: false);
+      }
+    }
+  }
+
+  // Without this check, File.Copy from a network share writes `NUL.txt` to a device and reports success.
+  // @ref docs/specs/modules/expo-file-system.md "Expo File System Dotnet Refuses Windows Device Names"
+  private static void EnsureNotDevice(FileSystemInfo entry, FileSystemLocation root)
+  {
+    if (root.OpensDevice(entry.Name))
+    {
+      throw new InvalidNameException(entry.Name);
+    }
+  }
+
+  private static void EnsureNoDevices(DirectoryInfo source, FileSystemLocation root)
+  {
+    foreach (var entry in source.EnumerateFileSystemInfos("*", AllEntries))
+    {
+      EnsureNotDevice(entry, root);
+      if (entry is DirectoryInfo directory && entry.LinkTarget is null)
+      {
+        EnsureNoDevices(directory, root);
       }
     }
   }
