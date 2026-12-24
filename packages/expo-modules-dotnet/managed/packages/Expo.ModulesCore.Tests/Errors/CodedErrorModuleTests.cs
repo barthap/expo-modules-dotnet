@@ -69,7 +69,7 @@ public sealed class CodedErrorModuleTests
 
     var outcome = await CatchAsync(host, "m.addListener()");
 
-    AssertUncodedSyncError(outcome);
+    AssertUnexpectedSyncError(outcome);
     Assert.Equal("addListener expects an event name and listener.", outcome.Message);
   }
 
@@ -105,7 +105,7 @@ public sealed class CodedErrorModuleTests
 
     var outcome = await CatchAsync(host, "m.CodedErrorEntry.prototype.release.call({})");
 
-    AssertUncodedSyncError(outcome);
+    AssertUnexpectedSyncError(outcome);
     Assert.Equal("NativeState entry for SharedObjectNativeState is missing.", outcome.Message);
   }
 
@@ -205,7 +205,7 @@ public sealed class CodedErrorModuleTests
   }
 
   [Fact]
-  public async Task CanceledTaskRejectsWithoutCode()
+  public async Task CanceledTaskRejectsWithTheUnexpectedCode()
   {
     using var host = CreateHost();
 
@@ -213,7 +213,7 @@ public sealed class CodedErrorModuleTests
 
     Assert.Equal("async", outcome.Mode);
     Assert.True(outcome.IsError);
-    Assert.False(outcome.HasCode);
+    Assert.Equal("ERR_UNEXPECTED", outcome.Code);
     Assert.Equal(new TaskCanceledException().Message, outcome.Message);
   }
 
@@ -221,7 +221,7 @@ public sealed class CodedErrorModuleTests
   [InlineData("m.failAfterAwait(42)")]
   [InlineData("m.failAfterAwait()")]
   [InlineData("m.brokenRecord()")]
-  public async Task DecodeArityAndEncodeFailuresRejectWithoutCode(string expression)
+  public async Task DecodeArityAndEncodeFailuresRejectWithTheUnexpectedCode(string expression)
   {
     using var host = CreateHost();
 
@@ -229,7 +229,7 @@ public sealed class CodedErrorModuleTests
 
     Assert.Equal("async", outcome.Mode);
     Assert.True(outcome.IsError);
-    Assert.False(outcome.HasCode);
+    Assert.Equal("ERR_UNEXPECTED", outcome.Code);
     Assert.DoesNotContain("   at ", outcome.Message);
   }
 
@@ -267,12 +267,24 @@ public sealed class CodedErrorModuleTests
     });
   }
 
-  internal static void AssertUncodedSyncError(ErrorOutcome outcome)
+  // A JavaScript error without a code that passes through a member stays without one.
+  private static void AssertUncodedSyncError(ErrorOutcome outcome)
+  {
+    AssertSyncError(outcome);
+    Assert.False(outcome.HasCode);
+  }
+
+  private static void AssertUnexpectedSyncError(ErrorOutcome outcome)
+  {
+    AssertSyncError(outcome);
+    Assert.Equal("ERR_UNEXPECTED", outcome.Code);
+  }
+
+  private static void AssertSyncError(ErrorOutcome outcome)
   {
     Assert.Equal("sync", outcome.Mode);
     Assert.True(outcome.IsError);
     Assert.Equal("Error", outcome.Name);
-    Assert.False(outcome.HasCode);
     AssertNoDotnetStackTrace(outcome.Message);
   }
 

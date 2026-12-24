@@ -113,7 +113,7 @@ public sealed class ExpoCryptoModuleTests
     using var host = CreateHost();
 
     Assert.EndsWith("Value is not a string.", Catch(host, "m.digestString(1, 'Expo', {})"), StringComparison.Ordinal);
-    AssertUncodedError(
+    AssertUnexpectedError(
         Catch(host, "m.digestString('SHA-256', 'Expo', { encoding: 'utf8' })"),
         "'utf8'", "CryptoEncoding", "'hex'", "'base64'");
   }
@@ -294,7 +294,7 @@ public sealed class ExpoCryptoModuleTests
     var outcome = Run(host, $$"""
         const output = new Uint8Array(32).fill(0xaa);
         try { m.digest('{{algorithm}}', output, new Uint8Array(1)); return 'no error'; }
-        catch (e) { return [e instanceof Error, 'code' in e, e.message, output.every(x => x === 0xaa)].join('|'); }
+        catch (e) { return [e instanceof Error, e.code, e.message, output.every(x => x === 0xaa)].join('|'); }
         """);
 
     AssertAlgorithmRejected(outcome, algorithm);
@@ -406,11 +406,11 @@ public sealed class ExpoCryptoModuleTests
           })()
           """);
 
-  // outcome is "true|false|<message>" or "true|false|<message>|<more>": an Error without a code
+  // outcome is "true|ERR_UNEXPECTED|<message>" or the same with "|<more>": an Error of the core
   // (the module defines no coded errors, decision 12) whose message contains every text.
-  private static void AssertUncodedError(string outcome, params string[] texts)
+  private static void AssertUnexpectedError(string outcome, params string[] texts)
   {
-    Assert.StartsWith("true|false|", outcome, StringComparison.Ordinal);
+    Assert.StartsWith("true|ERR_UNEXPECTED|", outcome, StringComparison.Ordinal);
     foreach (var text in texts)
     {
       Assert.Contains(text, outcome, StringComparison.Ordinal);
@@ -418,11 +418,11 @@ public sealed class ExpoCryptoModuleTests
   }
 
   private static void AssertAlgorithmRejected(string outcome, string algorithm) =>
-      AssertUncodedError(outcome, [$"'{algorithm}'", .. AlgorithmChoices]);
+      AssertUnexpectedError(outcome, [$"'{algorithm}'", .. AlgorithmChoices]);
 
   // Runs call and describes what it throws: "<is Error>|<has code>|<message>".
   private static string Catch(ExpoModuleTestHost host, string call) =>
-      Run(host, $"try {{ {call}; return 'no error'; }} catch (e) {{ return [e instanceof Error, 'code' in e, e.message].join('|'); }}");
+      Run(host, $"try {{ {call}; return 'no error'; }} catch (e) {{ return [e instanceof Error, e.code, e.message].join('|'); }}");
 
   // Runs call and describes what it throws: "<is Error>|<code>|<message>". The typed array codecs
   // throw coded errors, unlike the module's own errors.

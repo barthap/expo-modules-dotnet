@@ -28,12 +28,12 @@ public static class CodedErrorCases
         ["explicit"] = ("ERR_CUSTOM", "custom code"),
         ["rephrased"] = ("ERR_REPHRASED", "rephrased"),
         ["empty"] = (null, "empty code"),
-        ["plain"] = (null, "plain"),
+        ["plain"] = ("ERR_UNEXPECTED", "plain"),
         ["generic"] = ("ERR_PATH", "generic path"),
         // One cause.
         ["chain"] = ("ERR_CODED", "outer\n→ Caused by: inner"),
-        // Two causes: plain outer, coded middle, plain root. Only the thrown exception gives a code.
-        ["chain3"] = (null, "outer\n→ Caused by: middle\n→ Caused by: root"),
+        // Two causes: plain outer, coded middle, plain root. The code of a cause is not used.
+        ["chain3"] = ("ERR_UNEXPECTED", "outer\n→ Caused by: middle\n→ Caused by: root"),
         // Coded outer over plain causes; the walk continues past a plain cause.
         ["codedOuter"] = ("ERR_SAVE", "outer\n→ Caused by: middle\n→ Caused by: root"),
         // An overridden Message keeps the chain.

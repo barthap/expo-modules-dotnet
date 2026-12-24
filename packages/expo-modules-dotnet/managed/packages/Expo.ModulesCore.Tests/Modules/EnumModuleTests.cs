@@ -21,7 +21,7 @@ public sealed class EnumModuleTests
 
     Assert.Equal("[\"Fast\",\"Slow\"]", await ReadAsync(host, "[m.echoPlain('Fast'), m.echoPlain('Slow')]"));
     var outcome = await CatchAsync(host, "m.echoPlain('fast')");
-    AssertUncodedError(outcome, "sync");
+    AssertUnexpectedError(outcome, "sync");
     Assert.StartsWith($"'fast' is not a valid {Ns}.PlainMode value.", outcome.Message, StringComparison.Ordinal);
   }
 
@@ -54,7 +54,7 @@ public sealed class EnumModuleTests
 
     var outcome = await CatchAsync(host, $"m.echoPlain('{input}')");
 
-    AssertUncodedError(outcome, "sync");
+    AssertUnexpectedError(outcome, "sync");
     Assert.Equal($"'{input}' is not a valid {Ns}.PlainMode value. It must be one of: 'Slow', 'Fast'", outcome.Message);
   }
 
@@ -66,7 +66,7 @@ public sealed class EnumModuleTests
 
     var outcome = await CatchAsync(host, "m.plainOutOfRange()");
 
-    AssertUncodedError(outcome, "sync");
+    AssertUnexpectedError(outcome, "sync");
     Assert.Equal($"42 is not a member of {Ns}.PlainMode, so it has no JavaScript value.", outcome.Message);
   }
 
@@ -99,7 +99,7 @@ public sealed class EnumModuleTests
 
     var outcome = await CatchAsync(host, $"m.describeAlgorithm({input})");
 
-    AssertUncodedError(outcome, "sync");
+    AssertUnexpectedError(outcome, "sync");
     Assert.Equal($"'{received}' is not a valid {Ns}.DigestAlgorithm value. It must be one of: 'MD5', 'SHA-1', 'SHA-256'", outcome.Message);
   }
 
@@ -126,7 +126,7 @@ public sealed class EnumModuleTests
 
     var outcome = await CatchAsync(host, "m.undefinedAlgorithm()");
 
-    AssertUncodedError(outcome, "sync");
+    AssertUnexpectedError(outcome, "sync");
     Assert.Equal($"42 is not a member of {Ns}.DigestAlgorithm, so it has no JavaScript value.", outcome.Message);
   }
 
@@ -139,7 +139,7 @@ public sealed class EnumModuleTests
 
     var outcome = await CatchAsync(host, "m.hashAsync('MD2')");
 
-    AssertUncodedError(outcome, "async");
+    AssertUnexpectedError(outcome, "async");
     Assert.Equal($"'MD2' is not a valid {Ns}.DigestAlgorithm value. It must be one of: 'MD5', 'SHA-1', 'SHA-256'", outcome.Message);
     Assert.Equal("\"SHA1\"", await ReadAsync(host, "m.hashAsync('SHA-1')"));
   }
@@ -214,7 +214,7 @@ public sealed class EnumModuleTests
 
     Assert.Equal("\"Spaced\"", await ReadAsync(host, "m.echoFlags('Spaced')"));
     var outcome = await CatchAsync(host, "m.combinedFlags()");
-    AssertUncodedError(outcome, "sync");
+    AssertUnexpectedError(outcome, "sync");
     Assert.Equal($"3 is not a member of {Ns}.DigestFlags, so it has no JavaScript value.", outcome.Message);
   }
 
@@ -316,12 +316,11 @@ public sealed class EnumModuleTests
     return ErrorOutcome.Parse(CodedErrorModuleTests.ReadString(host, value));
   }
 
-  // Enum codec errors are uncoded, as upstream codec errors are.
-  private static void AssertUncodedError(ErrorOutcome outcome, string mode)
+  private static void AssertUnexpectedError(ErrorOutcome outcome, string mode)
   {
     Assert.Equal(mode, outcome.Mode);
     Assert.True(outcome.IsError);
     Assert.Equal("Error", outcome.Name);
-    Assert.False(outcome.HasCode);
+    Assert.Equal("ERR_UNEXPECTED", outcome.Code);
   }
 }

@@ -110,11 +110,15 @@ public static class GeneratedFunction
   // @ref docs/specs/modules-core-functions.md "Module Failures Become JavaScript Errors"
   private const string CauseSeparator = "\n→ Caused by: ";
 
+  // The code of the upstream UnexpectedException, which wraps every exception without a code.
+  private const string UnexpectedErrorCode = "ERR_UNEXPECTED";
+
   /// <summary>
   /// Converts an exception into the JavaScript <c>Error</c> that a module member throws or rejects
   /// with. The message is <see cref="Exception.Message" /> followed by each inner exception's
   /// message after <c>"\n→ Caused by: "</c>. A <see cref="CodedException" />, or a
   /// <see cref="JavaScriptException" />, with a non-empty code adds a string <c>code</c> property.
+  /// Any other exception gets the code <c>ERR_UNEXPECTED</c>.
   /// <see cref="JavaScriptException.JavaScriptStack" /> is not added.
   /// </summary>
   /// <remarks>
@@ -134,7 +138,7 @@ public static class GeneratedFunction
     {
       CodedException coded => coded.Code,
       JavaScriptException javaScript => javaScript.Code,
-      _ => null,
+      _ => UnexpectedErrorCode,
     };
 
     using var error = runtime.CreateErrorObject(message);
