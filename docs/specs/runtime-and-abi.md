@@ -460,6 +460,8 @@ the loader choice SHALL NOT change the C ABI shape passed into managed code.
 - **THEN** the plugin's `windows` mod SHALL write
   `.expo/dotnet/windows/ExpoDotnetReactNativeDir.props` from Node resolution
   of `react-native` at the app root
+- **AND** the `ReactNativeDir` value SHALL end with a backslash, because
+  react-native-windows appends relative paths to it
 - **AND** the app-root `Directory.Build.props` SHALL import that file
 - **AND** the adapter project SHALL keep
   `Condition="'$(ReactNativeDir)' == ''"`, so a value that a host supplies wins

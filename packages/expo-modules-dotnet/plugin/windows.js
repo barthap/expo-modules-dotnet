@@ -71,7 +71,8 @@ function writeExpoDotnetWindowsProps(appRoot, { reactNativeDir, loader }) {
     '<Project>\n' +
     '  <PropertyGroup>\n' +
     `    <ExpoDotnetReactNativeDir>${escapeXml(reactNativeDir)}</ExpoDotnetReactNativeDir>\n` +
-    `    <ReactNativeDir Condition="'$(ReactNativeDir)' == ''">$(ExpoDotnetReactNativeDir)</ReactNativeDir>\n` +
+    // react-native-windows appends relative paths to this value without a separator.
+    `    <ReactNativeDir Condition="'$(ReactNativeDir)' == ''">$(ExpoDotnetReactNativeDir)\\</ReactNativeDir>\n` +
     `    <ExpoDotnetLoader Condition="'$(ExpoDotnetLoader)' == ''">${loader}</ExpoDotnetLoader>\n` +
     `    <ExpoDotnetManagedDir Condition="'$(ExpoDotnetManagedDir)' == ''">$(MSBuildThisFileDirectory)..\\..\\..\\windows\\Managed\\</ExpoDotnetManagedDir>\n` +
     '  </PropertyGroup>\n' +

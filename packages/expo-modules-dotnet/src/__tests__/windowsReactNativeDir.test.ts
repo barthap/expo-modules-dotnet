@@ -93,7 +93,9 @@ describe('Windows React Native directory config plugin helpers', () => {
       path.join(appRoot, '.expo', 'dotnet', 'windows', 'ExpoDotnetReactNativeDir.props')
     );
     expect(props).toContain('<ExpoDotnetReactNativeDir>');
-    expect(props).toContain("<ReactNativeDir Condition=\"'$(ReactNativeDir)' == ''\">");
+    expect(props).toContain(
+      "<ReactNativeDir Condition=\"'$(ReactNativeDir)' == ''\">$(ExpoDotnetReactNativeDir)\\</ReactNativeDir>"
+    );
   });
 
   it('writes generated props and merges one import into existing directory props', () => {
