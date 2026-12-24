@@ -25,7 +25,6 @@ public sealed partial class ExpoModulesGeneratorTests
     Assert.Contains("module.Foo(__expoArg0, __expoArg1)", text, StringComparison.Ordinal);
     Assert.Contains("NullableReferenceCodec<object, FreeFormValueCodec>.Encode(", text, StringComparison.Ordinal);
     Assert.DoesNotContain("CodecRelease", text, StringComparison.Ordinal);
-    Assert.DoesNotContain("object?[]", text, StringComparison.Ordinal);
   }
 
   [Theory]

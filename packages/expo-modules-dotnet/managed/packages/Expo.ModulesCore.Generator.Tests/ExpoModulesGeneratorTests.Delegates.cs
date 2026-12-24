@@ -146,7 +146,6 @@ public sealed partial class ExpoModulesGeneratorTests
     var text = GeneratedText(result);
     Assert.Contains($"private static class {DelegateCodecName(key)}", text, StringComparison.Ordinal);
     Assert.Contains(expectedText, text, StringComparison.Ordinal);
-    Assert.DoesNotContain("object?[]", text, StringComparison.Ordinal);
   }
 
   // Records, enums, nullable values and leaves resolve through the generated codecs, at every arity.

@@ -362,6 +362,44 @@ public sealed partial class ExpoModulesGeneratorTests
     Assert.DoesNotContain("JavaScriptValueKind.Undefined", codec, StringComparison.Ordinal);
   }
 
+  // Generated bindings use no reflection, dynamic dispatch, or boxed argument arrays. One provider
+  // holds every kind of codec and member, so a forbidden text anywhere in it fails this test. The
+  // shared object class legitimately writes typeof(), so the codecs are checked for it separately.
+  [Fact]
+  public void GeneratedProviderAvoidsReflection()
+  {
+    var result = GeneratorTestHost.Run(ModuleSource(
+        PayloadUnion + " " + DigestAlgorithmSource + " public sealed record Options(string Label, int Count); " +
+        "[ExpoSharedObject] public sealed partial class Hasher : SharedObject { [JS] public int Size() => 1; } " +
+        "[ExpoModule(\"Second\", Classes = new[] { typeof(Hasher) })] public sealed partial class SecondModule { }",
+        "[JS] public Payload Echo(Payload value) => value; " +
+        "[JS] public DigestAlgorithm Algorithm(DigestAlgorithm value) => value; " +
+        "[JS] public Options Configure(Options value) => value; " +
+        "[JS] public int Call(Func<int, int> callback) => callback(1); " +
+        "[JS] public object? Any(object? value) => value; " +
+        "[JS] [Constant] public int Count => 1; " +
+        "[Event] public partial Func<string, Task> OnStatus { get; }"));
+
+    Assert.Empty(GeneratorDiagnosticIds(result));
+    AssertNoCompilerDiagnostics(result);
+    var text = GeneratedText(result);
+    Assert.Contains("private readonly struct PayloadUnionCodec_", text, StringComparison.Ordinal);
+    Assert.Contains($"private readonly struct {DigestAlgorithmCodec} :", text, StringComparison.Ordinal);
+    Assert.Contains($"private readonly struct {RecordCodecName("Options", "global::Expo.TestModules.Options")} :", text, StringComparison.Ordinal);
+    Assert.Contains($"private static class {DelegateCodecName("global::System.Func<int, int>")}", text, StringComparison.Ordinal);
+
+    foreach (var forbidden in new[]
+    {
+      "GetType(", "System.Reflection", "MethodInfo", "Activator", "DynamicInvoke", "MakeGenericType", "Type.GetType",
+      "Enum.TryParse", "Enum.IsDefined", "Enum.GetName", "dynamic ", "Json", "object?[]", "(object)",
+    })
+    {
+      Assert.DoesNotContain(forbidden, text, StringComparison.Ordinal);
+    }
+    Assert.DoesNotContain("typeof(", UnionCodecText(text, "Payload"), StringComparison.Ordinal);
+    Assert.DoesNotContain("typeof(", EnumCodecText(text, "DigestAlgorithm"), StringComparison.Ordinal);
+  }
+
   // An integer case before a later number case takes only whole numbers its type holds; the last
   // number case decodes like its plain codec, so a lone int still truncates a fraction.
   [Theory]

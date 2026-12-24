@@ -2762,7 +2762,7 @@ public sealed partial class ExpoModulesGeneratorTests
     Assert.DoesNotContain("__expoEvent_OnReady", GeneratedText(result));
   }
 
-  // A sealed modifier is not one of the modifiers that a generated partial can repeat.
+  // `sealed` without `override` is not one of the modifiers that a generated partial can repeat.
   [Fact]
   public void TypedEventSealedModifierReportsEventDiagnostic()
   {
@@ -3843,8 +3843,8 @@ public sealed partial class ExpoModulesGeneratorTests
         item.Id.StartsWith("CS", StringComparison.Ordinal) && item.Severity == DiagnosticSeverity.Error);
   }
 
-  // The diagnostic marks the entry in Classes that is not a shared object, not the first entry or
-  // the module.
+  // The diagnostic marks the entry in Classes that is not a shared object, not the first entry,
+  // the module, or the declaration of that class.
   [Fact]
   public void GeneratorMarksTheClassesEntryThatIsNotASharedObject()
   {
@@ -3863,7 +3863,7 @@ public sealed partial class ExpoModulesGeneratorTests
         {
         }
 
-        [ExpoModule(Classes = new[] { typeof(Entry), typeof(Plain) })]
+        [ExpoModule(Classes = new[] { typeof(Entry), typeof(global::Expo.TestModules.Plain) })]
         public sealed partial class CacheModule
         {
         }
@@ -3871,7 +3871,7 @@ public sealed partial class ExpoModulesGeneratorTests
     );
 
     var diagnostic = Assert.Single(result.Diagnostics, item => item.Id == "EXPOJSI024");
-    Assert.Equal("Plain", LocationText(diagnostic));
+    Assert.Equal("global::Expo.TestModules.Plain", LocationText(diagnostic));
   }
 
   [Theory]
@@ -4061,9 +4061,6 @@ public sealed partial class ExpoModulesGeneratorTests
     {
       Assert.DoesNotContain("CurrentRuntimeContext", factory, StringComparison.Ordinal);
     }
-
-    // Generated paths stay free of boxed argument arrays.
-    Assert.DoesNotContain("object?[]", text);
   }
 
   [Fact]
@@ -5487,8 +5484,9 @@ public sealed partial class ExpoModulesGeneratorTests
     Assert.Empty(GeneratorDiagnosticIds(result));
     AssertNoCompilerDiagnostics(result);
     var body = HostFunctionBody(GeneratedText(result), "Rejects_m_HostFunction");
-    Assert.Contains("(__expoState.Value.Item3, ref __expoReleaseFailures);", body, StringComparison.Ordinal);
-    Assert.Contains("(__expoState.Value.Item4, ref __expoReleaseFailures);", body, StringComparison.Ordinal);
+    // One release in the settlement factory and one in the abandon callback, for each argument.
+    Assert.Equal(2, CountOccurrences(body, "(__expoState.Value.Item3, ref __expoReleaseFailures);"));
+    Assert.Equal(2, CountOccurrences(body, "(__expoState.Value.Item4, ref __expoReleaseFailures);"));
   }
 
   // A faulted, canceled or encode-failing task rejects through the scheduler, so every async
