@@ -26,7 +26,7 @@ public sealed class FileSystemWriteTests
   }
 
   [Fact]
-  public void AppendAddsAndDefaultTruncates()
+  public async Task AppendAddsAndDefaultTruncates()
   {
     using var platform = PlatformScope.Supported();
     using var temp = new TemporaryDirectory();
@@ -39,6 +39,12 @@ public sealed class FileSystemWriteTests
 
     file.WriteSync(Text("e"));
     Assert.Equal("e", File.ReadAllText(path));
+
+    await file.Write(Text("f"), new WriteOptions(Append: true));
+    Assert.Equal("ef", File.ReadAllText(path));
+
+    await file.Write(Text("g"));
+    Assert.Equal("g", File.ReadAllText(path));
 
     var created = Path.Combine(temp.Path, "new.txt");
     NewFile(created).WriteSync(Text("x"), new WriteOptions(Append: true));

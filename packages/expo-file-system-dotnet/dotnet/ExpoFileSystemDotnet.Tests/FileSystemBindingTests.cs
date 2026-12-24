@@ -627,7 +627,11 @@ public sealed class FileSystemBindingTests
           const missing = new m.FileSystemDirectory(dir + 'missing');
           const results = [];
           return a.copy(d, { overwrite: undefined })
-            .then((copied) => { results.push(String(copied)); return a.move(d, { overwrite: true }); })
+            .then((copied) => {
+              results.push(String(copied));
+              return Promise.all([rejection(a.copy(d, {})), rejection(a.move(d, { overwrite: undefined }))]);
+            })
+            .then((failures) => { results.push(...failures); return a.move(d, { overwrite: true }); })
             .then((moved) => {
               results.push(String(moved), a.uri);
               return rejection(a.move(missing));
@@ -645,6 +649,8 @@ public sealed class FileSystemBindingTests
         new[]
         {
           "undefined",
+          "ERR_DESTINATION_ALREADY_EXISTS|Destination already exists",
+          "ERR_DESTINATION_ALREADY_EXISTS|Destination already exists",
           "undefined",
           $"{dir}d/a.txt",
           "ERR_DESTINATION_DOES_NOT_EXIST|The destination path does not exist",

@@ -120,6 +120,25 @@ public sealed class FileSystemPathTests
   }
 
   [Fact]
+  public void RenameNeverReplacesAnExistingFile()
+  {
+    using var platform = PlatformScope.Supported();
+    using var temp = new TemporaryDirectory();
+    var path = Path.Combine(temp.Path, "a.txt");
+    var other = Path.Combine(temp.Path, "b.txt");
+    File.WriteAllText(path, "A");
+    File.WriteAllText(other, "B");
+    var file = NewFile(path);
+    var uri = file.Uri;
+
+    Assert.Throws<IOException>(() => file.Rename("b.txt"));
+
+    Assert.Equal("A", File.ReadAllText(path));
+    Assert.Equal("B", File.ReadAllText(other));
+    Assert.Equal(uri, file.Uri);
+  }
+
+  [Fact]
   public void BundleDirectoriesAreReadOnly()
   {
     using var platform = PlatformScope.Supported();

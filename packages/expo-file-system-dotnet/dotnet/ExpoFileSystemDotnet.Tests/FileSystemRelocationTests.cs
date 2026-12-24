@@ -470,9 +470,8 @@ public sealed class FileSystemRelocationTests
     var outside = Write(Path.Combine(temp.Path, "outside.txt"), "O");
     Directory.CreateDirectory(Path.Combine(temp.Path, "outsideDir"));
     Directory.CreateDirectory(Path.Combine(temp.Path, "s"));
-    // On Windows, creating a link needs Developer Mode or an elevated process.
-    File.CreateSymbolicLink(Path.Combine(temp.Path, "s", "file-link"), outside);
-    Directory.CreateSymbolicLink(Path.Combine(temp.Path, "s", "dir-link"), Path.Combine(temp.Path, "outsideDir"));
+    SymbolicLinks.CreateFileOrSkip(Path.Combine(temp.Path, "s", "file-link"), outside);
+    SymbolicLinks.CreateDirectoryOrSkip(Path.Combine(temp.Path, "s", "dir-link"), Path.Combine(temp.Path, "outsideDir"));
 
     NewDirectory(Path.Combine(temp.Path, "s")).CopySync(NewDirectory(Path.Combine(temp.Path, "c")));
 
@@ -621,6 +620,32 @@ public sealed class FileSystemRelocationTests
 
     Assert.Equal(destination.Uri, moved.Uri);
     Assert.Equal(new[] { "m/", "m/nested/", "m/nested/n.txt=N" }, Tree(temp.Path));
+  }
+
+  // The other fallback tests inject the move step. This one runs the default step between two real
+  // volumes, so it needs the test output and the temporary directory on different ones.
+  [Fact]
+  public void DirectoryMovesBetweenTwoRealVolumes()
+  {
+    Assert.SkipWhen(
+        string.Equals(
+            Path.GetPathRoot(AppContext.BaseDirectory),
+            Path.GetPathRoot(Path.GetTempPath()),
+            StringComparison.OrdinalIgnoreCase),
+        "The test output and the temporary directory are on one volume.");
+    using var platform = PlatformScope.Supported();
+    using var temp = new TemporaryDirectory();
+    using var other = new TemporaryDirectory(AppContext.BaseDirectory);
+    // The test output is the real bundle, which refuses a move into it.
+    using var bundle = FileSystemRoots.OverrideBundleForTests(Path.Combine(temp.Path, "app"));
+    Write(Path.Combine(temp.Path, "s", "nested", "n.txt"), "N");
+    var source = NewDirectory(Path.Combine(temp.Path, "s"));
+
+    source.MoveSync(NewDirectory(other.Path));
+
+    Assert.Empty(Tree(temp.Path));
+    Assert.Equal(new[] { "s/", "s/nested/", "s/nested/n.txt=N" }, Tree(other.Path));
+    Assert.Equal(NewDirectory(Path.Combine(other.Path, "s")).Uri, source.Uri);
   }
 
   [Fact]
