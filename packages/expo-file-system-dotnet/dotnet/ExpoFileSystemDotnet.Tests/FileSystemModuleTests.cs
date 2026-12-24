@@ -35,6 +35,11 @@ public sealed class FileSystemModuleTests
         Eval(host, "_expoDotnet.modules.FileSystem.documentDirectory")
     );
     Assert.EndsWith("/", expectedCache);
+    var executableDirectory = Path.GetDirectoryName(Environment.ProcessPath)!;
+    Assert.Equal(
+        FileSystemLocation.Parse(executableDirectory, isDirectory: true, PathFlavors.Current).NativePath,
+        Eval(host, "_expoDotnet.modules.FileSystem.bundleDirectory")
+    );
   }
 
   [Fact]
@@ -54,8 +59,16 @@ public sealed class FileSystemModuleTests
     Assert.Contains("CacheDirectory", message);
   }
 
-  [Fact]
-  public void UnsupportedPlatformThrowsCatchableError()
+  [Theory]
+  [InlineData("m.bundleDirectory")]
+  [InlineData("m.cacheDirectory")]
+  [InlineData("m.documentDirectory")]
+  [InlineData("m.totalDiskSpace")]
+  [InlineData("m.availableDiskSpace")]
+  [InlineData("m.info('file:///C:/a')")]
+  [InlineData("new m.FileSystemFile('file:///C:/a')")]
+  [InlineData("new m.FileSystemDirectory('file:///C:/a')")]
+  public void UnsupportedPlatformThrowsCatchableError(string expression)
   {
     using var platform = FileSystemPlatform.OverrideForTests(false);
     using var host = ExpoModuleTestHost.Create(
@@ -64,11 +77,12 @@ public sealed class FileSystemModuleTests
 
     var message = Eval(
         host,
-        "(() => { try { _expoDotnet.modules.FileSystem.bundleDirectory; return 'no error'; }" +
+        "(() => { const m = _expoDotnet.modules.FileSystem;" +
+        $" try {{ {expression}; return 'no error'; }}" +
         " catch (e) { return String(e.message); } })()"
     );
 
-    Assert.Contains("supports only Windows and macOS", message);
+    Assert.Equal("ExpoFileSystemDotnet supports only Windows and macOS.", message);
   }
 
   [Fact]
@@ -94,7 +108,7 @@ public sealed class FileSystemModuleTests
   }
 
   [Fact]
-  public void DiskSpaceIsPositiveForConfiguredDocuments()
+  public void DiskSpaceIsThatOfTheDocumentsDrive()
   {
     using var platform = PlatformScope.Supported();
     using var documents = new TemporaryDirectory();
@@ -106,11 +120,17 @@ public sealed class FileSystemModuleTests
     var result = Eval(
         host,
         "(() => { const m = _expoDotnet.modules.FileSystem;" +
-        " return [m.totalDiskSpace > 0, m.availableDiskSpace >= 0," +
-        " m.availableDiskSpace <= m.totalDiskSpace].join(','); })()"
-    );
+        " return [m.totalDiskSpace, m.availableDiskSpace].join(','); })()"
+    ).Split(',').Select(long.Parse).ToArray();
 
-    Assert.Equal("true,true,true", result);
+    var drive = new DriveInfo(Path.GetPathRoot(documents.Path)!);
+    // Other processes change the free space during the test.
+    const long Tolerance = 1L << 30;
+    Assert.Equal(drive.TotalSize, result[0]);
+    Assert.InRange(
+        result[1],
+        drive.AvailableFreeSpace - Tolerance,
+        drive.AvailableFreeSpace + Tolerance);
   }
 
   [Theory]
@@ -129,7 +149,7 @@ public sealed class FileSystemModuleTests
   {
     Assert.Equal(
         @"C:\",
-        FileSystemModule.SelectDriveRoot(@"C:\x", [@"C:\", @"D:\"], StringComparison.OrdinalIgnoreCase)
+        FileSystemModule.SelectDriveRoot(@"c:\x", [@"C:\", @"D:\"], StringComparison.OrdinalIgnoreCase)
     );
   }
 
@@ -141,7 +161,7 @@ public sealed class FileSystemModuleTests
     var probed = new List<string>();
 
     var drive = FileSystemModule.SelectReadyDrive(
-        @"C:\x",
+        @"c:\x",
         [@"C:\", @"Z:\"],
         root => root,
         root =>

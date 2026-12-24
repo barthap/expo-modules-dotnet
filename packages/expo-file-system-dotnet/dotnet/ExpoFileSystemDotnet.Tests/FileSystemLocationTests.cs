@@ -63,6 +63,8 @@ public sealed class FileSystemLocationTests
   [InlineData("./b.txt", PathFlavor.Posix)]
   [InlineData("http://example.com/a", PathFlavor.Posix)]
   [InlineData("content://media/1", PathFlavor.Posix)]
+  [InlineData("http:///a/b.txt", PathFlavor.Posix)]
+  [InlineData("http://server/share/b.txt", PathFlavor.Windows)]
   [InlineData("file:///a/%ZZ.txt", PathFlavor.Posix)]
   [InlineData("file:///a/%2F.txt", PathFlavor.Posix)]
   [InlineData("file:///a/%00.txt", PathFlavor.Posix)]

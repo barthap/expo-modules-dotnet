@@ -71,7 +71,11 @@ public sealed class FileSystemRelocationTests
     using var platform = PlatformScope.Supported();
     using var temp = new TemporaryDirectory();
     Write(Path.Combine(temp.Path, "s", "nested", "n.txt"), "N");
-    Write(Path.Combine(temp.Path, "s", ".hidden"), "H");
+    var hidden = Write(Path.Combine(temp.Path, "s", ".hidden"), "H");
+    if (OperatingSystem.IsWindows())
+    {
+      File.SetAttributes(hidden, File.GetAttributes(hidden) | FileAttributes.Hidden);
+    }
     Directory.CreateDirectory(Path.Combine(temp.Path, "d"));
     var source = NewDirectory(Path.Combine(temp.Path, "s"));
 
@@ -288,14 +292,17 @@ public sealed class FileSystemRelocationTests
     using var platform = PlatformScope.Supported();
     using var temp = new TemporaryDirectory();
     Write(Path.Combine(temp.Path, "d", "s", "n.txt"), "N");
-    if (!Directory.Exists(Path.Combine(temp.Path, "D")))
-    {
-      return; // case-sensitive volume: D is another directory
-    }
+    Assert.SkipUnless(
+        Directory.Exists(Path.Combine(temp.Path, "D")),
+        "On a case-sensitive volume, D is another directory.");
     var source = NewDirectory(Path.Combine(temp.Path, "d", "s"));
     var destination = NewDirectory(Path.Combine(temp.Path, "D"));
 
-    source.MoveSync(destination);
+    // The open file blocks a rename of its directory on Windows, also one to a temporary name and back.
+    using (FileLocks.BlockDelete(Path.Combine(temp.Path, "d", "s", "n.txt")))
+    {
+      source.MoveSync(destination);
+    }
 
     Assert.Equal(new[] { "d/", "d/s/", "d/s/n.txt=N" }, Tree(temp.Path));
     Assert.Equal(NewDirectory(Path.Combine(temp.Path, "D", "s")).Uri, source.Uri);
@@ -307,10 +314,9 @@ public sealed class FileSystemRelocationTests
     using var platform = PlatformScope.Supported();
     using var temp = new TemporaryDirectory();
     Write(Path.Combine(temp.Path, "d", "s", "n.txt"), "N");
-    if (!Directory.Exists(Path.Combine(temp.Path, "D")))
-    {
-      return; // case-sensitive volume: D is another directory
-    }
+    Assert.SkipUnless(
+        Directory.Exists(Path.Combine(temp.Path, "D")),
+        "On a case-sensitive volume, D is another directory.");
     var source = NewDirectory(Path.Combine(temp.Path, "d", "S"));
     var destination = NewDirectory(Path.Combine(temp.Path, "D"));
 
@@ -362,21 +368,6 @@ public sealed class FileSystemRelocationTests
     else
     {
       ((FileSystemDirectory)source).MoveSync(destination, options);
-    }
-  }
-
-  // On Windows, creating a link needs Developer Mode or an elevated process. Off Windows it must work.
-  private static bool TryLinkDirectory(string link, string target)
-  {
-    try
-    {
-      Directory.CreateSymbolicLink(link, target);
-      return true;
-    }
-    catch (Exception error) when (error is UnauthorizedAccessException or IOException)
-    {
-      Assert.True(OperatingSystem.IsWindows(), "symlinks must work off Windows");
-      return false;
     }
   }
 
@@ -435,10 +426,7 @@ public sealed class FileSystemRelocationTests
     Write(Path.Combine(temp.Path, "a", "c", "c", "m.txt"), "M");
     Write(Path.Combine(temp.Path, "a", "c", "f"), "F");
     Directory.CreateDirectory(Path.Combine(temp.Path, "links"));
-    if (!TryLinkDirectory(Path.Combine(temp.Path, "links", "up"), Path.Combine(temp.Path, "a")))
-    {
-      return;
-    }
+    SymbolicLinks.CreateDirectoryOrSkip(Path.Combine(temp.Path, "links", "up"), Path.Combine(temp.Path, "a"));
     var up = NewDirectory(Path.Combine(temp.Path, "links", "up"));
 
     // links/up/s is a/s, the source itself.
@@ -461,10 +449,7 @@ public sealed class FileSystemRelocationTests
     using var temp = new TemporaryDirectory();
     Write(Path.Combine(temp.Path, "a", "s", "n.txt"), "N");
     Directory.CreateDirectory(Path.Combine(temp.Path, "d"));
-    if (!TryLinkDirectory(Path.Combine(temp.Path, "d", "s"), Path.Combine(temp.Path, "a")))
-    {
-      return;
-    }
+    SymbolicLinks.CreateDirectoryOrSkip(Path.Combine(temp.Path, "d", "s"), Path.Combine(temp.Path, "a"));
 
     // The target d/s is a link to the directory that holds the source. Only the link goes.
     NewDirectory(Path.Combine(temp.Path, "a", "s"))
@@ -724,7 +709,7 @@ public sealed class FileSystemRelocationTests
   }
 
   [Fact]
-  public async Task AsyncFormsUseTheLocationsCapturedAtTheCall()
+  public async Task AsyncFormsHonorOverwriteAndUpdateTheUri()
   {
     using var platform = PlatformScope.Supported();
     using var temp = new TemporaryDirectory();
@@ -733,6 +718,10 @@ public sealed class FileSystemRelocationTests
     var directory = NewDirectory(Path.Combine(temp.Path, "d"));
 
     await file.Copy(directory);
+    await Assert.ThrowsAsync<DestinationAlreadyExistsException>(() => file.Copy(directory));
+    File.WriteAllText(Path.Combine(temp.Path, "d", "a.txt"), "old");
+    await file.Copy(directory, new RelocationOptions(Overwrite: true));
+    Assert.Equal(new[] { "a.txt=A", "d/", "d/a.txt=A" }, Tree(temp.Path));
     await file.Move(directory, new RelocationOptions(Overwrite: true));
 
     Assert.Equal(directory.Uri + "a.txt", file.Uri);
@@ -741,6 +730,40 @@ public sealed class FileSystemRelocationTests
         () => file.Move(NewDirectory(Path.Combine(temp.Path, "missing"))));
     Assert.Equal(directory.Uri + "a.txt", file.Uri);
     Assert.Equal("ERR_DESTINATION_DOES_NOT_EXIST", error.Code);
+  }
+
+  [Theory]
+  [InlineData(false)]
+  [InlineData(true)]
+  public async Task AsyncFormsUseTheLocationsCapturedAtTheCall(bool move)
+  {
+    using var platform = PlatformScope.Supported();
+    using var temp = new TemporaryDirectory();
+    var file = NewFile(Write(Path.Combine(temp.Path, "a.txt"), "A"));
+    Directory.CreateDirectory(Path.Combine(temp.Path, "d"));
+    var directory = NewDirectory(Path.Combine(temp.Path, "d"));
+    using var release = new ManualResetEventSlim();
+    // These keep every pool thread busy, so the operation starts only after the rename. The tests of
+    // this assembly do not run in parallel, so no other test waits for a pool thread.
+    var blockers = Enumerable
+        .Range(0, Environment.ProcessorCount * 4)
+        .Select(_ => Task.Run(() => release.Wait()))
+        .ToArray();
+
+    Task pending;
+    try
+    {
+      pending = move ? file.Move(directory) : file.Copy(directory);
+      directory.Rename("e");
+    }
+    finally
+    {
+      release.Set();
+      await Task.WhenAll(blockers);
+    }
+
+    await Assert.ThrowsAsync<DestinationDoesNotExistException>(() => pending);
+    Assert.Equal(new[] { "a.txt=A", "e/" }, Tree(temp.Path));
   }
 
   // From a network share, Windows would copy the entry into the device without an error, and a move

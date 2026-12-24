@@ -27,8 +27,12 @@ public sealed class FileSystemRootsTests
   }
 
   [Fact]
-  public void PlatformGuardRejectsUnsupportedOs()
+  public void PlatformGuardRejectsOnlyAnUnsupportedOs()
   {
+    // The other tests override the check, so only this line runs the real one.
+    var defaultError = Record.Exception(FileSystemPlatform.EnsureSupported);
+    Assert.Equal(OperatingSystem.IsWindows() || OperatingSystem.IsMacOS(), defaultError is null);
+
     using var _ = FileSystemPlatform.OverrideForTests(false);
     var error = Assert.Throws<PlatformNotSupportedException>(FileSystemPlatform.EnsureSupported);
     Assert.Equal("ExpoFileSystemDotnet supports only Windows and macOS.", error.Message);

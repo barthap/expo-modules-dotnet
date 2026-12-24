@@ -225,17 +225,7 @@ public sealed class FileSystemPathTests
     var target = Path.Combine(temp.Path, "target.txt");
     var link = Path.Combine(temp.Path, "link.txt");
     File.WriteAllText(target, "keep");
-    var linked = true;
-    try
-    {
-      File.CreateSymbolicLink(link, target);
-    }
-    catch (Exception error) when (error is UnauthorizedAccessException or IOException)
-    {
-      // Windows can need a privilege for symlinks; still assert the regular-file overwrite.
-      linked = false;
-      File.WriteAllText(link, "old");
-    }
+    SymbolicLinks.CreateFileOrSkip(link, target);
 
     NewFile(link).Create(new CreateOptions(Overwrite: true));
 
@@ -243,7 +233,6 @@ public sealed class FileSystemPathTests
     var info = new FileInfo(link);
     Assert.Null(info.LinkTarget);
     Assert.Equal(0, info.Length);
-    Assert.True(linked || OperatingSystem.IsWindows(), "symlinks must work off Windows");
   }
 
   [Fact]
@@ -289,11 +278,11 @@ public sealed class FileSystemPathTests
 
     Assert.Equal("ERR_UNABLE_TO_CREATE", createError.Code);
     Assert.StartsWith("Unable to create file or directory: ", createError.Message);
-    Assert.True(createError.Message.Length > "Unable to create file or directory: ".Length);
+    Assert.Contains("stuck.txt", createError.Message);
     Assert.Null(createError.InnerException);
     Assert.Equal("ERR_UNABLE_TO_DELETE", deleteError.Code);
     Assert.StartsWith("Unable to delete file or directory: ", deleteError.Message);
-    Assert.True(deleteError.Message.Length > "Unable to delete file or directory: ".Length);
+    Assert.Contains("stuck.txt", deleteError.Message);
     Assert.Null(deleteError.InnerException);
     Assert.True(File.Exists(stuck));
   }
