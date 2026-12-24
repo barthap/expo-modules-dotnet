@@ -39,12 +39,6 @@ public sealed class CodecReleaseTests
   }
 
   [Fact]
-  public void ThrowIfFailedWithNoFailuresDoesNothing()
-  {
-    CodecRelease.ThrowIfFailed(null);
-  }
-
-  [Fact]
   public void JavaScriptValueEncodeReturnsARetainedCopy()
   {
     using var fixture = HermesRuntimeFixture.Create();
@@ -84,12 +78,29 @@ public sealed class CodecReleaseTests
   }
 
   [Fact]
+  public void JavaScriptValueOwnedDecodeReturnsAnotherOwner()
+  {
+    using var fixture = HermesRuntimeFixture.Create();
+
+    fixture.Runtime.Execute(runtime =>
+    {
+      var source = fixture.Evaluate("'x'", "codec-release-value-decode.js");
+      using var decoded = JavaScriptValueCodec.Decode(source, runtime, CodecTestContext.Unused);
+
+      source.Dispose();
+
+      Assert.Equal("x", decoded.AsString());
+      return 0;
+    });
+  }
+
+  [Fact]
   public void ValueTupleEncodeFailureKeepsAuthorValue()
   {
     using var fixture = HermesRuntimeFixture.Create();
     using var value = fixture.Evaluate("({})", "codec-release-tuple-failure.js");
 
-    fixture.Runtime.Execute(runtime =>
+    void FailToEncode() => fixture.Runtime.Execute(runtime =>
     {
       Assert.Throws<InvalidOperationException>(() =>
           ValueTupleCodec<JavaScriptValue, JavaScriptValueCodec, string, ThrowingStringCodec>
@@ -97,6 +108,12 @@ public sealed class CodecReleaseTests
       return 0;
     });
 
+    // The first call fills caches. A handle that a call leaks stays tracked after its Execute ends.
+    FailToEncode();
+    var tracked = fixture.Counters.OwnedValuesTracked;
+    FailToEncode();
+
+    Assert.Equal(tracked, fixture.Counters.OwnedValuesTracked);
     // The failed encode disposed only its retained copy of the author's value.
     Assert.Equal(JavaScriptValueKind.Object, fixture.Runtime.Execute(_ => value.Kind));
   }

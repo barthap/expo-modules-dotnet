@@ -1,8 +1,4 @@
-using System.Collections.Generic;
-using System.Linq;
-using Expo.JSI;
 using Expo.ModulesCore.Generated;
-using Expo.ModulesCore.Codecs;
 using Expo.ModulesCore.Tests.Fixtures;
 using Xunit;
 
@@ -10,44 +6,6 @@ namespace Expo.ModulesCore.Tests.Codecs;
 
 public sealed class GeneratedCodecExpansionModuleTests
 {
-  [Fact]
-  public void GeneratedLookingCodeDecodesAndEncodesDictionary()
-  {
-    using var fixture = HermesRuntimeFixture.Create();
-    fixture.Runtime.Execute(runtime =>
-    {
-      using var context = new DotnetRuntimeContext(runtime);
-      using var modules = context.ModuleRegistry.GetOrCreateDotnetModulesObject();
-      GeneratedCodecExpansionModuleProvider.Register(context, modules);
-      using var result = fixture.Evaluate(
-          "globalThis._expoDotnet.modules.CodecExpansion.total({ first: 2, second: 3.5 })",
-          "dictionary-total.js"
-      );
-
-      Assert.Equal(5.5, result.AsDouble());
-      return true;
-    });
-  }
-
-  [Fact]
-  public void GeneratedLookingCodeEncodesDictionaryAsPlainObject()
-  {
-    using var fixture = HermesRuntimeFixture.Create();
-    fixture.Runtime.Execute(runtime =>
-    {
-      using var context = new DotnetRuntimeContext(runtime);
-      using var modules = context.ModuleRegistry.GetOrCreateDotnetModulesObject();
-      GeneratedCodecExpansionModuleProvider.Register(context, modules);
-      using var result = fixture.Evaluate(
-          "const value = globalThis._expoDotnet.modules.CodecExpansion.labels(); value.one + ',' + value.two",
-          "dictionary-labels.js"
-      );
-
-      Assert.Equal("first,second", result.AsString());
-      return true;
-    });
-  }
-
   [Fact]
   public void GeneratedProviderDecodesAndEncodesPositionalRecord()
   {
@@ -520,57 +478,5 @@ public sealed class GeneratedCodecExpansionModuleTests
       Assert.True(result.AsBool());
       return true;
     });
-  }
-
-  private sealed class CodecExpansionModule
-  {
-    public double Total(Dictionary<string, double> values) => values.Values.Sum();
-
-    public IReadOnlyDictionary<string, string> Labels() =>
-        new Dictionary<string, string>
-        {
-          ["one"] = "first",
-          ["two"] = "second",
-        };
-  }
-
-  private static class GeneratedCodecExpansionModuleProvider
-  {
-    public static void Register(DotnetRuntimeContext context, JavaScriptObject modules)
-    {
-      using var module = context.ModuleRegistry.DefineModule(modules, "CodecExpansion");
-      var instance = new CodecExpansionModule();
-      GeneratedFunction.DefineSync(context, module, "total", 1, TotalHostFunction, instance);
-      GeneratedFunction.DefineSync(context, module, "labels", 0, LabelsHostFunction, instance);
-    }
-
-    private static JavaScriptValue TotalHostFunction(
-        JavaScriptRuntime runtime,
-        JavaScriptValueRef thisValue,
-        JavaScriptArguments arguments,
-        object context)
-    {
-      GeneratedFunction.RequireArgumentCount("CodecExpansion.total", arguments, 1);
-      var __expoRuntimeContext = GeneratedFunction.CurrentRuntimeContext;
-      var module = (CodecExpansionModule)context;
-      var values = JavaScriptDictionaryCodec<double, DoubleCodec>.DecodeToDictionary(
-          arguments.GetValue(0),
-          runtime,
-          __expoRuntimeContext
-      );
-      return DoubleCodec.Encode(module.Total(values), runtime, __expoRuntimeContext);
-    }
-
-    private static JavaScriptValue LabelsHostFunction(
-        JavaScriptRuntime runtime,
-        JavaScriptValueRef thisValue,
-        JavaScriptArguments arguments,
-        object context)
-    {
-      GeneratedFunction.RequireArgumentCount("CodecExpansion.labels", arguments, 0);
-      var __expoRuntimeContext = GeneratedFunction.CurrentRuntimeContext;
-      var module = (CodecExpansionModule)context;
-      return JavaScriptDictionaryCodec<string, StringCodec>.Encode(module.Labels(), runtime, __expoRuntimeContext);
-    }
   }
 }

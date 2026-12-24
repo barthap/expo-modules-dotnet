@@ -10,16 +10,16 @@ constructors and members, codecs, and release.
 ### Requirement: Internal Shared-Object Identity Registry
 
 Each `DotnetRuntimeContext` SHALL own one internal `SharedObjectRegistry` for
-the runtime. The registry SHALL map a managed internal lifetime-contract
-instance to one live JavaScript object entry by reference identity, and map a
+the runtime. The registry SHALL map a managed `SharedObject` instance to one
+live JavaScript object entry by reference identity, and map a
 private entry id back to that same instance. Each entry may retain only its
 managed lifetime state, NativeState token, and opaque `JavaScriptWeakObject`;
 it SHALL NOT retain an ordinary object, function, value, or prototype wrapper
 after conversion returns.
 
 #### Scenario: Internal identity round trip
-- **GIVEN** an active entry for one managed lifetime-contract instance
-- **WHEN** it is converted to JavaScript twice or decoded through its private
+- **GIVEN** an active entry for one managed `SharedObject` instance
+- **WHEN** it is encoded to JavaScript twice or decoded through its private
   NativeState token
 - **THEN** both JavaScript conversions SHALL be strictly equal
 - **AND** decoding SHALL return the original managed instance
@@ -34,11 +34,12 @@ after conversion returns.
 - **AND** later release sources SHALL be no-ops
 - **AND** the same managed instance SHALL not form a replacement pair
 
-#### Scenario: NativeState callback re-enters registry work
-- **GIVEN** NativeState cleanup occurs while the registry gate is held
-- **WHEN** its callback identifies a terminal entry
-- **THEN** it SHALL defer terminal work until the registry gate has been
-  released
+#### Scenario: NativeState callback reaches the registry
+- **GIVEN** NativeState cleanup reaches the registry for an active entry
+- **WHEN** its callback makes that entry terminal
+- **THEN** it SHALL remove the entry under the registry gate and run terminal
+  work after the gate has been released
+- **AND** the registry SHALL NOT call into the runtime while holding the gate
 - **AND** it SHALL not use an access frame, ordinary JSI wrapper operation,
   blocking runtime scheduling, a raw managed pointer, or a JavaScript-visible
   identifier
@@ -55,7 +56,7 @@ after conversion returns.
 The registry is also the identity and lifetime mechanism for generated public
 `SharedObject` bindings. Its per-context ownership, reference-identity maps,
 weak counterpart, private NativeState token, no-repairing rule, exactly-once
-terminal release outside locks, re-entry deferral, and teardown-first ordering
+terminal release outside locks, and teardown-first ordering
 apply unchanged to the public surface. Cross-runtime pairing remains a separate
 future capability. `JavaScriptValue` and `JavaScriptObject` are the advanced
 module convertibles, and neither carries shared-object identity.
@@ -77,7 +78,7 @@ module convertibles, and neither carries shared-object identity.
 - **WHEN** generated or runtime glue performs that work
 - **THEN** it SHALL do so outside the registry gate
 - **AND** any failed registration SHALL roll back without weakening terminal
-  or NativeState re-entry semantics
+  or NativeState semantics
 
 ### Requirement: Public SharedObject Authoring Is Explicit
 

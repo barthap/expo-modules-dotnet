@@ -10,6 +10,8 @@ public sealed record BufferPair(ArrayBuffer First, ArrayBuffer Second);
 
 public sealed record CountedBuffer(ArrayBuffer Buffer, int Count);
 
+public sealed record CountedBufferPair(ArrayBuffer First, ArrayBuffer Second, int Count);
+
 public sealed record OptionalBufferPair(ArrayBuffer? First, ArrayBuffer? Second);
 
 public sealed record OptionalCountedBuffer(ArrayBuffer? Buffer, int Count);
@@ -88,14 +90,6 @@ public sealed partial class LeafReleaseModule : Module, IDisposable
   }
 
   [JS]
-  public async Task<JavaScriptValue> SameValueAsync(JavaScriptValue value)
-  {
-    await Task.Yield();
-    return value;
-  }
-
-
-  [JS]
   public async Task<int> LengthAfterAwaitAsync(ArrayBuffer value)
   {
     await Task.Yield();
@@ -108,9 +102,6 @@ public sealed partial class LeafReleaseModule : Module, IDisposable
     await Task.Yield();
     throw new InvalidOperationException("async failed");
   }
-
-  [JS]
-  public Task<int> ThrowBeforeTaskAsync(ArrayBuffer value) => throw new InvalidOperationException("before task");
 
   [JS]
   public async Task<ArrayBuffer> HoldAsync(ArrayBuffer value)
@@ -172,6 +163,9 @@ public sealed partial class LeafReleaseModule : Module, IDisposable
 
   [JS]
   public int MeasureCounted(CountedBuffer value) => value.Count;
+
+  [JS]
+  public int MeasureCountedPair(CountedBufferPair value) => value.Count;
 
   [JS]
   public ValuePair Twin(JavaScriptValue value)

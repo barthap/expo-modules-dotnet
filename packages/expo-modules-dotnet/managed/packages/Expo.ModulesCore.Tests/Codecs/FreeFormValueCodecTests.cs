@@ -134,6 +134,14 @@ public sealed class FreeFormValueCodecTests
     });
   }
 
+  [Fact]
+  public void ThePathOfAnErrorHoldsOnlyItsOwnSegments()
+  {
+    Assert.Equal(
+        $"{FunctionOrSymbol} (path: b.y)",
+        DecodeError("({ a: { x: 1 }, b: { y: Symbol('s') } })").Message);
+  }
+
   // The traversal copies an array with one call of Array.prototype.slice. A traversal that called
   // AsArray on the value would not call it, and it would pass every other test-host test, because
   // the test-host Hermes accepts a Proxy over an array there. The Hermes of React Native 0.81 does
@@ -402,7 +410,7 @@ public sealed class FreeFormValueCodecTests
   private static string EncodeAndStringify(object? value, string expression)
   {
     using var fixture = HermesRuntimeFixture.Create();
-    return fixture.Runtime.Execute(runtime =>
+    string Run() => fixture.Runtime.Execute(runtime =>
     {
       using var encoded = NullableReferenceCodec<object, FreeFormValueCodec>.Encode(value, runtime, CodecTestContext.Unused);
       using var global = runtime.Global();
@@ -410,5 +418,12 @@ public sealed class FreeFormValueCodecTests
       using var text = fixture.Evaluate(expression, "free-form-encode.js");
       return text.AsString();
     });
+
+    // The first call fills caches. A handle that an encode leaks stays tracked after its Execute ends.
+    Run();
+    var tracked = fixture.Counters.OwnedValuesTracked;
+    var result = Run();
+    Assert.Equal(tracked, fixture.Counters.OwnedValuesTracked);
+    return result;
   }
 }

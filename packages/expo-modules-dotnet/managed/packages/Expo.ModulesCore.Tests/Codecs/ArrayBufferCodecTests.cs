@@ -24,6 +24,23 @@ public sealed class ArrayBufferCodecTests
   }
 
   [Fact]
+  public void ByteArrayDecodeReleasesItsLease()
+  {
+    using var fixture = HermesRuntimeFixture.Create();
+
+    fixture.Runtime.Execute(runtime =>
+    {
+      using var source = fixture.Evaluate("new ArrayBuffer(2)", "byte-array-decode-lease.js");
+      fixture.ResetCounters();
+      ByteArrayCodec.Decode(source, runtime, CodecTestContext.Unused);
+      return true;
+    });
+    fixture.WaitUntilIdle();
+
+    Assert.Equal(1u, fixture.Counters.LongLivedArrayBuffersReleased);
+  }
+
+  [Fact]
   public void MemoryByteCodecsCopyAtBothBoundariesAndPreserveSlices()
   {
     using var fixture = HermesRuntimeFixture.Create();
@@ -77,6 +94,13 @@ public sealed class ArrayBufferCodecTests
     using var copy = buffer.Copy();
     buffer.WithBytes(bytes => bytes[0] = 42);
     Assert.Equal(new byte[] { 7, 2 }, copy.ToArray());
+
+    var ran = false;
+    Assert.True(buffer.WithBytesAsync(_ => ran = true, new CancellationToken(true)).IsCanceled);
+    Assert.False(ran);
+    // A failing callback gives a faulted task. It does not throw from the call.
+    Task faulted = buffer.WithBytesAsync(_ => throw new InvalidOperationException("callback"), TestContext.Current.CancellationToken);
+    Assert.Equal("callback", (await Assert.ThrowsAsync<InvalidOperationException>(() => faulted)).Message);
   }
 
   [Fact]

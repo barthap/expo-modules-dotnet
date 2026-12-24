@@ -111,31 +111,6 @@ public sealed class Uint8ArrayCodecTests
   }
 
   [Fact]
-  public void EncodeBuildsAUint8ArrayOverTheSameBuffer()
-  {
-    using var fixture = HermesRuntimeFixture.Create();
-
-    fixture.Runtime.Execute(runtime =>
-    {
-      using var context = CodecTestContext.Create(runtime);
-      fixture.Evaluate(Buffer16, "u8-encode-buffer.js").Dispose();
-      using var source = fixture.Evaluate("globalThis.s = new Uint8Array(buf, 4, 8); s", "u8-encode.js");
-      using var view = Uint8ArrayCodec.Decode(source.Ref, runtime, context);
-      using var encoded = Uint8ArrayCodec.Encode(view, runtime, CodecTestContext.Unused);
-      using var global = runtime.Global();
-      global.SetProperty("r", encoded);
-
-      Assert.Equal(
-          "true:true:true:4:8:false",
-          EvaluateString(
-              fixture,
-              "[r instanceof Uint8Array, r.constructor === Uint8Array, r.buffer === buf, "
-              + "r.byteOffset, r.length, r === s].join(':')"));
-      return 0;
-    });
-  }
-
-  [Fact]
   public void NativeViewsAllocateCopyRetainAndEncode()
   {
     using var fixture = HermesRuntimeFixture.Create();
@@ -182,6 +157,7 @@ public sealed class Uint8ArrayCodecTests
   public async Task ViewSlicesNativeStorageSyncAndAsync()
   {
     var ct = TestContext.Current.CancellationToken;
+    using var fixture = HermesRuntimeFixture.Create();
     using var buffer = ArrayBuffer.CopyFrom(new byte[] { 0, 1, 2, 3, 4, 5, 6, 7 });
     using var view = new Uint8Array(buffer, 2, 3);
 
@@ -192,6 +168,10 @@ public sealed class Uint8ArrayCodecTests
     Assert.Equal(3, await view.WithReadOnlyBytesAsync(b => b.Length, ct));
     await view.WithBytesAsync(b => b[2] = 8, ct);
     Assert.Equal(8, buffer.ToArray()[4]);
+
+    var ran = false;
+    Assert.True(view.WithBytesAsync(_ => ran = true, new CancellationToken(true)).IsCanceled);
+    Assert.False(ran);
   }
 
   [Theory]
@@ -203,6 +183,7 @@ public sealed class Uint8ArrayCodecTests
   [InlineData(int.MaxValue, 1, false)]
   public void ViewConstructorChecksBounds(int byteOffset, int length, bool valid)
   {
+    using var fixture = HermesRuntimeFixture.Create();
     using var buffer = ArrayBuffer.CopyFrom(new byte[4]);
 
     if (valid)

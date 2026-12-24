@@ -19,6 +19,13 @@ public sealed class BenchmarkRunnerTests
 {
   private static readonly RunnerOptions Small = new(2, TimeSpan.FromMilliseconds(1), 10);
 
+  // A steady busy-wait, and one that alternates between a short and a long wait on each call. The
+  // waits are measured in clock time, so the 20 to 1 ratio holds on a machine of any speed.
+  private const string Steady = "(function () { var end = Date.now() + 2; while (Date.now() < end); })()";
+
+  private const string Alternating =
+      "(function () { globalThis.t = (globalThis.t || 0) + 1; var end = Date.now() + (globalThis.t % 2 ? 2 : 40); while (Date.now() < end); })()";
+
   private static BenchmarkCase Case(string name, BenchmarkDirection direction) =>
       BenchmarkCases.All.Single(benchmarkCase => benchmarkCase.Name == name && benchmarkCase.Direction == direction);
 
@@ -43,6 +50,10 @@ public sealed class BenchmarkRunnerTests
 
     Assert.NotNull(row.ControlMedianNanoseconds);
     Assert.True(row.MedianNanoseconds > 0);
+
+    var array = await BenchmarkRunner.RunAsync(host, Case("array: 100 numbers", BenchmarkDirection.Argument), Small);
+
+    Assert.Equal("1,101,1", $"{array.OwnedLinkedPerCall},{array.OwnedUnlinkedPerCall},{array.BorrowedPerCall}");
   }
 
   // The native ns/call and bridge ns/call columns come from the control samples, so the row keeps the
@@ -52,12 +63,14 @@ public sealed class BenchmarkRunnerTests
   {
     using var host = BenchmarkCases.CreateHost();
 
-    var row = await BenchmarkRunner.RunAsync(host, Case("function: no arguments", BenchmarkDirection.None), Small);
+    var managed = await BenchmarkRunner.RunAsync(
+        host, new BenchmarkCase("alternating managed", BenchmarkDirection.None, "", Alternating, Steady, "true"), Small);
+    Assert.True(managed.Step > managed.Spread * 2, $"{managed.Step} {managed.Spread}");
+    Assert.True(managed.Step > managed.ControlStep * 2, $"{managed.Step} {managed.ControlStep}");
 
-    Assert.True(row.Spread >= 1);
-    Assert.True(row.Step >= 1);
-    Assert.True(row.ControlSpread >= 1);
-    Assert.True(row.ControlStep >= 1);
+    var control = await BenchmarkRunner.RunAsync(
+        host, new BenchmarkCase("alternating control", BenchmarkDirection.None, "", Steady, Alternating, "true"), Small);
+    Assert.True(control.ControlStep > control.Step * 2, $"{control.ControlStep} {control.Step}");
   }
 
   [Fact]

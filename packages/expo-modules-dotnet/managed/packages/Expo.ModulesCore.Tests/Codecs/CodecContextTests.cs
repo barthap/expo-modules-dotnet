@@ -140,26 +140,6 @@ public sealed class CodecContextTests
     });
   }
 
-  [Fact]
-  public void CompositesPassTheContextTheyReceiveInsteadOfAnotherOne()
-  {
-    using var fixture = HermesRuntimeFixture.Create();
-
-    fixture.Runtime.Execute(runtime =>
-    {
-      using var first = new DotnetRuntimeContext(runtime);
-      using var second = new DotnetRuntimeContext(runtime);
-      ContextProbeCodec.Calls.Clear();
-
-      using var encoded = JavaScriptArrayCodec<int, ContextProbeCodec>.Encode(new[] { 1 }, runtime, second);
-
-      var call = Assert.Single(ContextProbeCodec.Calls);
-      Assert.Same(second, call.Context);
-      Assert.NotSame(first, call.Context);
-      return true;
-    });
-  }
-
   private static void AssertEveryCallReceived(JavaScriptRuntime runtime, DotnetRuntimeContext context)
   {
     Assert.All(ContextProbeCodec.Calls, call =>

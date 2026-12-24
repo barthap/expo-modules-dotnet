@@ -480,13 +480,13 @@ public sealed partial class GeneratedEventsModule : Module
   [OnStartObserving]
   public void Start(string eventName)
   {
-    started = eventName;
+    started += eventName;
   }
 
   [OnStopObserving("onChange")]
   public void Stop()
   {
-    stopped = "onChange";
+    stopped += "onChange";
   }
 
   [JS]

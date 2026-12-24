@@ -40,15 +40,6 @@ internal static class BenchmarkStatistics
     return Median(values) / Min(values);
   }
 
-  /// <summary>
-  /// True when the median is far above the fastest sample. Spread cannot see this shape: when most
-  /// samples sit on a slow level, the median is slow too, and the maximum over the median stays small.
-  /// </summary>
-  public static bool IsStepped(IReadOnlyList<double> values)
-  {
-    return Step(values) > NoisySpreadLimit;
-  }
-
   public static bool IsNoisy(IReadOnlyList<double> values)
   {
     return IsNoisy(Spread(values), Step(values));

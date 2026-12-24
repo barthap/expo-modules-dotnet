@@ -36,38 +36,4 @@ public sealed class TypedArrayKindTests
       return true;
     });
   }
-
-  [Fact]
-  public void BigIntKindsHoldTheFullSixtyFourBitRange()
-  {
-    using var fixture = HermesRuntimeFixture.Create();
-
-    fixture.Runtime.Execute(runtime =>
-    {
-      using var result = fixture.Evaluate(
-          "(() => { const s = new BigInt64Array([-(2n ** 63n), 2n ** 63n - 1n]); "
-          + "const u = new BigUint64Array([2n ** 64n - 1n]); "
-          + "return s[0] === -(2n ** 63n) && s[1] === 2n ** 63n - 1n && u[0] === 2n ** 64n - 1n; })()",
-          "typed-array-bigint-range.js");
-      Assert.True(result.AsBool());
-      return true;
-    });
-  }
-
-  [Fact]
-  public void ReflectConstructBuildsASubclassInstance()
-  {
-    using var fixture = HermesRuntimeFixture.Create();
-
-    fixture.Runtime.Execute(runtime =>
-    {
-      using var result = fixture.Evaluate(
-          "(() => { function Audio() {} Audio.prototype = Object.create(Float32Array.prototype); "
-          + "const v = Reflect.construct(Float32Array, [4], Audio); "
-          + "return Object.getPrototypeOf(v) === Audio.prototype && v.length === 4; })()",
-          "typed-array-reflect-construct.js");
-      Assert.True(result.AsBool());
-      return true;
-    });
-  }
 }

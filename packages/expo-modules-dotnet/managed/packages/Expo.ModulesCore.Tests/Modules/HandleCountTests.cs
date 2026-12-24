@@ -107,7 +107,6 @@ public sealed class HandleCountTests
       Assert.Equal(2u, c.OwnedValuesCreatedLinked);
       Assert.Equal(1u, c.OwnedValuesCreatedUnlinked);
       Assert.Equal(2u, c.OwnedValuesTracked - before);
-      Assert.Equal(c.OwnedValuesCreatedLinked, c.OwnedValuesTracked - before);
     }
     finally
     {

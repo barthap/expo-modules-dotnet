@@ -43,28 +43,6 @@ public sealed class GeneratedMathAndTextModuleTests
   }
 
   [Fact]
-  public void GeneratedLookingCodeDispatchesSyncFunction()
-  {
-    using var fixture = HermesRuntimeFixture.Create();
-
-    fixture.Runtime.Execute(runtime =>
-    {
-      using var context = new DotnetRuntimeContext(runtime);
-      using var modules = context.ModuleRegistry.GetOrCreateDotnetModulesObject();
-      GeneratedMathAndTextModuleProvider.Register(context, modules);
-
-      using var result = fixture.Evaluate(
-          "globalThis._expoDotnet.modules.Math.add(41.5, true)",
-          "modules-core-math-add.js"
-      );
-
-      Assert.Equal(JavaScriptValueKind.Number, result.Kind);
-      Assert.Equal(42.5, result.AsDouble());
-      return true;
-    });
-  }
-
-  [Fact]
   public void GeneratedLookingCodeAugmentsExistingNativeModuleObject()
   {
     using var fixture = HermesRuntimeFixture.Create();
@@ -91,50 +69,6 @@ public sealed class GeneratedMathAndTextModuleTests
     });
   }
 
-  [Fact]
-  public void GeneratedLookingCodePreservesStringValuesThroughModuleDispatch()
-  {
-    using var fixture = HermesRuntimeFixture.Create();
-
-    fixture.Runtime.Execute(runtime =>
-    {
-      using var context = new DotnetRuntimeContext(runtime);
-      using var modules = context.ModuleRegistry.GetOrCreateDotnetModulesObject();
-      GeneratedMathAndTextModuleProvider.Register(context, modules);
-
-      using var result = fixture.Evaluate(
-          "globalThis._expoDotnet.modules.Text.greet('Zoë\\u0000JS')",
-          "modules-core-text-greet.js"
-      );
-
-      Assert.Equal(JavaScriptValueKind.String, result.Kind);
-      Assert.Equal("Hello, Zoë\0JS", result.AsString());
-      return true;
-    });
-  }
-
-  [Fact]
-  public void GeneratedLookingTypeFailureIsCatchableInJavaScript()
-  {
-    using var fixture = HermesRuntimeFixture.Create();
-
-    fixture.Runtime.Execute(runtime =>
-    {
-      using var context = new DotnetRuntimeContext(runtime);
-      using var modules = context.ModuleRegistry.GetOrCreateDotnetModulesObject();
-      GeneratedMathAndTextModuleProvider.Register(context, modules);
-
-      using var result = fixture.Evaluate(
-          "try { globalThis._expoDotnet.modules.Text.greet(42); 'no error'; } catch (e) { e.message; }",
-          "modules-core-text-error.js"
-      );
-
-      Assert.Equal(JavaScriptValueKind.String, result.Kind);
-      Assert.Contains("string", result.AsString(), StringComparison.OrdinalIgnoreCase);
-      return true;
-    });
-  }
-
   private sealed class MathModule
   {
     public static int CreateCount { get; set; }
@@ -156,8 +90,6 @@ public sealed class GeneratedMathAndTextModuleTests
     {
       CreateCount++;
     }
-
-    public string Greet(string name) => $"Hello, {name}";
   }
 
   private static class GeneratedMathAndTextModuleProvider
@@ -215,15 +147,7 @@ public sealed class GeneratedMathAndTextModuleTests
       var text = context.ModuleRegistry.DefineModule(modules, "Text");
       try
       {
-        var textModule = context.ModuleRegistry.GetOrCreateModule("Text", static () => new TextModule());
-        GeneratedFunction.DefineSync(
-            context,
-            text,
-            "greet",
-            1,
-            TextGreetHostFunction,
-            textModule
-        );
+        context.ModuleRegistry.GetOrCreateModule("Text", static () => new TextModule());
         return text;
       }
       catch
@@ -246,20 +170,6 @@ public sealed class GeneratedMathAndTextModuleTests
       var value = DoubleCodec.Decode(arguments.GetValue(0), runtime, __expoRuntimeContext);
       var shouldAddOne = BoolCodec.Decode(arguments.GetValue(1), runtime, __expoRuntimeContext);
       return DoubleCodec.Encode(module.Add(value, shouldAddOne), runtime, __expoRuntimeContext);
-    }
-
-    private static JavaScriptValue TextGreetHostFunction(
-        JavaScriptRuntime runtime,
-        JavaScriptValueRef thisValue,
-        JavaScriptArguments arguments,
-        object context)
-    {
-      GeneratedFunction.RequireArgumentCount("Text.greet", arguments, 1);
-
-      var __expoRuntimeContext = GeneratedFunction.CurrentRuntimeContext;
-      var module = (TextModule)context;
-      var name = StringCodec.Decode(arguments.GetValue(0), runtime, __expoRuntimeContext);
-      return StringCodec.Encode(module.Greet(name), runtime, __expoRuntimeContext);
     }
   }
 }

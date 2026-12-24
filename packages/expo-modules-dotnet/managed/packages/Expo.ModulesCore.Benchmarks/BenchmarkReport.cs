@@ -55,11 +55,6 @@ internal static class BenchmarkReport
     return builder.ToString().TrimEnd();
   }
 
-  public static IReadOnlyList<BenchmarkRow> NoisyRows(IReadOnlyList<BenchmarkRow> rows)
-  {
-    return [.. rows.Where(row => row.IsNoisy || row.IsControlNoisy)];
-  }
-
   /// <summary>The case name, with the direction in parentheses when the case has one. The filter matches this text.</summary>
   public static string CaseLabel(BenchmarkCase benchmarkCase) => benchmarkCase.Direction == BenchmarkDirection.None
       ? benchmarkCase.Name
