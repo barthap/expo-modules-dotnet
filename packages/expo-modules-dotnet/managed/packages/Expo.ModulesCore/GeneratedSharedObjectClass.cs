@@ -288,12 +288,10 @@ public static class GeneratedSharedObjectClass
       {
         using var constructorTarget = runtimeContext.Runtime.CreateClass(name);
         DefineTargetLength(runtimeContext.Runtime, constructorTarget, parameterCount);
-        {
-          using var targetValue = constructorTarget.AsValue();
-          using var targetObject = targetValue.AsObject();
-          using var prototypeValue = prototype.AsValue();
-          targetObject.SetProperty("prototype", prototypeValue);
-        }
+        using var targetValue = constructorTarget.AsValue();
+        using var targetObject = targetValue.AsObject();
+        using var prototypeValue = prototype.AsValue();
+        targetObject.SetProperty("prototype", prototypeValue);
 
         using var handler = runtimeContext.Runtime.CreateObject();
 
