@@ -12,20 +12,18 @@ public sealed class FileSystemRootsTests
   {
     Assert.Equal(
         expected,
-        FileSystemRoots.BundleDirectoryFromProcessPath(processPath, PathFlavor.Posix)
+        FileSystemRoots.BundleLocationFromProcessPath(processPath, PathFlavor.Posix).NativePath
     );
   }
 
-  [Fact]
-  public void WindowsBundleDirectoryIsExecutableDirectory()
+  [Theory]
+  [InlineData(@"C:\Program Files\My App\MyApp.exe", @"C:\Program Files\My App")]
+  [InlineData(@"C:\apps\AUX\MyApp.exe", @"C:\apps\AUX")]
+  public void WindowsBundleDirectoryIsExecutableDirectory(string processPath, string expected)
   {
-    Assert.Equal(
-        @"C:\Program Files\My App",
-        FileSystemRoots.BundleDirectoryFromProcessPath(
-            @"C:\Program Files\My App\MyApp.exe",
-            PathFlavor.Windows
-        )
-    );
+    var location = FileSystemRoots.BundleLocationFromProcessPath(processPath, PathFlavor.Windows);
+    Assert.Equal(expected, location.NativePath);
+    Assert.True(location.IsDirectory);
   }
 
   [Fact]

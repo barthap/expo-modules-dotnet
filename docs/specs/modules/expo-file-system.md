@@ -152,6 +152,97 @@ Location parsing SHALL also reject, before any I/O:
 - **THEN** creation SHALL fail with `Invalid file system location: '<input>'`
 - **AND** no filesystem call SHALL have run
 
+### Requirement: Expo File System Dotnet Refuses Windows Device Names
+
+On the Windows flavor, a location on a drive whose last segment is a device
+name SHALL be rejected with `Invalid file system location: '<input>'`, and a
+device name for an entry on a drive SHALL be rejected with
+`Invalid file name: '<name>'`, before any I/O. Windows opens a device for such
+a path, not a file: a move or a rename to `NUL` succeeds and the contents of
+the file are gone.
+
+The device names are:
+
+- `CON`, `PRN`, `AUX`, `NUL`, `COM1` to `COM9`, `LPT1` to `LPT9`, and `COM` or
+  `LPT` with the superscript digit U+00B9, U+00B2, or U+00B3. Microsoft lists
+  them in "Naming Files, Paths, and Namespaces".
+- `CONIN$` and `CONOUT$`, the console handles of `CreateFile`. The Microsoft
+  page does not list them, but Windows maps them to a device in the same way.
+
+The comparison SHALL ignore letter case. It SHALL use only the part of the name
+before the first `.`, without the spaces at its end, because Windows 10 opens
+the same device for `NUL.txt`, `NUL.tar.gz`, and `NUL .txt`. The rule SHALL NOT
+depend on the Windows version, so that a name is valid on every PC or on none.
+`COM0` and `LPT0` are not device names and SHALL stay valid.
+
+A directory copy, and a directory move that copies, SHALL refuse a device name
+for every entry of the tree when the target is on a drive, and SHALL fail with
+`Invalid file name: '<name>'`. With `Overwrite`, this check SHALL run before the
+existing target is deleted. Without this check, a copy from a network share
+to a drive writes `NUL.txt` to the device and reports success, and a move then
+deletes the source.
+
+The rule SHALL NOT apply in these cases, where the path names a real file and a
+refusal would take away files that an app can use:
+
+- A device name as a parent folder, such as `C:\a\AUX\in.txt`. Windows maps
+  only the last segment to a device. The last segment is the one that remains
+  after `.` and `..` are resolved. The folder itself has no `Directory` object,
+  so `parentDirectory` of such a file SHALL fail.
+- A UNC path, such as `\\server\share\NUL.txt`. Windows sends the name to the
+  server.
+- The Posix flavor.
+
+The names are refused and not opened through a `\\?\` path, because a program
+that uses the normal path cannot open or delete the resulting file.
+
+#### Scenario: A device name never loses a file
+
+- **GIVEN** a file `c.txt` with contents on a Windows drive
+- **WHEN** it is renamed to `NUL` or `NUL.txt`, or a `File` with one of these
+  names is created as the destination of a copy or a move
+- **THEN** the call SHALL fail with `code` `ERR_INVALID_NAME` for the rename and
+  `ERR_INVALID_LOCATION` for the `File`
+- **AND** `c.txt` SHALL keep its name and its contents
+
+#### Scenario: A directory copy meets a device name
+
+- **GIVEN** a directory that holds `a.txt` and an entry `NUL.txt`
+- **WHEN** it is copied to a Windows drive, or moved there by a copy
+- **THEN** the call SHALL fail with `code` `ERR_INVALID_NAME`
+- **AND** no new target SHALL remain and the source SHALL be unchanged
+- **AND** with `overwrite: true`, an existing target SHALL be unchanged
+
+#### Scenario: Similar names stay valid
+
+- **GIVEN** the names `NULL.txt`, `COM10`, `COM0`, and `console.txt`
+- **WHEN** a location on a Windows drive is parsed with each name
+- **THEN** each SHALL be accepted
+
+#### Scenario: A file in a folder with a device name
+
+- **GIVEN** a file `in.txt` in a folder `AUX` on a Windows drive
+- **WHEN** the file is read, renamed to `out.txt`, and deleted
+- **THEN** each call SHALL succeed
+
+### Requirement: Expo File System Dotnet Lists Only Usable Entries
+
+`listAsRecords` SHALL leave out an entry whose name is not a valid entry name
+for the directory, for example `NUL.txt` or `end.` on a Windows drive. Such an
+entry can exist, for example when another program creates it. No location accepts the name, so no member
+could read, move, or delete the entry, and an error here would hide every other
+entry of the directory. The rule SHALL cover only the name: an I/O failure of
+the listing SHALL still throw. `info().files` SHALL keep the name of every
+entry, so an app can see that the entry exists.
+
+#### Scenario: A listing with an unusable name
+
+- **GIVEN** a directory on a Windows drive with `ok.txt` and an entry `NUL.txt`
+  or `end.`
+- **WHEN** `listAsRecords()` and `info()` run
+- **THEN** `listAsRecords()` SHALL return only `ok.txt`
+- **AND** `info().files` SHALL hold both names
+
 ### Requirement: Expo File System Dotnet Roots Come From The Runtime Context
 
 `documentDirectory` and `cacheDirectory` SHALL be the `file:` URIs of
@@ -416,6 +507,10 @@ SHALL run these checks in this order, all before any side effect:
 | Directory | `Directory` that exists | `<destination>/<source name>/` | none |
 | Directory | `Directory` that does not exist | the destination | `DestinationDoesNotExistException` when its parent is missing |
 | Directory | `File` | none | `CopyOrMoveDirectoryToFileException` |
+
+   In both rows with an existing `Directory`, a source name that the
+   destination cannot hold SHALL fail with `InvalidNameException`, see
+   `### Requirement: Expo File System Dotnet Refuses Windows Device Names`.
 
 4. Source existence. A missing source SHALL fail with the .NET
    `FileNotFoundException` or `DirectoryNotFoundException`, with the `code`

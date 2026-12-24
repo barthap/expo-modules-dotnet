@@ -266,4 +266,115 @@ public sealed class FileSystemLocationTests
   {
     FileSystemLocation.ValidateName("a:b", PathFlavor.Posix);
   }
+
+  public static TheoryData<string> DeviceNames =>
+  [
+      "NUL",
+      "nul",
+      "NUL.txt",
+      "NUL.tar.gz",
+      "NUL .txt",
+      "CON",
+      "Con.txt",
+      "PRN",
+      "AUX",
+      "COM1",
+      "com9.log",
+      "COM\u00B9",
+      "COM\u00B2.txt",
+      "COM\u00B3",
+      "LPT1",
+      "LPT9",
+      "LPT\u00B9",
+      "LPT\u00B2",
+      "LPT\u00B3.txt",
+      "CONIN$",
+      "conout$.txt",
+  ];
+
+  public static TheoryData<string> DeviceNameNearMisses =>
+  [
+      "NULL.txt",
+      "console.txt",
+      "COM",
+      "COM0",
+      "COM10",
+      "COM\u2074",
+      "LPT0",
+      "LPT10.txt",
+      "CONIN",
+      "CLOCK$",
+      " NUL",
+      "NUL,txt",
+      "a.NUL",
+      ".NUL",
+  ];
+
+  [Theory]
+  [MemberData(nameof(DeviceNames))]
+  public void WindowsRejectsADeviceNameAsTheLastSegment(string name)
+  {
+    string[] inputs = [@"C:\a\" + name, @"C:\" + name, @"C:\a\" + name + @"\", @"C:\a\" + name + @"\b\..", "file:///C:/a/" + name];
+    foreach (var input in inputs)
+    {
+      foreach (var isDirectory in new[] { false, true })
+      {
+        var error = Assert.Throws<InvalidLocationException>(
+            () => FileSystemLocation.Parse(input, isDirectory, PathFlavor.Windows)
+        );
+        Assert.Equal($"Invalid file system location: '{input}'", error.Message);
+      }
+    }
+  }
+
+  [Theory]
+  [MemberData(nameof(DeviceNames))]
+  public void WindowsRejectsADeviceNameAsAnEntryName(string name)
+  {
+    var directory = FileSystemLocation.Parse(@"C:\a", isDirectory: true, PathFlavor.Windows);
+    var file = FileSystemLocation.Parse(@"C:\a\b.txt", isDirectory: false, PathFlavor.Windows);
+    Assert.Throws<InvalidNameException>(() => FileSystemLocation.ValidateName(name, PathFlavor.Windows));
+    Assert.Throws<InvalidNameException>(() => directory.Child(name, isDirectory: false));
+    var error = Assert.Throws<InvalidNameException>(() => file.WithName(name));
+    Assert.Equal("ERR_INVALID_NAME", error.Code);
+    Assert.Equal($"Invalid file name: '{name}'", error.Message);
+    Assert.False(directory.AcceptsName(name));
+  }
+
+  [Theory]
+  [MemberData(nameof(DeviceNameNearMisses))]
+  public void WindowsAcceptsNamesThatOnlyLookLikeADevice(string name)
+  {
+    var location = FileSystemLocation.Parse(@"C:\a\" + name, isDirectory: false, PathFlavor.Windows);
+    Assert.Equal(@"C:\a\" + name, location.NativePath);
+    Assert.Equal(location.Uri, location.Parent.Child(name, isDirectory: false).Uri);
+  }
+
+  [Theory]
+  [MemberData(nameof(DeviceNames))]
+  public void WindowsAcceptsADeviceNameAsAParent(string name)
+  {
+    var location = FileSystemLocation.Parse(@"C:\a\" + name + @"\in.txt", isDirectory: false, PathFlavor.Windows);
+    Assert.Equal(@"C:\a\" + name + @"\in.txt", location.NativePath);
+    Assert.Equal(@"C:\a\" + name, location.Parent.NativePath);
+    Assert.Equal(@"C:\a\" + name + @"\b.txt", location.WithName("b.txt").NativePath);
+  }
+
+  [Theory]
+  [MemberData(nameof(DeviceNames))]
+  public void WindowsAcceptsADeviceNameOnANetworkShare(string name)
+  {
+    var location = FileSystemLocation.Parse(@"\\server\share\" + name, isDirectory: false, PathFlavor.Windows);
+    Assert.Equal(@"\\server\share\" + name, location.NativePath);
+    Assert.Equal(location.Uri, location.Parent.Child(name, isDirectory: false).Uri);
+  }
+
+  [Theory]
+  [MemberData(nameof(DeviceNames))]
+  public void PosixAcceptsDeviceNames(string name)
+  {
+    var location = FileSystemLocation.Parse("/a/" + name, isDirectory: false, PathFlavor.Posix);
+    Assert.Equal("/a/" + name, location.NativePath);
+    FileSystemLocation.ValidateName(name, PathFlavor.Posix);
+  }
 }
