@@ -174,7 +174,8 @@ public sealed class JavaScriptWeakObjectTests
         both.SignalAndWait(cancellationToken);
         try
         {
-          weak.Lock()?.Dispose();
+          using var locked = weak.Lock();
+          Assert.NotNull(locked);
         }
         catch (ObjectDisposedException)
         {
