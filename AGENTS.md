@@ -43,7 +43,8 @@ For non-trivial behavior changes, use the repo-local living spec workflow:
 
 1. Read the item's brief from its Notion row.
 2. Write the delta spec and put it in the Notion row. Do not commit it.
-3. Wait until the owner approves the delta spec ("Spec approved").
+3. Wait until the owner approves the delta spec ("Spec approved"). Run mode of
+   the skill replaces this step for items that have no question for the owner.
 4. Write the implementation plan in the git-ignored `docs/work/`. Do not
    commit it.
 5. Implement through Superpowers or an equivalent plan with focused verified
@@ -104,7 +105,9 @@ commit it.
 - NativeAOT artifact staging SHALL go through
   `packages/expo-modules-dotnet-autolinking`; do not add manual per-app staging
   scripts outside that CLI.
-- Do not create GitHub PRs, publish packages, or post comments without explicit user approval.
+- Do not merge PRs, publish packages, or post comments or reviews without
+  explicit user approval. Pushes and new PRs follow "Branches And Pull
+  Requests" below.
 - Do not commit local absolute paths, usernames, machine names, private hostnames,
   concrete local repo paths, or machine-specific install paths. Use repo-relative
   paths or placeholders such as `<repo>`, `<dotnet-root>`, and
@@ -121,7 +124,12 @@ commit it.
   other PRs of a stack in a description. GitHub shows the stack in its UI.
 - End the PR description with a last line `Resolves EMC-<n>`, with the item's ID
   from the Notion Roadmap. Write only the ID, not a Notion link.
-- Pushing and opening PRs still need explicit user approval.
+- An agent may push a branch other than `main` to this repository and open a
+  PR in this repository without asking. This holds for no other repository.
+  Pushes to `main` and merges still need explicit user approval.
+- A PR that an agent opens without explicit user approval starts its
+  description with the line
+  `> An agent opened this PR. The owner has not reviewed it yet.`
 - On a PR, the `checks` and `native-tests` jobs run only when the PR has the
   `run CI` label. Keep CI runs low: add the label, or re-run failed jobs, only
   where the result gives new information, such as the topmost PR of a stack.

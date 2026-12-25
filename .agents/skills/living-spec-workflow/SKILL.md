@@ -1,6 +1,6 @@
 ---
 name: living-spec-workflow
-description: "Use for repo-local planning and spec-driven work in expo-modules-csharp: auditing the codebase, finding improvements, deciding what to build next, writing roadmap briefs, reconciling the Notion Roadmap, implementing a roadmap item (EMC-<n>), creating or updating living specs, writing delta specs, planning implementation, validating code against specs, or maintaining the Superpowers/OpenSpec-style workflow for the portable C# / JSI bridge. Applies to ABI changes, Expo.JSI wrapper semantics, ownership/scoped refs, host functions, promises, scheduler/runtime behavior, Hermes testhost work, Expo.ModulesCore planning, and NativeAOT/HostFXR work."
+description: "Use for repo-local planning and spec-driven work in expo-modules-csharp: auditing the codebase, finding improvements, deciding what to build next, writing roadmap briefs, reconciling the Notion Roadmap, working through the roadmap autonomously, implementing a roadmap item (EMC-<n>), creating or updating living specs, writing delta specs, planning implementation, validating code against specs, or maintaining the Superpowers/OpenSpec-style workflow for the portable C# / JSI bridge. Applies to ABI changes, Expo.JSI wrapper semantics, ownership/scoped refs, host functions, promises, scheduler/runtime behavior, Hermes testhost work, Expo.ModulesCore planning, and NativeAOT/HostFXR work."
 ---
 
 # Living Spec Workflow
@@ -65,10 +65,14 @@ Pick the mode from the request:
   PRs, and refresh the public `docs/roadmap.md` lists.
 - **Deliver**: "implement X", "start EMC-<n>", "work on X from the roadmap", or
   any behavior change. Runs the delta spec workflow below.
+- **Run**: "work autonomously on the roadmap", "run the roadmap", "keep
+  working on the roadmap". Cycles through the four modes above without
+  waiting for the owner, until the owner says stop.
 
 For discover, brief, and reconcile, read
 [references/discover.md](references/discover.md) first. It links the audit
-playbook and the brief template.
+playbook and the brief template. For run, read
+[references/run.md](references/run.md) first.
 
 If the request is to implement something with no row, ask whether to write a
 brief first. A small, well-scoped change can go straight to deliver mode;
@@ -126,7 +130,9 @@ For non-trivial behavior changes, run this sequence. `<ID>` is `EMC-<n>` and
    Notion. On approval in chat, run `set <ID> "Spec approved=__YES__"`. Do not
    plan while it is unticked. If the delta spec later changes in a material
    way, untick it and ask again. While the item waits for the owner, set
-   "Needs owner" and "Owner action" (see "Owner Attention" below).
+   "Needs owner" and "Owner action" (see "Owner Attention" below). Run mode
+   replaces this gate for items with no question for the owner; see
+   [references/run.md](references/run.md).
 7. **Refresh.** Run `pull <ID>` again before planning. The owner may have
    edited the page. Notion wins on any difference.
 8. **Plan.** Use Superpowers writing-plans and save the plan as
@@ -141,8 +147,9 @@ For non-trivial behavior changes, run this sequence. `<ID>` is `EMC-<n>` and
     too, see "Reasons In Living Specs" below. Put each requirement in the spec
     for its capability, add `@ref` comments to the code, and run
     `scripts/check-spec-refs.sh`; the rules are in `docs/specs/README.md`.
-12. **PR.** After the owner approves the push and the PR, open the PR. Its
-    description ends with the line `Resolves <ID>` (the ID only, no Notion
+12. **PR.** Push the branch and open the PR; `AGENTS.md` allows both without
+    asking. If the owner did not ask for this PR explicitly, its description
+    starts with the agent line from `AGENTS.md`. Its description ends with the line `Resolves <ID>` (the ID only, no Notion
     link), so the owner can find the roadmap item from the PR. Then run
     `set <ID> "Status=In review" "PR=<url>"`. Add deferred follow-ups as new rows
     (`Idea`, or `Backlog` with a brief) that depend on this one.
@@ -268,7 +275,7 @@ Use Superpowers normally, with these repo overrides:
   plan as `docs/work/EMC-<n>-<slug>/plan.md` instead. Do not commit it.
 - If a Superpowers skill says to commit, push, create a worktree, or open a PR,
   follow `AGENTS.md` and user instructions instead. In this repo, do not use
-  worktrees, pushes, PRs, comments, or publishing without explicit approval.
+  worktrees, merges, comments, or publishing without explicit approval.
 - Preserve Superpowers review gates: get user approval for the delta spec before
   planning (the "Spec approved" checkbox), and verify before claiming
   completion.- After implementation, do not leave the delta spec as the only source of
@@ -323,8 +330,11 @@ aspirational `SHALL`s unless the artifact is explicitly a future-facing delta.
 
 - Traditional git branches are allowed when the user asks.
 - Do not use git worktrees unless the user explicitly asks.
-- Do not push, open PRs, publish packages, post GitHub comments, or submit
-  reviews without explicit approval.
+- Pushing a branch other than `main` and opening a PR in this repository need
+  no approval. The rule and the agent line for such a PR are in `AGENTS.md`,
+  "Branches And Pull Requests".
+- Do not push to `main`, merge PRs, publish packages, post GitHub comments, or
+  submit reviews without explicit approval.
 - Do not commit local absolute paths, usernames, machine names, private
   hostnames, or machine-specific install paths.
 
