@@ -8,6 +8,7 @@ import { defaultGenerateOutputDir, findAdapterPackageRoot } from '../paths';
 interface GenerateCommandOptions {
   projectRoot?: string;
   output?: string;
+  platform?: string;
 }
 
 export function registerGenerateCommand(program: Command): void {
@@ -16,6 +17,7 @@ export function registerGenerateCommand(program: Command): void {
     .description('Generate the .NET host project for linked Expo modules')
     .option('--project-root <dir>', 'App project root (defaults to nearest package.json)')
     .option('--output <dir>', 'Generated output directory (defaults to <app>/.expo/dotnet)')
+    .option('--platform <platform>', 'Target platform, which selects the native views to link')
     .action(async (options: GenerateCommandOptions) => {
       const appRoot = resolveAppRoot(options.projectRoot);
       const outputDir =
@@ -24,6 +26,7 @@ export function registerGenerateCommand(program: Command): void {
       const result = generateAggregator(manifest, {
         outputDir,
         adapterPackageRoot: findAdapterPackageRoot(appRoot),
+        platform: options.platform,
       });
 
       console.log(

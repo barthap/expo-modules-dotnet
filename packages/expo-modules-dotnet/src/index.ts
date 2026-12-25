@@ -1,4 +1,7 @@
+import type { ComponentType } from 'react';
+
 import ExpoModulesDotnetInstaller from './NativeExpoModulesDotnetInstaller';
+import { createNativeViewComponent, type DotnetViewDescription } from './nativeView';
 
 declare global {
   // eslint-disable-next-line no-var
@@ -38,6 +41,30 @@ export function requireDotnetModule<T>(name: string): T {
   }
 
   return module as T;
+}
+
+/**
+ * Returns the React component of a native view that a .NET module owns.
+ *
+ * @param moduleName The name of the module that lists the view in `[ExpoViews]`.
+ * @param viewName The view name. Without it, the function returns the first view of the module.
+ */
+export function requireDotnetNativeView<Props>(
+  moduleName: string,
+  viewName?: string
+): ComponentType<Props> {
+  const { __expoDotnetViews: views = [] } = requireDotnetModule<{
+    __expoDotnetViews?: DotnetViewDescription[];
+  }>(moduleName);
+  const view =
+    viewName === undefined ? views[0] : views.find((candidate) => candidate.viewName === viewName);
+  if (view === undefined) {
+    throw new Error(
+      `Module '${moduleName}' has no native view${viewName === undefined ? '' : ` '${viewName}'`} ` +
+        'on this platform.'
+    );
+  }
+  return createNativeViewComponent<Props>(view);
 }
 
 export { DotnetEventEmitter, DotnetModule } from './ts-declarations/DotnetEventEmitter';

@@ -30,6 +30,7 @@ vi.mock('../build', () => ({
     platform === 'macos' || platform === 'windows' ? 'hostfxr' : 'nativeaot'
   ),
   defaultRid: vi.fn((platform: string) => `${platform}-rid`),
+  readHostTargetFramework: vi.fn(() => 'net10.0'),
 }));
 
 vi.mock('../stage', () => ({
@@ -68,6 +69,7 @@ describe('registerStageCommand', () => {
       mode: 'hostfxr',
       configuration: 'Debug',
       rid: 'macos-rid',
+      targetFramework: 'net10.0',
     });
     expect(stageArtifactsAsync).toHaveBeenCalledWith({
       platform: 'macos',
@@ -127,6 +129,7 @@ describe('registerStageCommand', () => {
       mode: 'nativeaot',
       configuration: 'RelWithDebInfo',
       rid: 'ios-arm64',
+      targetFramework: 'net10.0',
     });
     expect(stageArtifactsAsync).toHaveBeenCalledWith({
       platform: 'ios',

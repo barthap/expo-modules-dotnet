@@ -61,6 +61,8 @@ below:
 - `modules-core-events.md`: Typed events on modules and shared objects.
 - `modules-core-shared-objects.md`: Shared-object registry, constructors,
   members, codecs, and release.
+- `native-views.md`: C# native views on Windows: props, events, ref methods,
+  sizing, the view ABI, and linking.
 - `dotnet-autolinking.md`: .NET Expo module discovery, app-level aggregator
   generation, build, and artifact staging contract.
 - `demo-app.md`: The demo app, its checks, the source of each call, and how a

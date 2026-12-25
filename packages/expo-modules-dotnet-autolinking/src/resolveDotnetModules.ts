@@ -136,7 +136,15 @@ export function buildDotnetManifest(inputs: DotnetPackageInput[]): DotnetLinking
       }
 
       assemblyOwners.set(assemblyName, input.packageName);
-      return { csprojPath, assemblyName };
+      const views = project.views ?? [];
+      // Only Windows has a native view host.
+      if (!Array.isArray(views) || views.some((platform) => platform !== 'windows')) {
+        throw autolinkingError(
+          `Package "${input.packageName}" declares unsupported "views" platforms ` +
+            `for ${project.path}. Only "windows" is supported.`
+        );
+      }
+      return { csprojPath, assemblyName, views };
     });
 
     for (const substitution of substitutions) {

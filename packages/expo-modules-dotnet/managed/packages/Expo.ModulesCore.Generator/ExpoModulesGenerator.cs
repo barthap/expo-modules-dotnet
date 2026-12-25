@@ -42,6 +42,13 @@ public sealed partial class ExpoModulesGenerator : IIncrementalGenerator
             CreateSharedObjectModel(syntaxContext, cancellationToken)
     );
 
+    var views = context.SyntaxProvider.ForAttributeWithMetadataName(
+        ExpoViewAttributeMetadataName,
+        static (node, _) => node is ClassDeclarationSyntax,
+        static (syntaxContext, cancellationToken) =>
+            CreateViewModel(syntaxContext, cancellationToken)
+    );
+
     var orphanEvents = context.SyntaxProvider.ForAttributeWithMetadataName(
         EventAttributeMetadataName,
         static (node, _) => node is PropertyDeclarationSyntax,
@@ -95,20 +102,24 @@ public sealed partial class ExpoModulesGenerator : IIncrementalGenerator
         static (sourceContext, diagnostic) => sourceContext.ReportDiagnostic(ToDiagnostic(diagnostic!))
     );
 
-    var compilationModulesAndSharedObjects = context.CompilationProvider
+    var compilationAndModels = context.CompilationProvider
         .Combine(modules.Collect())
-        .Combine(sharedObjects.Collect());
+        .Combine(sharedObjects.Collect())
+        .Combine(views.Collect());
 
     context.RegisterSourceOutput(
-        compilationModulesAndSharedObjects,
+        compilationAndModels,
         static (sourceContext, value) =>
         {
-          var assemblyName = value.Left.Left.AssemblyName ?? "ExpoModules";
+          var ((left, sharedObjectModels), viewModels) = value;
+          var (compilation, moduleModels) = left;
+          var assemblyName = compilation.AssemblyName ?? "ExpoModules";
           EmitProvider(
               sourceContext,
               assemblyName,
-              value.Left.Right.Where(module => module is not null).Select(module => module!),
-              value.Right.Where(sharedObject => sharedObject is not null).Select(sharedObject => sharedObject!)
+              moduleModels.Where(module => module is not null).Select(module => module!),
+              sharedObjectModels.Where(sharedObject => sharedObject is not null).Select(sharedObject => sharedObject!),
+              viewModels.Where(view => view is not null).Select(view => view!)
           );
         }
     );

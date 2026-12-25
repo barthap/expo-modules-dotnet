@@ -4,7 +4,8 @@
     "projects": [
       {
         "path": "dotnet/ExampleModule/ExampleModule.csproj",
-        "assemblyName": "ExampleModule"
+        "assemblyName": "ExampleModule",
+        "views": ["windows"]
       }
     ]
   }

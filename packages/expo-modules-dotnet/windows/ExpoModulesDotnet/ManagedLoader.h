@@ -3,6 +3,7 @@
 #include <string>
 
 #include "expo_dotnet_host.h"
+#include "expo_dotnet_views.h"
 #include "expo_jsi.h"
 
 namespace expo::modules::dotnet {
@@ -30,6 +31,8 @@ ManagedModuleConfig loadManagedHostConfig();
 const wchar_t *managedLoaderKindName(ManagedLoaderKind loaderKind);
 ManagedRuntimeContextEntryPoints resolveRuntimeContextEntryPoints(
   const ManagedModuleConfig &config);
+// Returns null when the app has no native views. That is not an error, so the last error stays.
+GetViewApiV1Fn resolveViewApiEntryPoint(const ManagedModuleConfig &config);
 std::wstring managedLoaderLastError();
 
 } // namespace expo::modules::dotnet

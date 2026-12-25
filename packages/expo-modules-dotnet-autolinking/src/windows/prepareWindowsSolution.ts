@@ -29,7 +29,7 @@ export async function prepareWindowsSolutionAsync(
   const outputDir = defaultGenerateOutputDir(appRoot);
   const adapterPackageRoot = findAdapterPackageRoot(appRoot);
   if (!check) {
-    generateAggregator(manifest, { outputDir, adapterPackageRoot });
+    generateAggregator(manifest, { outputDir, adapterPackageRoot, platform: 'windows' });
   }
 
   const solution = fs.readFileSync(solutionPath, 'utf8');

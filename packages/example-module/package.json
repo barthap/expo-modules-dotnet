@@ -6,9 +6,12 @@
   "main": "src/index.ts",
   "types": "src/index.ts",
   "peerDependencies": {
-    "expo-modules-dotnet": "*"
+    "expo-modules-dotnet": "*",
+    "react": "*",
+    "react-native": "*"
   },
   "devDependencies": {
+    "@types/react": "catalog:react-native-86",
     "expo-modules-dotnet": "workspace:*"
   }
 }

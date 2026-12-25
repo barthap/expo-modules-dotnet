@@ -12,6 +12,7 @@ import { assetSources } from './sources/asset';
 import { constantsSources } from './sources/constants';
 import { cryptoSources } from './sources/crypto';
 import { fileSystemSources } from './sources/fileSystem';
+import { nativeViewsModules } from './sources/nativeViews';
 
 // Both tabs read this list.
 export type DemoModule = Screen & { Interactive: ComponentType };
@@ -43,4 +44,5 @@ export const modules: DemoModule[] = [
     sections: sectionsOf('file-system', fileSystemSources),
     Interactive: FileSystemScreen,
   },
+  ...nativeViewsModules,
 ];

@@ -9,9 +9,12 @@
 
 #include <filesystem>
 #include <optional>
+#include <shared_mutex>
 #include <sstream>
 #include <stdexcept>
 #include <utility>
+
+#include "ManagedViews.h"
 
 namespace winrt::ExpoModulesDotnet {
 namespace {
@@ -181,7 +184,8 @@ std::optional<std::string> resolveNativeBuildVersion()
 } // namespace
 
 struct ExpoModulesDotnetInstaller::InstalledRuntime final
-  : std::enable_shared_from_this<ExpoModulesDotnetInstaller::InstalledRuntime> {
+  : expo::modules::dotnet::ManagedViewRuntime,
+    std::enable_shared_from_this<ExpoModulesDotnetInstaller::InstalledRuntime> {
   InstalledRuntime(std::unique_ptr<expo::dotnet::ReactNativeRuntimeConnector> connector,
                    expo_jsi_runtime_handle runtimeHandle,
                    expo::modules::dotnet::ManagedModuleConfig moduleConfig)
@@ -259,6 +263,22 @@ struct ExpoModulesDotnetInstaller::InstalledRuntime final
     return true;
   }
 
+  bool withManagedContext(const std::function<void(void *)> &body) override
+  {
+    // Teardown takes this lock exclusively, so the context stays valid while the body runs.
+    std::shared_lock<std::shared_mutex> lock(managedContextUse);
+    if (managedRuntimeContext == nullptr) {
+      return false;
+    }
+    body(managedRuntimeContext);
+    return true;
+  }
+
+  expo_jsi_runtime_handle jsiRuntimeHandle() const noexcept override
+  {
+    return runtimeHandle;
+  }
+
   bool isRegistered() const
   {
     std::lock_guard<std::mutex> lock(mutex);
@@ -300,6 +320,7 @@ struct ExpoModulesDotnetInstaller::InstalledRuntime final
     winrt::Microsoft::ReactNative::ReactNotificationSubscription subscriptionToRelease{nullptr};
 
     {
+      std::unique_lock<std::shared_mutex> contextLock(managedContextUse);
       std::lock_guard<std::mutex> lock(mutex);
       if (tornDown) {
         return;
@@ -331,6 +352,8 @@ struct ExpoModulesDotnetInstaller::InstalledRuntime final
   }
 
   mutable std::mutex mutex;
+  // Always taken before mutex.
+  std::shared_mutex managedContextUse;
   std::unique_ptr<expo::dotnet::ReactNativeRuntimeConnector> connector;
   expo_jsi_runtime_handle runtimeHandle = nullptr;
   expo::modules::dotnet::ManagedModuleConfig moduleConfig;
@@ -388,6 +411,7 @@ void ExpoModulesDotnetInstaller::Initialize(
     }
 
     installedRuntime->subscribeToInstanceDestroyed(reactContext.Notifications());
+    expo::modules::dotnet::publishViewRuntime(reactContext, installedRuntime, runtime);
 
     {
       std::lock_guard<std::mutex> lock(state->mutex);

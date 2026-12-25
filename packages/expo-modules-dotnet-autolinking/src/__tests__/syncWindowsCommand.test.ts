@@ -11,7 +11,7 @@ const solutionPath = path.join(appRoot, 'windows', 'App.sln');
 const projectPath = path.join(appRoot, 'windows', 'App', 'App.vcxproj');
 const packagePath = path.join(appRoot, 'windows', 'App.Package', 'App.Package.wapproj');
 const manifest: DotnetLinkingManifest = {
-  modules: [{ packageName: 'example-module', packageRoot: 'module', projects: [{ csprojPath: 'module/ExampleModule.csproj', assemblyName: 'ExampleModule' }] }],
+  modules: [{ packageName: 'example-module', packageRoot: 'module', projects: [{ csprojPath: 'module/ExampleModule.csproj', assemblyName: 'ExampleModule', views: [] }] }],
 };
 
 vi.mock('fs');
@@ -35,7 +35,7 @@ describe('registerSyncWindowsCommand', () => {
     await program.parseAsync(['sync-windows', '--sln', 'windows/App.sln', '--proj', 'windows/App/App.vcxproj'], { from: 'user' });
 
     expect(runReactNativeWindowsAutolink).toHaveBeenCalledWith({ appRoot, solutionPath, projectPath, check: false });
-    expect(generateAggregator).toHaveBeenCalledWith(manifest, { outputDir: path.join(appRoot, '.expo', 'dotnet'), adapterPackageRoot: 'adapter' });
+    expect(generateAggregator).toHaveBeenCalledWith(manifest, { outputDir: path.join(appRoot, '.expo', 'dotnet'), adapterPackageRoot: 'adapter', platform: 'windows' });
   });
 
   it('checks only the managed projection because RNW --check can report false drift', async () => {

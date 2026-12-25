@@ -11,7 +11,7 @@ const manifest: DotnetLinkingManifest = {
     {
       packageName: 'example-module',
       packageRoot: 'module',
-      projects: [{ csprojPath: path.resolve('module', 'ExampleModule.csproj'), assemblyName: 'ExampleModule' }],
+      projects: [{ csprojPath: path.resolve('module', 'ExampleModule.csproj'), assemblyName: 'ExampleModule', views: [] }],
     },
   ],
 };

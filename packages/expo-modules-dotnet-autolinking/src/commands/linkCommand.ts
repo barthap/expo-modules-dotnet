@@ -11,7 +11,7 @@ import {
   type LoaderMode,
 } from '../build';
 import { appConfigForPlatformAsync } from '../appConfig';
-import { generateAggregator } from '../codegen/generateAggregator';
+import { generateAggregator, hostTargetFramework } from '../codegen/generateAggregator';
 import { discoverDotnetManifestAsync, resolveAppRoot } from '../discovery';
 import { defaultGenerateOutputDir, findAdapterPackageRoot } from '../paths';
 import { stageArtifactsAsync, stageDestination, type StagePlatform } from '../stage';
@@ -58,7 +58,12 @@ export function registerLinkCommand(program: Command): void {
       // the staging folder unchanged.
       const appConfig = await appConfigForPlatformAsync(platform, appRoot, manifest);
 
-      const generateResult = generateAggregator(manifest, { outputDir, adapterPackageRoot });
+      const generateResult = generateAggregator(manifest, {
+        outputDir,
+        adapterPackageRoot,
+        platform,
+      });
+      const targetFramework = hostTargetFramework(manifest, platform);
       console.log(
         `Generated dotnet host: wrote ${formatCount(
           generateResult.writtenFiles.length,
@@ -71,6 +76,7 @@ export function registerLinkCommand(program: Command): void {
         mode,
         configuration,
         rid,
+        targetFramework,
         adapterPackageRoot: mode === 'nativeaot' ? adapterPackageRoot : undefined,
       });
       console.log(`Built dotnet host: mode ${mode}, configuration ${configuration}`);
@@ -79,7 +85,7 @@ export function registerLinkCommand(program: Command): void {
         platform,
         appRoot: destinationAppRoot,
         mode,
-        builtOutputDir: buildOutputDir({ csprojPath, mode, configuration, rid }),
+        builtOutputDir: buildOutputDir({ csprojPath, mode, configuration, rid, targetFramework }),
         appConfig,
       });
       const destination = stageDestination(platform, destinationAppRoot);

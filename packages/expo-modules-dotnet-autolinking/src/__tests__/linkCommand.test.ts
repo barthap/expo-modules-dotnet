@@ -32,6 +32,7 @@ vi.mock('../discovery', () => ({
 
 vi.mock('../codegen/generateAggregator', () => ({
   generateAggregator: vi.fn(() => generateResult),
+  hostTargetFramework: vi.fn(() => 'net10.0'),
 }));
 
 vi.mock('../build', () => ({
@@ -74,12 +75,17 @@ describe('registerLinkCommand', () => {
 
     expect(resolveAppRoot).toHaveBeenCalledWith(undefined);
     expect(discoverDotnetManifestAsync).toHaveBeenCalledWith(appRoot);
-    expect(generateAggregator).toHaveBeenCalledWith(manifest, { outputDir, adapterPackageRoot });
+    expect(generateAggregator).toHaveBeenCalledWith(manifest, {
+      outputDir,
+      adapterPackageRoot,
+      platform: 'macos',
+    });
     expect(runDotnetBuildAsync).toHaveBeenCalledWith({
       csprojPath,
       mode: 'hostfxr',
       configuration: 'Debug',
       rid: 'osx-arm64',
+      targetFramework: 'net10.0',
       adapterPackageRoot: undefined,
     });
     expect(buildOutputDir).toHaveBeenCalledWith({
@@ -87,6 +93,7 @@ describe('registerLinkCommand', () => {
       mode: 'hostfxr',
       configuration: 'Debug',
       rid: 'osx-arm64',
+      targetFramework: 'net10.0',
     });
     expect(stageArtifactsAsync).toHaveBeenCalledWith({
       platform: 'macos',
