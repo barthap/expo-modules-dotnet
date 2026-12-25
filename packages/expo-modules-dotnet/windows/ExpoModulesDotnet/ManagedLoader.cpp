@@ -18,10 +18,12 @@ constexpr const wchar_t *kManagedSubdirectory = L"Managed";
 constexpr const wchar_t *kLoaderMarkerFile = L"ExpoDotnetHost.loader";
 constexpr const char *kCreateRuntimeContextV3Symbol =
   "expo_dotnet_create_runtime_context_result_v3";
+constexpr const char *kGetViewApiV1Symbol = "expo_dotnet_get_view_api_v1";
 constexpr const char *kTeardownRuntimeContextSymbol = "expo_dotnet_teardown_runtime_context";
 constexpr const wchar_t *kEntryPointType =
   L"Expo.ModulesCore.Generated.EntryPoints, ExpoDotnetHost";
 constexpr const wchar_t *kCreateRuntimeContextV3Method = L"CreateRuntimeContextResultV3";
+constexpr const wchar_t *kGetViewApiV1Method = L"GetViewApiV1";
 constexpr const wchar_t *kTeardownRuntimeContextMethod = L"TeardownRuntimeContext";
 
 std::mutex g_errorMutex;
@@ -336,6 +338,16 @@ ManagedRuntimeContextEntryPoints resolveRuntimeContextEntryPoints(const ManagedM
     break;
   }
   return entryPoints;
+}
+
+GetViewApiV1Fn resolveViewApiEntryPoint(const ManagedModuleConfig &config)
+{
+  const auto previousError = managedLoaderLastError();
+  void *entryPoint = config.loaderKind == ManagedLoaderKind::NativeAot
+                       ? resolveNativeAotSymbol(config, kGetViewApiV1Symbol)
+                       : resolveHostFxrMethod(config, kGetViewApiV1Method);
+  setLastError(previousError);
+  return reinterpret_cast<GetViewApiV1Fn>(entryPoint);
 }
 
 std::wstring managedLoaderLastError()

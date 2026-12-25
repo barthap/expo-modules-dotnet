@@ -19,6 +19,7 @@ internal sealed record ExpoModuleModel(
     EquatableArray<ExpoFunctionModel> Functions,
     EquatableArray<ExpoPropertyModel> Properties,
     EquatableArray<ExpoSharedObjectClassModel> SharedObjectClasses,
+    EquatableArray<string> Views,
     EquatableArray<ExpoGeneratedRecordCodecModel> RecordCodecs,
     EquatableArray<ExpoGeneratedUnionCodecModel> UnionCodecs,
     EquatableArray<ExpoGeneratedTupleCodecModel> TupleCodecs,

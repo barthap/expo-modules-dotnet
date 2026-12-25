@@ -9,7 +9,7 @@
   </PropertyGroup>
   <!-- Standalone codegen entry point for the future hybrid install-time-generation migration. -->
   <Target Name="ExpoDotnetGenerate">
-    <Exec Command="node --no-warnings --eval &quot;$(ExpoDotnetAutolinkEval)&quot; generate --project-root &quot;$(ExpoDotnetAppRoot)&quot;"
+    <Exec Command="node --no-warnings --eval &quot;$(ExpoDotnetAutolinkEval)&quot; generate --platform windows --project-root &quot;$(ExpoDotnetAppRoot)&quot;"
           WorkingDirectory="$(ExpoDotnetAppRoot)" />
   </Target>
   <Target Name="ExpoDotnetLink" BeforeTargets="PrepareForBuild">

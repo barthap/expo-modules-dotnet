@@ -126,6 +126,7 @@ public sealed partial class ExpoModulesGenerator
         new EquatableArray<ExpoFunctionModel>(functions),
         new EquatableArray<ExpoPropertyModel>(properties),
         new EquatableArray<ExpoSharedObjectClassModel>(sharedObjectClasses),
+        GetModuleViews(typeSymbol),
         new EquatableArray<ExpoGeneratedRecordCodecModel>(codecs.Records),
         new EquatableArray<ExpoGeneratedUnionCodecModel>(codecs.Unions),
         new EquatableArray<ExpoGeneratedTupleCodecModel>(codecs.Tuples),

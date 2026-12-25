@@ -2,6 +2,8 @@ export interface DotnetProjectRef {
   /** Absolute path to the module's csproj file. */
   csprojPath: string;
   assemblyName: string;
+  /** The platforms for which the project declares native views. */
+  views: string[];
 }
 
 /** An upstream native-accessor file that this module can replace on Windows. */
@@ -37,7 +39,7 @@ export interface RawDotnetSubstitution {
 }
 
 export interface RawDotnetConfig {
-  projects?: { path: string; assemblyName?: string }[];
+  projects?: { path: string; assemblyName?: string; views?: string[] }[];
   substitutions?: RawDotnetSubstitution[];
   appConfig?: boolean;
 }

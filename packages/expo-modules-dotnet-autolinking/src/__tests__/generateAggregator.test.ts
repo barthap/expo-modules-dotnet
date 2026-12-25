@@ -56,12 +56,12 @@ function makeFixture(): {
         {
           packageName: 'a-module',
           packageRoot: moduleARoot,
-          projects: [{ csprojPath: moduleAProject, assemblyName: 'A' }],
+          projects: [{ csprojPath: moduleAProject, assemblyName: 'A', views: [] }],
         },
         {
           packageName: 'b-module',
           packageRoot: moduleBRoot,
-          projects: [{ csprojPath: moduleBProject, assemblyName: 'B' }],
+          projects: [{ csprojPath: moduleBProject, assemblyName: 'B', views: [] }],
         },
       ],
     },
@@ -347,6 +347,43 @@ describe('generateAggregator', () => {
     const provider = readGenerated(outputDir, 'LinkedExpoModulesProvider.g.cs');
     expect(provider).toContain('public static void Register(DotnetRuntimeContext context)');
     expect(provider).not.toMatch(/ExpoModulesProvider_.*\.Register\(context\);/);
+  });
+
+  it('links native views only for a platform that has them', () => {
+    const { manifest, outputDir, adapterPackageRoot } = makeFixture();
+    const read = () =>
+      Object.fromEntries(
+        generatedFiles.map((file) => [file, fs.readFileSync(path.join(outputDir, file), 'utf8')])
+      );
+    generateAggregator(manifest, { outputDir, adapterPackageRoot, platform: 'windows' });
+    const withoutViews = read();
+
+    writeCsproj(
+      adapterPackageRoot,
+      'managed/packages/Expo.ModulesCore.Views/Expo.ModulesCore.Views.csproj'
+    );
+    writeCsproj(
+      adapterPackageRoot,
+      'managed/packages/Expo.ModulesCore.Windows/Expo.ModulesCore.Windows.csproj'
+    );
+    manifest.modules[0].projects[0].views = ['windows'];
+    generateAggregator(manifest, { outputDir, adapterPackageRoot, platform: 'macos' });
+    expect(read()).toEqual(withoutViews);
+
+    generateAggregator(manifest, { outputDir, adapterPackageRoot, platform: 'windows' });
+    const withViews = read();
+    expect(withViews['ExpoDotnetHost.csproj']).toContain(
+      '<TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>'
+    );
+    expect(withViews['ExpoDotnetHost.csproj']).toContain('Expo.ModulesCore.Windows.csproj');
+    expect(withViews['LinkedExpoModulesProvider.g.cs']).toContain(
+      'ExpoModulesProvider_A.RegisterViews(registry);'
+    );
+    expect(withViews['LinkedExpoModulesProvider.g.cs']).not.toContain(
+      'ExpoModulesProvider_B.RegisterViews'
+    );
+    expect(withViews['EntryPoints.g.cs']).toContain('expo_dotnet_get_view_api_v1');
+    expect(withoutViews['EntryPoints.g.cs']).not.toContain('expo_dotnet_get_view_api_v1');
   });
 
   it('skips unchanged files on a second run', () => {

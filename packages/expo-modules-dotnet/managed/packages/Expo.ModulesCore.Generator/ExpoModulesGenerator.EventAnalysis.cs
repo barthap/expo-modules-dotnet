@@ -81,7 +81,7 @@ public sealed partial class ExpoModulesGenerator
         property.ContainingType is not INamedTypeSymbol type ||
         type.GetAttributes().Any(attribute =>
             attribute.AttributeClass?.ToDisplayString() is
-                ExpoModuleAttributeMetadataName or ExpoSharedObjectAttributeMetadataName))
+                ExpoModuleAttributeMetadataName or ExpoSharedObjectAttributeMetadataName or ExpoViewAttributeMetadataName))
     {
       return null;
     }

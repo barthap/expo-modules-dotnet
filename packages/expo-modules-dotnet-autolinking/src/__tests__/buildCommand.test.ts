@@ -27,6 +27,7 @@ vi.mock('../build', () => ({
     platform === 'macos' || platform === 'windows' ? 'hostfxr' : 'nativeaot'
   ),
   defaultRid: vi.fn((platform: string) => `${platform}-rid`),
+  readHostTargetFramework: vi.fn(() => 'net10.0'),
   runDotnetBuildAsync: vi.fn(async () => {}),
 }));
 
@@ -63,6 +64,7 @@ describe('registerBuildCommand', () => {
       mode: 'hostfxr',
       configuration: 'Debug',
       rid: undefined,
+      targetFramework: 'net10.0',
       adapterPackageRoot: undefined,
     });
   });
@@ -85,6 +87,7 @@ describe('registerBuildCommand', () => {
       mode: 'nativeaot',
       configuration: 'Release',
       rid: 'ios-rid',
+      targetFramework: 'net10.0',
       adapterPackageRoot,
     });
   });
@@ -126,6 +129,7 @@ describe('registerBuildCommand', () => {
       mode: 'nativeaot',
       configuration: 'RelWithDebInfo',
       rid: 'android-arm64',
+      targetFramework: 'net10.0',
       adapterPackageRoot,
     });
   });
@@ -147,6 +151,7 @@ describe('registerBuildCommand', () => {
       mode: 'hostfxr',
       configuration: 'Release',
       rid: undefined,
+      targetFramework: 'net10.0',
       adapterPackageRoot: undefined,
     });
   });

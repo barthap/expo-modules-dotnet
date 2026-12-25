@@ -372,4 +372,13 @@ internal static class ExpoModulesDiagnostics
       defaultSeverity: DiagnosticSeverity.Error,
       isEnabledByDefault: true
   );
+
+  public static readonly DiagnosticDescriptor InvalidView = new(
+      id: "EXPOJSI042",
+      title: "Invalid Expo view",
+      messageFormat: "Expo view '{0}' is invalid: {1}",
+      category: "Expo.ModulesCore",
+      defaultSeverity: DiagnosticSeverity.Error,
+      isEnabledByDefault: true
+  );
 }

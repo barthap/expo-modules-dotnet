@@ -9,5 +9,6 @@
     <InternalsVisibleTo Include="Expo.JSI.Tests" />
     <InternalsVisibleTo Include="Expo.ModulesCore.Tests" />
     <InternalsVisibleTo Include="Expo.ModulesCore.Testing" />
+    <InternalsVisibleTo Include="Expo.ModulesCore.Views" />
   </ItemGroup>
 </Project>

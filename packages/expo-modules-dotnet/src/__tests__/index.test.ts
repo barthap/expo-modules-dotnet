@@ -15,6 +15,11 @@ vi.mock('react-native', () => ({
   },
 }));
 
+// The registry is React Native source with Flow types, which the test runner cannot parse.
+vi.mock('react-native/Libraries/NativeComponent/NativeComponentRegistry', () => ({
+  get: vi.fn((name: string) => name),
+}));
+
 describe('requireDotnetModule', () => {
   beforeEach(() => {
     vi.resetModules();

@@ -68,7 +68,7 @@ export default function App() {
         <TabBar platform={Platform.OS} tab={tab} onChange={changeTab} />
         {tab === 'tests' ? (
           <ScreenList
-            screens={modules}
+            screens={modules.filter((screen) => screen.sections.length > 0)}
             focusedId={closedId}
             position={listPosition}
             snapshot={snapshot}

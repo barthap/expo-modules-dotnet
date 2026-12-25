@@ -38,6 +38,7 @@ describe('buildDotnetManifest', () => {
             {
               csprojPath: path.join(root, csprojRel),
               assemblyName: 'ExampleModule',
+              views: [],
             },
           ],
           substitutions: [],
@@ -66,8 +67,27 @@ describe('buildDotnetManifest', () => {
       {
         csprojPath: path.join(root, csprojRel),
         assemblyName: 'CustomNativeAssembly',
+        views: [],
       },
     ]);
+  });
+
+  it('keeps the view platforms and rejects an unsupported one', () => {
+    const build = (views: string[]) => {
+      const root = makeTempRoot();
+      const csprojRel = 'dotnet/First/First.csproj';
+      makePackage(root, csprojRel);
+      return buildDotnetManifest([
+        {
+          packageName: 'first-module',
+          packageRoot: root,
+          dotnetConfig: { projects: [{ path: csprojRel, views }] },
+        },
+      ]);
+    };
+
+    expect(build(['windows']).modules[0]?.projects[0]?.views).toEqual(['windows']);
+    expect(() => build(['macos'])).toThrow(/first-module.*Only "windows" is supported/);
   });
 
   it('skips packages without dotnet config', () => {

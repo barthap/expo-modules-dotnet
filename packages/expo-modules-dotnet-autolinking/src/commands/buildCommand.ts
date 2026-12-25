@@ -7,6 +7,7 @@ import {
   defaultConfiguration,
   defaultLoaderMode,
   defaultRid,
+  readHostTargetFramework,
   runDotnetBuildAsync,
   type LoaderMode,
 } from '../build';
@@ -59,6 +60,7 @@ export function registerBuildCommand(program: Command): void {
         mode,
         configuration,
         rid,
+        targetFramework: readHostTargetFramework(csprojPath),
         adapterPackageRoot: mode === 'nativeaot' ? findAdapterPackageRoot(appRoot) : undefined,
       });
     });

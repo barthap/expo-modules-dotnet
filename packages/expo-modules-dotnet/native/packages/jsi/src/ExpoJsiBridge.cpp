@@ -3225,6 +3225,12 @@ expo_jsi_value_handle createOwnedValueHandle(expo_jsi_runtime_handle runtime, js
   return ValueHandle::owned(runtime->stateRef(), std::move(value)).release();
 }
 
+jsi::Value takeOwnedValueHandle(jsi::Runtime &runtime, expo_jsi_value_handle value)
+{
+  const std::unique_ptr<ValueHandle> handle(value);
+  return handle != nullptr ? jsi::Value(runtime, handle->value()) : jsi::Value::undefined();
+}
+
 const expo_jsi_api *api()
 {
   return &kApi;

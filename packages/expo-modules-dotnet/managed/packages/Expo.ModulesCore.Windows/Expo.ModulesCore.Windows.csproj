@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../Expo.JSI/Expo.JSI.csproj" />
+    <ProjectReference Include="../Expo.ModulesCore/Expo.ModulesCore.csproj" />
+    <ProjectReference Include="../Expo.ModulesCore.Views/Expo.ModulesCore.Views.csproj" />
+  </ItemGroup>
+
+  <!-- Only the C# projections. The app gets the Windows App SDK runtime from React Native Windows. -->
+  <ItemGroup>
+    <PackageReference Include="Microsoft.WindowsAppSDK.WinUI" Version="1.8.260505002" ExcludeAssets="build;buildTransitive;native" />
+    <PackageReference Include="Microsoft.WindowsAppSDK.InteractiveExperiences" Version="1.8.260430001" ExcludeAssets="build;buildTransitive;native" />
+    <PackageReference Include="Microsoft.WindowsAppSDK.Foundation" Version="1.8.260505001" ExcludeAssets="build;buildTransitive;native" />
+  </ItemGroup>
+</Project>

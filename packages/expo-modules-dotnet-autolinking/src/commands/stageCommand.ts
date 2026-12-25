@@ -7,6 +7,7 @@ import {
   defaultConfiguration,
   defaultLoaderMode,
   defaultRid,
+  readHostTargetFramework,
   type LoaderMode,
 } from '../build';
 import { appConfigForPlatformAsync } from '../appConfig';
@@ -62,7 +63,13 @@ export function registerStageCommand(program: Command): void {
         platform,
         appRoot: destinationAppRoot,
         mode,
-        builtOutputDir: buildOutputDir({ csprojPath, mode, configuration, rid }),
+        builtOutputDir: buildOutputDir({
+          csprojPath,
+          mode,
+          configuration,
+          rid,
+          targetFramework: readHostTargetFramework(csprojPath),
+        }),
         appConfig,
       });
       const destination = stageDestination(platform, destinationAppRoot);

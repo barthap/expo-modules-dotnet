@@ -13,7 +13,9 @@
   </ItemGroup>
 
   <PropertyGroup>
-    <TargetFramework>net10.0</TargetFramework>
+    <!-- The Windows build adds the native views. Other hosts restore only the portable build. -->
+    <TargetFrameworks>net10.0</TargetFrameworks>
+    <TargetFrameworks Condition="$([MSBuild]::IsOSPlatform('Windows'))">net10.0;net10.0-windows10.0.19041.0</TargetFrameworks>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
@@ -25,5 +27,18 @@
   <PropertyGroup Condition="'$(PublishAot)' == 'true'">
     <NativeLib>Shared</NativeLib>
   </PropertyGroup>
+
+  <PropertyGroup>
+    <HasWindowsViews Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'windows'">true</HasWindowsViews>
+  </PropertyGroup>
+
+  <ItemGroup Condition="'$(HasWindowsViews)' == 'true'">
+    <ProjectReference Include="../../../expo-modules-dotnet/managed/packages/Expo.ModulesCore.Views/Expo.ModulesCore.Views.csproj" />
+    <ProjectReference Include="../../../expo-modules-dotnet/managed/packages/Expo.ModulesCore.Windows/Expo.ModulesCore.Windows.csproj" />
+  </ItemGroup>
+
+  <ItemGroup Condition="'$(HasWindowsViews)' != 'true'">
+    <Compile Remove="Windows/**" />
+  </ItemGroup>
 
 </Project>

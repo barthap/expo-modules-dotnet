@@ -10,6 +10,8 @@ export interface BuildOptions {
   configuration: string;
   rid?: string;
   androidNdkClangPath?: string;
+  /** The target framework of the generated host. The default is net10.0. */
+  targetFramework?: string;
 }
 
 const xcodeEnvVarsToStrip = [
@@ -178,7 +180,7 @@ export function buildOutputDir(options: BuildOptions): string {
     path.dirname(options.csprojPath),
     'bin',
     options.configuration,
-    'net10.0'
+    options.targetFramework ?? 'net10.0'
   );
 
   if (options.mode === 'hostfxr') {
@@ -192,15 +194,30 @@ export function buildOutputDir(options: BuildOptions): string {
   return path.join(outputDir, options.rid, 'publish');
 }
 
+/** Reads the target framework of a generated host project. */
+export function readHostTargetFramework(csprojPath: string): string {
+  const match = /<TargetFramework>([^<]+)<\/TargetFramework>/.exec(
+    fs.readFileSync(csprojPath, 'utf8')
+  );
+  if (match === null) {
+    throw new Error(
+      `[expo-modules-dotnet-autolinking] ${csprojPath} has no target framework. Run generate again.`
+    );
+  }
+  return match[1];
+}
+
 export function nativeAotCleanDirs(options: {
   csprojPath: string;
   configuration: string;
   rid: string;
+  targetFramework?: string;
 }): string[] {
+  const targetFramework = options.targetFramework ?? 'net10.0';
   const projectRoot = path.dirname(options.csprojPath);
   return [
-    path.join(projectRoot, 'obj', options.configuration, 'net10.0', options.rid),
-    path.join(projectRoot, 'bin', options.configuration, 'net10.0', options.rid),
+    path.join(projectRoot, 'obj', options.configuration, targetFramework, options.rid),
+    path.join(projectRoot, 'bin', options.configuration, targetFramework, options.rid),
   ];
 }
 
@@ -235,6 +252,7 @@ export async function runDotnetBuildAsync(
         csprojPath: options.csprojPath,
         configuration: options.configuration,
         rid: options.rid,
+        targetFramework: options.targetFramework,
       }).map((directory) => fs.promises.rm(directory, { recursive: true, force: true }))
     );
   }
