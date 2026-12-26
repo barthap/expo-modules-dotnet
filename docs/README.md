@@ -63,8 +63,9 @@ exception rules.
   example apps. It owns the example C# module source, JavaScript facade,
   dotnet autolinking metadata, and its `ExampleModule.Tests` behavior tests.
 - `apps/demo-app/` is the demo app for Android, iOS, macOS, and Windows on
-  Expo SDK 54 and React Native 0.81. It has checks and interactive screens.
-  `docs/specs/demo-app.md` describes it.
+  Expo SDK 54 and React Native 0.81. It has checks and interactive screens. It
+  also checks `expo-crypto-dotnet` on Android. `docs/specs/demo-app.md`
+  describes it.
 - `apps/mobile-app/` checks the bridge on iOS and Android with the newest React
   Native version that the repo uses. It loads with NativeAOT.
 - `apps/hermes-console-app/` is the reusable headless Hermes integration

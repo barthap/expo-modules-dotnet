@@ -1790,6 +1790,17 @@ mobile platforms. NativeAOT constraints that affect module authors:
   NativeAOT builds (see the csproj snippet in `## Get started`); only its generator
   output participates in the AOT-published binary.
 
+.NET cryptography and HTTPS with `HttpClient` work on Android with no setup in
+the module or the app. The adapter initializes the library, and it brings the
+Java classes and the R8 rule.
+
+HTTPS on Android uses the trust rules of .NET, not those of the app. It also
+trusts certificate authorities that the user of the device added, and it ignores
+the network security configuration of the app, with its trust anchors and pins.
+A module that needs stricter rules must check the certificate itself, for
+example with `SslOptions.RemoteCertificateValidationCallback` of
+`SocketsHttpHandler`.
+
 See the root `README.md`'s "Platform support" section and
 `docs/specs/runtime-and-abi.md` for how HostFXR and NativeAOT loaders differ.
 
@@ -1923,13 +1934,21 @@ provide the native testhost.
   `<appRoot>/ios/Managed/libExpoDotnetHost.dylib`. **Android staging**:
   `stage --platform android` copies to
   `<appRoot>/android/app/src/main/jniLibs/arm64-v8a/libExpoDotnetHost.so`.
-  Mobile NativeAOT staging does not stage `nethost` or managed `.dll` files.
+  The Android folder also gets the .NET cryptography jar,
+  `libSystem.Security.Cryptography.Native.Android.jar`. Mobile NativeAOT staging
+  does not stage `nethost` or managed `.dll` files.
 - **Desktop staging**: `stage --platform macos` and `stage --platform windows`
   copy into `<appRoot>/macos/Managed` and `<appRoot>/windows/Managed`. A HostFXR
   build stages the managed assemblies, the runtime config, the deps file and
   the platform `nethost` library. A NativeAOT build stages the single native
   library. Both also write an `ExpoDotnetHost.loader` file that records which
   loader the packaged app uses.
+- **`Failed to initialize .NET cryptography` on Android**: the Android adapter
+  gives this error when it cannot set up the .NET cryptography library. An error
+  with a symbol name, such as `expo_dotnet_initialize_android_crypto`, means
+  that the staged host is outdated. Run the link command or a full app build. An
+  error with `ClassNotFoundException` means that the app lacks the jar, or that
+  a build step removed the classes.
 - **Android NativeAOT publish fails looking for the NDK**: set
   `ANDROID_NDK_HOME` (or ensure an NDK is discoverable under `ANDROID_HOME`/
   `ANDROID_SDK_ROOT`).

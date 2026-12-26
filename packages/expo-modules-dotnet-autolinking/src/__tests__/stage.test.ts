@@ -324,6 +324,14 @@ describe('stageArtifactsAsync', () => {
 
     await writeFileAsync(path.join(builtOutputDir, 'ExpoDotnetHost.so'), 'native');
     await writeFileAsync(path.join(builtOutputDir, 'ExpoDotnetHost.dll'), 'managed');
+    await writeFileAsync(
+      path.join(builtOutputDir, 'libSystem.Security.Cryptography.Native.Android.jar'),
+      'jar'
+    );
+    await writeFileAsync(
+      path.join(builtOutputDir, 'libSystem.Security.Cryptography.Native.Android.dex'),
+      'dex'
+    );
     await writeFileAsync(path.join(destination, 'stale.so'), 'old');
     await writeFileAsync(path.join(destination, '.gitkeep'), '');
 
@@ -337,17 +345,40 @@ describe('stageArtifactsAsync', () => {
       },
     });
 
-    expect(result.staged.sort()).toEqual(['ExpoDotnetHost.loader', 'libExpoDotnetHost.so']);
+    expect(result.staged.sort()).toEqual([
+      'ExpoDotnetHost.loader',
+      'libExpoDotnetHost.so',
+      'libSystem.Security.Cryptography.Native.Android.jar',
+    ]);
     expect(result.skipped).toEqual([]);
     await expect(sortedDirectoryEntriesAsync(destination)).resolves.toEqual([
       '.gitkeep',
       'ExpoDotnetHost.loader',
       'libExpoDotnetHost.so',
+      'libSystem.Security.Cryptography.Native.Android.jar',
     ]);
     await expect(pathExistsAsync(path.join(destination, 'stale.so'))).resolves.toBe(false);
     await expect(fs.readFile(path.join(destination, 'libExpoDotnetHost.so'), 'utf8')).resolves.toBe(
       'native'
     );
+    await expect(
+      fs.readFile(
+        path.join(destination, 'libSystem.Security.Cryptography.Native.Android.jar'),
+        'utf8'
+      )
+    ).resolves.toBe('jar');
+  });
+
+  it('fails when the Android publish folder has no cryptography jar', async () => {
+    const root = await makeTempRootAsync();
+    const appRoot = path.join(root, 'app');
+    const builtOutputDir = path.join(root, 'publish');
+
+    await writeFileAsync(path.join(builtOutputDir, 'ExpoDotnetHost.so'), 'native');
+
+    await expect(
+      stageArtifactsAsync({ platform: 'android', appRoot, mode: 'nativeaot', builtOutputDir })
+    ).rejects.toThrow('libSystem.Security.Cryptography.Native.Android.jar');
   });
 
   it('does not run install_name_tool for macOS or Windows NativeAOT staging', async () => {

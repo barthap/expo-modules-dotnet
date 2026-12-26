@@ -32,6 +32,7 @@ interface StageFile {
 
 const preservedDestinationFiles = new Set(['.gitkeep', '.gitignore']);
 const loaderMarkerBasename = 'ExpoDotnetHost.loader';
+const androidCryptoJarBasename = 'libSystem.Security.Cryptography.Native.Android.jar';
 
 export function stageDestination(platform: StagePlatform, appRoot: string): string {
   switch (platform) {
@@ -163,13 +164,23 @@ async function hostfxrStageFilesAsync(options: StageOptions): Promise<StageFile[
 
 function nativeAotStageFiles(options: StageOptions): StageFile[] {
   const nativeLibrary = nativeAotLibraryNames(options.platform);
-
-  return [
+  const stageFiles: StageFile[] = [
     {
       source: path.join(options.builtOutputDir, nativeLibrary.source),
       basename: nativeLibrary.basename,
     },
   ];
+
+  if (options.platform === 'android') {
+    // The publish folder has the jar of the same runtime package as the native library.
+    // @ref docs/specs/dotnet-autolinking.md "Android Apps Contain The .NET Cryptography Classes"
+    stageFiles.push({
+      source: path.join(options.builtOutputDir, androidCryptoJarBasename),
+      basename: androidCryptoJarBasename,
+    });
+  }
+
+  return stageFiles;
 }
 
 function nativeAotLibraryNames(platform: StagePlatform): { source: string; basename: string } {

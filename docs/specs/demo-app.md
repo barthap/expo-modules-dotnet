@@ -90,7 +90,10 @@ shows at one level what the app covers.
 Each section SHALL say whether upstream Expo or .NET answers its calls. A
 platform file SHALL import only packages whose native module exists on that
 platform. On macOS, asset, constants, crypto, and file system SHALL have one
-section for upstream Expo and one for .NET, because both run there. On Windows,
+section for upstream Expo and one for .NET, because both run there. On Android,
+crypto SHALL have both sections too: .NET cryptography needs its own setup on
+Android (`### Requirement: Android Adapter Initializes .NET Cryptography` in
+`runtime-and-abi.md`), and only a call of the .NET module tests it. On Windows,
 the sections that use an upstream API through a substitution SHALL check that
 .NET answers. A valid result is not enough: the expo-desktop asset stub
 returns one too.
@@ -107,6 +110,12 @@ and the invalid type `!`. `expo-asset-dotnet` rejects the type
 expo-desktop stub returns every `file:` URI unchanged, so the check fails with
 the stub. The Windows constants source check compares the session ID of
 upstream `expo-constants` with the one of `expo-constants-dotnet`.
+
+#### Scenario: .NET cryptography on Android
+- **GIVEN** the Android app
+- **WHEN** "Run all" ends
+- **THEN** the crypto entry SHALL show results for `expo-crypto` and for
+  `expo-crypto-dotnet`
 
 #### Scenario: Substitution is missing on Windows
 - **GIVEN** the Windows app is bundled without the `expo-asset` substitution
@@ -145,7 +154,8 @@ after the screen closed, changes nothing.
 
 An interactive screen SHALL say whether upstream Expo or .NET answers its calls,
 with the labels of the check sections. On macOS, the asset, constants, crypto,
-and file system screens SHALL have a control that selects the source. A new
+and file system screens SHALL have a control that selects the source. On
+Android, the crypto screen SHALL have it too. A new
 source SHALL remove the results of the old one from the screen.
 
 The checks and the interactive screen read the same platform file

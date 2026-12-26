@@ -28,8 +28,9 @@ The native build hooks run `expo-modules-dotnet-autolinking link` automatically:
   stages `ios/Managed/libExpoDotnetHost.dylib`, and copies it into the app
   bundle `Frameworks/` directory.
 - Android: the adapter's Gradle project registers `expoDotnetLink`, which runs
-  before `:app:preBuild`, publishes for `android-arm64`, and stages
-  `android/app/src/main/jniLibs/arm64-v8a/libExpoDotnetHost.so`.
+  before its own `preBuild` task and publishes for `android-arm64`. It stages
+  `libExpoDotnetHost.so` and the .NET cryptography jar in
+  `android/app/src/main/jniLibs/arm64-v8a/`.
 
 Prerequisites: the .NET 10 SDK. No .NET workload is necessary.
 

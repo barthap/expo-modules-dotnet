@@ -174,12 +174,13 @@ NOT be loaded into one app.
 `stage` SHALL copy the artifacts each platform loader expects into app-owned
 locations: managed assemblies, runtime config, deps file, and platform
 `nethost` runtime library for hostfxr platforms; the single native library for
-nativeaot platforms. Desktop staging SHALL also write an
-`ExpoDotnetHost.loader` marker containing the staged loader mode so packaged
-apps can select HostFXR or NativeAOT without relying on shell environment
-propagation. Environment variables MAY override the staged marker for local
-debugging. For `windows` and `macos`, staging also writes `app.config` when a
-resolved module declares `dotnet.appConfig`
+nativeaot platforms, and for `android` also the .NET cryptography jar
+(`### Requirement: Android Apps Contain The .NET Cryptography Classes`).
+Desktop staging SHALL also write an `ExpoDotnetHost.loader` marker containing
+the staged loader mode so packaged apps can select HostFXR or NativeAOT without
+relying on shell environment propagation. Environment variables MAY override
+the staged marker for local debugging. For `windows` and `macos`, staging also
+writes `app.config` when a resolved module declares `dotnet.appConfig`
 (`### Requirement: Staging Writes The App Config For Modules That Declare It`).
 Staging SHALL skip byte-identical files.
 
@@ -272,16 +273,77 @@ build hooks.
 - **THEN** it SHALL fail with an error naming the Android NDK discovery
   environment variables
 
+### Requirement: Android Hosts Export The .NET Cryptography Init
+
+For NativeAOT and an `android-*` runtime identifier, the generated
+`ExpoDotnetHost.csproj` SHALL export `expo_dotnet_initialize_android_crypto` as
+an alias of `AndroidCryptoNative_InitLibraryOnLoad`, and
+`Java_net_dot_android_crypto_DotnetProxyTrustManager_verifyRemoteCertificate`
+by its own name. The link SHALL fail with an error that names the symbol when
+the .NET runtime package has no such function. Other platforms SHALL NOT get
+these arguments.
+
+The alias is necessary. The init function has hidden visibility in the static
+library, so an export by its own name has no effect and gives no error. The
+function is not a public .NET API, so a .NET update can rename it, and the link
+step is the first place that can report this.
+
+The export is unconditional. It costs about 46 KB in the stripped library of an
+app that uses no cryptography, and 11 KB compressed. A conditional export would
+hide an outdated host from the adapter.
+
+#### Scenario: Android host
+- **GIVEN** `build --platform android`
+- **WHEN** the dynamic symbols of `ExpoDotnetHost.so` are listed
+- **THEN** both names SHALL be in the list, also when no module uses
+  cryptography
+
+#### Scenario: .NET renames a function
+- **GIVEN** a runtime package without one of the two functions
+- **WHEN** the host is linked
+- **THEN** the link SHALL fail, and the error SHALL name the function
+
+### Requirement: Android Apps Contain The .NET Cryptography Classes
+
+`stage --platform android` SHALL copy
+`libSystem.Security.Cryptography.Native.Android.jar` from the publish folder into
+the staging folder, next to the host. The Android adapter SHALL add the staged
+jar to the runtime classpath of the app, with a dependency on the
+`expoDotnetLink` task. It SHALL ship a consumer R8 rule that keeps the package
+`net.dot.android.crypto` with all members.
+
+`dotnet publish` takes the jar and the native library from the same runtime
+package. A copy of the jar in this repository, or a version number in Gradle,
+could differ from the host. The keep rule is necessary, because only native code
+uses these classes, by name. R8 removes them without it.
+
+#### Scenario: Clean Android build
+- **GIVEN** an Android project with an empty staging folder
+- **WHEN** Gradle builds the app
+- **THEN** the link task SHALL run before the tasks that read the jar
+- **AND** the app SHALL contain the three classes
+
+#### Scenario: Release build with R8
+- **GIVEN** a release build with minification
+- **WHEN** a module uses cryptography and HTTPS
+- **THEN** both SHALL work with no R8 rule in the app
+
+#### Scenario: Publish folder without the jar
+- **GIVEN** a publish folder that does not contain the jar
+- **WHEN** `stage --platform android` runs
+- **THEN** it SHALL fail with an error that names the file
+
 ### Requirement: Mobile Staging Destinations Are Loader-Owned
 `stage --platform ios` SHALL copy only the native library
 `ExpoDotnetHost.dylib` as `<appRoot>/ios/Managed/libExpoDotnetHost.dylib` and
 SHALL set its install name to `@rpath/libExpoDotnetHost.dylib` with
 `install_name_tool -id`. `stage --platform android` SHALL copy
 `ExpoDotnetHost.so` to
-`<appRoot>/android/app/src/main/jniLibs/arm64-v8a/libExpoDotnetHost.so`.
-NativeAOT staging SHALL NOT stage `nethost` or managed `.dll` files. Mobile
-staging SHALL remove stale files and skip byte-identical files consistently
-with desktop staging.
+`<appRoot>/android/app/src/main/jniLibs/arm64-v8a/libExpoDotnetHost.so`, and the
+.NET cryptography jar into the same folder. The Android build packages only the
+`.so` files of that folder as native libraries. NativeAOT staging SHALL NOT
+stage `nethost` or managed `.dll` files. Mobile staging SHALL remove stale
+files and skip byte-identical files consistently with desktop staging.
 
 #### Scenario: iOS staging
 - **GIVEN** `link --platform ios --project-root apps/mobile-app`
@@ -646,10 +708,10 @@ resolved from the Gradle project layout and SHALL NOT use hardcoded machine
 paths. The task SHALL declare the loader-owned
 `android/app/src/main/jniLibs/arm64-v8a` staging directory as an output and
 run before every application `merge*JniLibFolders` and `merge*NativeLibs` task
-that consumes that directory. Loader selection SHALL come from a Gradle
-property or the `EXPO_DOTNET_LOADER` environment variable, and build
-configuration SHALL map from the Gradle build type to the CLI `--configuration`
-value.
+that consumes that directory. It SHALL also run before the tasks that read the
+staged jar. Loader selection SHALL come from a Gradle property or the
+`EXPO_DOTNET_LOADER` environment variable, and build configuration SHALL map
+from the Gradle build type to the CLI `--configuration` value.
 
 #### Scenario: Gradle build stages the aggregator
 - **GIVEN** `./gradlew :app:assembleDebug` runs in `apps/mobile-app/android`
@@ -675,9 +737,10 @@ The iOS installer SHALL `dlopen` `libExpoDotnetHost.dylib` from the app
 bundle `Frameworks` directory with `RTLD_NOW | RTLD_GLOBAL` before resolving
 entry point symbols, and MAY fall back to `dlsym(RTLD_DEFAULT, ...)` for
 compatibility. iOS loader errors SHALL reference the autolinking CLI. The
-Android loader SHALL load `ExpoDotnetHost` through SoLoader, and its C++
-fallback SHALL `dlopen` `libExpoDotnetHost.so`. Mobile loaders SHALL resolve
-the generated `expo_dotnet_create_runtime_context_result_v3` and
+Android adapter SHALL open `libExpoDotnetHost.so` from C++ with `dlopen`, and
+Kotlin SHALL NOT load it, so that a missing or outdated host gives an error
+through `getLastError()`. Mobile loaders SHALL resolve the generated
+`expo_dotnet_create_runtime_context_result_v3` and
 `expo_dotnet_teardown_runtime_context` symbols from the generated aggregator.
 If the structured create-runtime-context symbol or HostFXR method cannot be
 resolved, loaders SHALL fail with a diagnostic that tells the developer to
