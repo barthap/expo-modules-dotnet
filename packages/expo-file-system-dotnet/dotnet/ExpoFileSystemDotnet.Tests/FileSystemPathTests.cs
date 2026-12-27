@@ -79,6 +79,8 @@ public sealed class FileSystemPathTests
     var dirError = Assert.Throws<InvalidTypeDirectoryException>(() => NewDirectory(filePath).Delete());
     Assert.Equal("ERR_INVALID_TYPE_DIRECTORY", dirError.Code);
     Assert.Equal("A file with the same name already exists in the directory location", dirError.Message);
+    Assert.Throws<InvalidTypeFileException>(() => NewFile(dirPath).Rename("x"));
+    Assert.Throws<InvalidTypeDirectoryException>(() => NewDirectory(filePath).Rename("x"));
     Assert.True(Directory.Exists(dirPath));
     Assert.True(File.Exists(filePath));
     Assert.False(NewFile(dirPath).Exists);
@@ -289,6 +291,23 @@ public sealed class FileSystemPathTests
 
     NewFile(file).Delete();
     NewDirectory(Path.Combine(temp.Path, "d")).Delete();
+
+    Assert.Empty(Directory.GetFileSystemEntries(temp.Path));
+  }
+
+  [Fact]
+  public void DeleteRemovesReadOnlyFilesOnANetworkShare()
+  {
+    Assert.SkipUnless(OperatingSystem.IsWindows(), "Only Windows has UNC paths.");
+    using var platform = PlatformScope.Supported();
+    using var temp = new TemporaryDirectory();
+    var root = Path.GetPathRoot(temp.Path)!;
+    // The administrative share of the local drive.
+    var share = $@"\\localhost\{root[0]}$\{temp.Path[root.Length..]}";
+    Assert.SkipUnless(Directory.Exists(share), "The administrative share needs administrator rights.");
+    WriteReadOnly(Path.Combine(temp.Path, "d", "b.txt"));
+
+    NewDirectory(Path.Combine(share, "d")).Delete();
 
     Assert.Empty(Directory.GetFileSystemEntries(temp.Path));
   }

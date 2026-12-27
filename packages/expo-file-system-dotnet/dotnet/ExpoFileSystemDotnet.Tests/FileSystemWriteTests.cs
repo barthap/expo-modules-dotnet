@@ -110,4 +110,20 @@ public sealed class FileSystemWriteTests
     await Assert.ThrowsAsync<MissingPermissionException>(() => bundled.Write(Text("x")));
     Assert.Empty(Directory.EnumerateFileSystemEntries(folder));
   }
+
+  [Fact]
+  public void AHiddenFileCanBeWritten()
+  {
+    Assert.SkipUnless(OperatingSystem.IsWindows(), "Only Windows has an attribute that hides a file.");
+    using var platform = PlatformScope.Supported();
+    using var temp = new TemporaryDirectory();
+    var path = Path.Combine(temp.Path, "a.txt");
+    File.WriteAllText(path, "old text");
+    File.SetAttributes(path, FileAttributes.Hidden);
+
+    NewFile(path).WriteSync(Text("new"));
+
+    Assert.Equal("new", File.ReadAllText(path));
+    Assert.True(File.GetAttributes(path).HasFlag(FileAttributes.Hidden));
+  }
 }

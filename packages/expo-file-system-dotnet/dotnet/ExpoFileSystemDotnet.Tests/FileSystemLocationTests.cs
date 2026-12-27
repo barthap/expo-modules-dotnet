@@ -183,6 +183,19 @@ public sealed class FileSystemLocationTests
     Assert.StartsWith("Invalid file system location", error.Message);
   }
 
+  // NTFS can return such a name from a listing, and no URI can hold it.
+  [Theory]
+  [InlineData(PathFlavor.Posix, "/a")]
+  [InlineData(PathFlavor.Windows, @"C:\a")]
+  public void ANameWithALoneSurrogateIsRefused(PathFlavor flavor, string path)
+  {
+    var name = "x" + (char)0xD800;
+    var directory = FileSystemLocation.Parse(path, isDirectory: true, flavor);
+
+    Assert.False(directory.AcceptsName(name));
+    Assert.Throws<InvalidNameException>(() => directory.Child(name, isDirectory: false));
+  }
+
   [Fact]
   public void WindowsDotSegmentsAreNormalizedBeforeTrailingDotCheck()
   {
@@ -202,6 +215,27 @@ public sealed class FileSystemLocationTests
     Assert.True(driveLower.IsWithin(driveC));
     Assert.False(uncB.IsWithin(uncA));
     Assert.False(uncB.IsWithin(driveC));
+  }
+
+  // Host names have no letter case. A case-sensitive comparison would let a write into a bundle on a
+  // network share pass the read-only check.
+  [Fact]
+  public void IsWithinIgnoresTheLetterCaseOfTheHost()
+  {
+    var root = FileSystemLocation.Parse(@"\\server\share\app", isDirectory: true, PathFlavor.Windows);
+    var file = FileSystemLocation.Parse(@"\\SERVER\share\app\a.txt", isDirectory: false, PathFlavor.Windows);
+    Assert.True(file.IsWithin(root));
+  }
+
+  [Theory]
+  [InlineData(@"\\server\share", true)]
+  [InlineData(@"\\server\share\a", false)]
+  [InlineData(@"C:\", true)]
+  [InlineData(@"C:\a", false)]
+  public void OnlyAWindowsRootIsADirectoryPathWithoutTheDirectoryType(string input, bool expected)
+  {
+    var location = FileSystemLocation.Parse(input, isDirectory: false, PathFlavor.Windows);
+    Assert.Equal(expected, location.HasDirectoryPath);
   }
 
   [Fact]

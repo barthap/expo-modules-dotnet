@@ -135,6 +135,7 @@ public sealed class FileSystemRelocationTests
     Fails<UnableToMoveException>(
         "ERR_UNABLE_TO_MOVE",
         () => directory.MoveSync(NewDirectory(Path.Combine(temp.Path, "s", "inner"))));
+    Fails<UnableToCopyException>("ERR_UNABLE_TO_COPY", () => file.CopySync(file));
     Fails<UnableToCopyException>(
         "ERR_UNABLE_TO_COPY",
         () => file.CopySync(file, new RelocationOptions(Overwrite: true)));
@@ -853,6 +854,35 @@ public sealed class FileSystemRelocationTests
       {
         File.Delete(moved);
       }
+    }
+  }
+
+  // The copy creates the link again and does not read the directory behind it.
+  [Fact]
+  public void AnOverwriteAcceptsALinkToADirectoryThatHoldsADeviceName()
+  {
+    Assert.SkipUnless(OperatingSystem.IsWindows(), "Device names are a Windows rule.");
+    using var platform = PlatformScope.Supported();
+    using var temp = new TemporaryDirectory();
+    var outside = Path.Combine(temp.Path, "outside");
+    Directory.CreateDirectory(outside);
+    Directory.CreateDirectory(Path.Combine(temp.Path, "s"));
+    Write(Path.Combine(temp.Path, "t", "s", "old.txt"), "O");
+    SymbolicLinks.CreateDirectoryOrSkip(Path.Combine(temp.Path, "s", "link"), outside);
+    // The prefix turns off the Win32 name rules, so the entry really exists.
+    var raw = @"\\?\" + Path.Combine(outside, "NUL.txt");
+    File.WriteAllText(raw, "data");
+    try
+    {
+      NewDirectory(Path.Combine(temp.Path, "s"))
+          .CopySync(NewDirectory(Path.Combine(temp.Path, "t")), new RelocationOptions(Overwrite: true));
+
+      var copied = Assert.Single(new DirectoryInfo(Path.Combine(temp.Path, "t", "s")).GetFileSystemInfos());
+      Assert.Equal(outside, copied.LinkTarget);
+    }
+    finally
+    {
+      File.Delete(raw);
     }
   }
 
