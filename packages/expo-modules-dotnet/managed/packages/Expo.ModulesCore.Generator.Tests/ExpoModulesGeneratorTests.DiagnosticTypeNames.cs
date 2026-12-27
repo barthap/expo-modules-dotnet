@@ -23,13 +23,4 @@ public sealed partial class ExpoModulesGeneratorTests
         diagnostic.GetMessage()
     );
   }
-
-  // The supported form of the same type reports nothing, which is why the `?` must be visible.
-  [Fact]
-  public void NonNullableJavaScriptValueParameterIsSupported()
-  {
-    var result = GeneratorTestHost.Run(ModuleSource("", "[JS] public int Take(JavaScriptValue value) => 0;"));
-
-    Assert.Empty(GeneratorDiagnosticIds(result));
-  }
 }

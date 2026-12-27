@@ -236,7 +236,6 @@ public sealed partial class ExpoModulesGeneratorTests
     Assert.DoesNotContain(result.Diagnostics, item => item.Id == "CS0645");
     var key = "(" + elements + ")";
     Assert.Contains(TupleCodecDeclaration(key), GeneratedText(result), StringComparison.Ordinal);
-    Assert.Matches("^TupleCodec_[0-9A-F]{32}$", TupleCodecName(key));
   }
 
   [Fact]

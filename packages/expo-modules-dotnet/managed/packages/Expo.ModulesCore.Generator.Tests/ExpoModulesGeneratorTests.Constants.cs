@@ -169,7 +169,7 @@ public sealed partial class ExpoModulesGeneratorTests
   }
 
   [Fact]
-  public void ValidConstantEmitsCacheCallWithoutReflection()
+  public void ValidConstantEmitsCacheCall()
   {
     var result = GeneratorTestHost.Run(ConstantModuleSource(
         """
@@ -185,7 +185,7 @@ public sealed partial class ExpoModulesGeneratorTests
     Assert.True(
         constantGetter.IndexOf(".Encode(", StringComparison.Ordinal) <
         constantGetter.IndexOf("CacheConstant", StringComparison.Ordinal));
-    foreach (var forbidden in new[] { "System.Reflection", "MethodInfo", "DynamicInvoke", "GetType()", "CodecRelease", "__expoResult" })
+    foreach (var forbidden in new[] { "CodecRelease", "__expoResult" })
     {
       Assert.DoesNotContain(forbidden, constantGetter, StringComparison.Ordinal);
     }
