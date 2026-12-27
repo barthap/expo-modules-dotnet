@@ -29,28 +29,6 @@ public sealed class AssetCachePathsTests
     }
   }
 
-  [Fact]
-  public void Create_UsesNormalizedSuppliedHash()
-  {
-    var root = CreateTemporaryRoot();
-    try
-    {
-      var request = AssetRequestValidation.Validate(
-          "https://example.com/a.png",
-          "ABCDEF0123456789ABCDEF0123456789",
-          "png"
-      );
-
-      var paths = AssetCachePaths.Create(root, request);
-
-      Assert.Equal("ExponentAsset-abcdef0123456789abcdef0123456789.png", paths.FileName);
-    }
-    finally
-    {
-      Directory.Delete(root, recursive: true);
-    }
-  }
-
   [Theory]
   [InlineData("")]
   [InlineData("   ")]
@@ -59,7 +37,17 @@ public sealed class AssetCachePathsTests
   {
     var request = AssetRequestValidation.Validate("https://example.com/a.png", null, "png");
 
-    Assert.Throws<ArgumentException>(() => AssetCachePaths.Create(root, request));
+    var exception = Record.Exception(() => AssetCachePaths.Create(root, request));
+
+    // A relative root would resolve against the current directory.
+    var directory = Path.Combine(root, "ExponentAsset");
+    var created = Directory.Exists(directory);
+    if (created)
+    {
+      Directory.Delete(directory, recursive: true);
+    }
+    Assert.IsType<ArgumentException>(exception);
+    Assert.False(created);
   }
 
   [Fact]

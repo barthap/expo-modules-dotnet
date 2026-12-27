@@ -88,7 +88,7 @@ public sealed class AssetDownloadServiceTests
   }
 
   [Fact]
-  public async Task DownloadAsync_HashMismatchRedownloadsAndReplacesTheFile()
+  public async Task DownloadAsync_HashMismatchRedownloadsAndReplacesTheFileWithoutAHashCheck()
   {
     using var temp = new TemporaryDirectory();
     var finalPath = PrepareFile(
@@ -108,9 +108,11 @@ public sealed class AssetDownloadServiceTests
 
     var result = await service.DownloadAsync(request, TestContext.Current.CancellationToken);
 
+    // The hash only identifies the cached file: new bytes that do not match it are kept.
     Assert.Equal(new Uri(finalPath).AbsoluteUri, result);
     Assert.Equal("fresh", File.ReadAllText(finalPath));
     Assert.Equal(1, handler.RequestCount);
+    Assert.Single(AllCacheFiles(temp.Path));
   }
 
   [Fact]
@@ -140,26 +142,6 @@ public sealed class AssetDownloadServiceTests
     Assert.Equal(new Uri(finalPath).AbsoluteUri, result);
     Assert.Equal("fresh", File.ReadAllText(finalPath));
     Assert.Equal(1, handler.RequestCount);
-  }
-
-  [Fact]
-  public async Task DownloadAsync_FreshBytesDoNotHaveToMatchSuppliedHash()
-  {
-    using var temp = new TemporaryDirectory();
-    var handler = new TestHttpMessageHandler(
-        (_, _) => Task.FromResult(TestHttpMessageHandler.Bytes("fresh"))
-    );
-    using var service = new AssetDownloadService(() => temp.Path, handler);
-    var request = AssetRequestValidation.Validate(
-        "https://example.com/a.png",
-        "00000000000000000000000000000000",
-        "png"
-    );
-
-    var result = await service.DownloadAsync(request, TestContext.Current.CancellationToken);
-
-    Assert.Equal("fresh", File.ReadAllText(new Uri(result).LocalPath));
-    Assert.Empty(DownloadFiles(temp.Path));
   }
 
   [Theory]
@@ -250,7 +232,7 @@ public sealed class AssetDownloadServiceTests
     );
 
     Assert.Equal("Unable to save asset to directory: 'ExponentAsset'", exception.Message);
-    Assert.Empty(DownloadFiles(temp.Path));
+    Assert.Empty(AllCacheFiles(temp.Path));
   }
 
   [Fact]
@@ -272,7 +254,7 @@ public sealed class AssetDownloadServiceTests
 
     Assert.Equal("Unable to save asset to directory: 'ExponentAsset'", exception.Message);
     Assert.IsType<OperationCanceledException>(exception.InnerException);
-    Assert.Empty(DownloadFiles(temp.Path));
+    Assert.Empty(AllCacheFiles(temp.Path));
   }
 
   [Fact]
@@ -300,7 +282,7 @@ public sealed class AssetDownloadServiceTests
     );
 
     Assert.Equal("Unable to save asset to directory: 'ExponentAsset'", exception.Message);
-    Assert.Empty(DownloadFiles(temp.Path));
+    Assert.Empty(AllCacheFiles(temp.Path));
   }
 
   [Fact]
@@ -319,20 +301,27 @@ public sealed class AssetDownloadServiceTests
     var request = AssetRequestValidation.Validate("https://example.com/a.png", null, "png");
 
     var download = service.DownloadAsync(request, cancellation.Token);
-    await contentStream.ReadStarted;
+    // A download that fails before it reads the body must fail the test, not block it.
+    Assert.Same(
+        contentStream.ReadStarted,
+        await Task.WhenAny(contentStream.ReadStarted, download)
+    );
+    var partialFile = Assert.Single(AllCacheFiles(temp.Path));
+    Assert.Matches(
+        @"^ExponentAsset-8c11d92f07c76baf29e49afd2301deb2\.png\.[^.]+\.download$",
+        Path.GetFileName(partialFile)
+    );
     await cancellation.CancelAsync();
 
     await Assert.ThrowsAnyAsync<OperationCanceledException>(() => download);
-    Assert.Empty(DownloadFiles(temp.Path));
+    Assert.Empty(AllCacheFiles(temp.Path));
   }
 
   [Fact]
   public async Task DownloadAsync_ConcurrentDifferentAssetsDoNotCrossContaminate()
   {
     using var temp = new TemporaryDirectory();
-    var handler = new TestHttpMessageHandler((request, _) => Task.FromResult(
-        TestHttpMessageHandler.Bytes(request.RequestUri!.AbsolutePath)
-    ));
+    var handler = RespondWhenBothRequestsEntered(request => request.RequestUri!.AbsolutePath);
     using var service = new AssetDownloadService(() => temp.Path, handler);
     var first = AssetRequestValidation.Validate("https://example.com/first", null, "txt");
     var second = AssetRequestValidation.Validate("https://example.com/second", null, "txt");
@@ -350,19 +339,7 @@ public sealed class AssetDownloadServiceTests
   public async Task DownloadAsync_ConcurrentSameAssetUsesIndependentTempFiles()
   {
     using var temp = new TemporaryDirectory();
-    var bothRequestsEntered = new TaskCompletionSource(
-        TaskCreationOptions.RunContinuationsAsynchronously
-    );
-    var enteredCount = 0;
-    var handler = new TestHttpMessageHandler(async (_, cancellationToken) =>
-    {
-      if (Interlocked.Increment(ref enteredCount) == 2)
-      {
-        bothRequestsEntered.TrySetResult();
-      }
-      await bothRequestsEntered.Task.WaitAsync(cancellationToken);
-      return TestHttpMessageHandler.Bytes("same");
-    });
+    var handler = RespondWhenBothRequestsEntered(_ => "same");
     using var service = new AssetDownloadService(() => temp.Path, handler);
     var request = AssetRequestValidation.Validate("https://example.com/same", null, "txt");
 
@@ -373,8 +350,7 @@ public sealed class AssetDownloadServiceTests
 
     Assert.Equal(results[0], results[1]);
     Assert.Equal("same", File.ReadAllText(new Uri(results[0]).LocalPath));
-    Assert.Single(Directory.GetFiles(Path.Combine(temp.Path, "ExponentAsset")));
-    Assert.Empty(DownloadFiles(temp.Path));
+    Assert.Single(AllCacheFiles(temp.Path));
   }
 
   [Fact]
@@ -395,6 +371,45 @@ public sealed class AssetDownloadServiceTests
     Assert.Equal(0, handler.RequestCount);
   }
 
+  [Fact]
+  public async Task DownloadAsync_CacheDirectoryFailureUsesSaveErrorWithoutARequest()
+  {
+    using var temp = new TemporaryDirectory();
+    // A file where the cache directory must be, so the directory cannot be created.
+    File.WriteAllText(Path.Combine(temp.Path, "ExponentAsset"), "file");
+    var handler = new TestHttpMessageHandler((_, _) => throw new InvalidOperationException());
+    using var service = new AssetDownloadService(() => temp.Path, handler);
+    var request = AssetRequestValidation.Validate("https://example.com/a.png", null, "png");
+
+    var exception = await Assert.ThrowsAsync<InvalidOperationException>(
+        () => service.DownloadAsync(request, TestContext.Current.CancellationToken)
+    );
+
+    Assert.Equal("Unable to save asset to directory: 'ExponentAsset'", exception.Message);
+    Assert.IsType<IOException>(exception.InnerException);
+    Assert.Equal(0, handler.RequestCount);
+  }
+
+  // Holds each response until two requests are in progress. The limit turns a request that never
+  // comes into a failure.
+  private static TestHttpMessageHandler RespondWhenBothRequestsEntered(
+      Func<HttpRequestMessage, string> body)
+  {
+    var bothRequestsEntered = new TaskCompletionSource(
+        TaskCreationOptions.RunContinuationsAsynchronously
+    );
+    var enteredCount = 0;
+    return new TestHttpMessageHandler(async (request, cancellationToken) =>
+    {
+      if (Interlocked.Increment(ref enteredCount) == 2)
+      {
+        bothRequestsEntered.TrySetResult();
+      }
+      await bothRequestsEntered.Task.WaitAsync(TimeSpan.FromSeconds(30), cancellationToken);
+      return TestHttpMessageHandler.Bytes(body(request));
+    });
+  }
+
   private static string PrepareFile(string root, string fileName, string content)
   {
     var cacheDirectory = Path.Combine(root, "ExponentAsset");
@@ -402,14 +417,6 @@ public sealed class AssetDownloadServiceTests
     var finalPath = Path.Combine(cacheDirectory, fileName);
     File.WriteAllText(finalPath, content);
     return finalPath;
-  }
-
-  private static string[] DownloadFiles(string root)
-  {
-    var cacheDirectory = Path.Combine(root, "ExponentAsset");
-    return Directory.Exists(cacheDirectory)
-        ? Directory.GetFiles(cacheDirectory, "*.download")
-        : [];
   }
 
   private static string[] AllCacheFiles(string root)

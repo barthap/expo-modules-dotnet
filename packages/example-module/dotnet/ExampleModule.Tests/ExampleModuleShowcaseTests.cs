@@ -113,6 +113,25 @@ public sealed class ExampleModuleShowcaseTests
   }
 
   [Fact]
+  public async Task IncrementAndEmitAsyncSendsTheNewCount()
+  {
+    var result = await EvaluatePromiseAsync(
+        "(function () { " +
+        "const counter = module.makeCounter(5); const events = []; " +
+        "counter.addListener('change', function (count) { events.push(count); }); " +
+        "return counter.incrementAndEmitAsync(2).then(function (count) { " +
+        "return [events.join(), count, counter.count].join(':'); }); })()"
+    );
+    Assert.Equal("7:7:7", result);
+  }
+
+  [Fact]
+  public void ReadyIsTrue()
+  {
+    Assert.Equal("true", Evaluate("String(module.ready)"));
+  }
+
+  [Fact]
   public void InvertBytesChangesOnlyTheViewInPlace()
   {
     var result = Evaluate(

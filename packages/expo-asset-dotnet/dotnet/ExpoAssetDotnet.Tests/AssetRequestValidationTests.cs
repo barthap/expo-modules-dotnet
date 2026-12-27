@@ -59,19 +59,19 @@ public sealed class AssetRequestValidationTests
   }
 
   [Fact]
-  public void Validate_NormalizesAcceptedHashAndPreservesOriginalUrl()
+  public void Validate_NormalizesAcceptedHashAndPreservesOriginalUrlAndLongestType()
   {
     const string url = "FILE:///tmp/My%20Asset.png";
 
     var request = AssetRequestValidation.Validate(
         url,
         "ABCDEF0123456789ABCDEF0123456789",
-        "PNG"
+        "ABCDefgh12345678"
     );
 
     Assert.Equal(url, request.OriginalUrl);
     Assert.Equal("file", request.Uri.Scheme);
     Assert.Equal("abcdef0123456789abcdef0123456789", request.Md5Hash);
-    Assert.Equal("PNG", request.Type);
+    Assert.Equal("ABCDefgh12345678", request.Type);
   }
 }

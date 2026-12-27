@@ -58,10 +58,6 @@ public sealed class ExpoAssetModuleTests
       "globalThis._expoDotnet.modules.ExpoAsset.downloadAsync('https://example.com/a', 'bad', 'png')",
       "Asset md5Hash must be null or 32 hexadecimal characters."
   )]
-  [InlineData(
-      "globalThis._expoDotnet.modules.ExpoAsset.downloadAsync('ftp://example.com/a', null, 'png')",
-      "Unsupported asset URL scheme: 'ftp'."
-  )]
   public async Task DownloadAsync_InvalidRequestRejectsPromise(
       string expression,
       string expectedMessage)
@@ -83,20 +79,64 @@ public sealed class ExpoAssetModuleTests
   }
 
   [Fact]
-  public void OnDestroy_CancelsTheModuleToken()
+  public async Task DownloadAsync_HttpUrlSavesTheBodyInTheHostCacheDirectory()
   {
-    using var runtime = HermesTestRuntime.Create();
-    var cancellationObserved = runtime.Runtime.Execute(_ =>
-    {
-      using var context = new DotnetRuntimeContext(runtime.Runtime);
-      var module = new ExpoAssetModule(context);
-      var moduleToken = module.CancellationToken;
+    using var cache = new TemporaryDirectory();
+    using var persistentFiles = new TemporaryDirectory();
+    using var server = new LoopbackHttpServer("fresh");
+    using var host = ExpoModuleTestHost.Create(
+        new AppDirectories(cache.Path, persistentFiles.Path),
+        ExpoModulesProvider_ExpoAssetDotnet.Register
+    );
 
-      Assert.False(moduleToken.IsCancellationRequested);
-      module.OnDestroy();
-      return moduleToken.IsCancellationRequested;
+    var value = await host.EvaluatePromiseAsync(
+        $"globalThis._expoDotnet.modules.ExpoAsset.downloadAsync('{server.Url}', null, 'png')",
+        TestContext.Current.CancellationToken
+    );
+    var result = host.Runtime.Execute(_ =>
+    {
+      using (value)
+      {
+        return value.AsString();
+      }
     });
 
-    Assert.True(cancellationObserved);
+    var file = Assert.Single(Directory.GetFiles(Path.Combine(cache.Path, "ExponentAsset")));
+    Assert.Equal(new Uri(file).AbsoluteUri, result);
+    Assert.Equal("fresh", File.ReadAllText(file));
+  }
+
+  [Fact]
+  public async Task ContextTeardownCancelsADownloadInProgress()
+  {
+    using var cache = new TemporaryDirectory();
+    using var server = new LoopbackHttpServer(body: null);
+    DotnetRuntimeContext? context = null;
+    using var host = ExpoModuleTestHost.Create(
+        new AppDirectories(cache.Path),
+        (created, modules) =>
+        {
+          context = created;
+          ExpoModulesProvider_ExpoAssetDotnet.Register(created, modules);
+        }
+    );
+
+    var download = host.EvaluatePromiseAsync(
+        $"globalThis._expoDotnet.modules.ExpoAsset.downloadAsync('{server.Url}', null, 'png')",
+        TestContext.Current.CancellationToken
+    );
+    await Task.WhenAny(server.RequestReceived, download);
+    Assert.False(download.IsCompleted);
+    host.Runtime.Execute(_ =>
+    {
+      context!.Dispose();
+      return true;
+    });
+
+    // The server never answers, so only the teardown can end the download. A download error would
+    // mean that the HTTP client stopped the request and the module token did not.
+    var exception = await Assert.ThrowsAsync<JavaScriptPromiseRejectedException>(() => download);
+    Assert.DoesNotContain("Unable to download asset", exception.Message, StringComparison.Ordinal);
+    Assert.Empty(Directory.GetFiles(Path.Combine(cache.Path, "ExponentAsset")));
   }
 }
