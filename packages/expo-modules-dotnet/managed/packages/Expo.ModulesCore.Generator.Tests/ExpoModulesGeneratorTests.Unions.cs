@@ -470,7 +470,7 @@ public sealed partial class ExpoModulesGeneratorTests
   [InlineData(false, "[JS] public Content Current => null!;", "current", "CodecRelease.Release<" + ContentType + ", ContentUnionCodec_")]
   [InlineData(false, "[JS] public IReadOnlyList<Content> M() => Array.Empty<Content>();", "m", "CodecRelease.Release<global::System.Collections.Generic.IReadOnlyList<" + ContentType + ">, JavaScriptArrayCodec<" + ContentType + ", ContentUnionCodec_")]
   [InlineData(false, "[JS] public Dictionary<string, Content> M() => new();", "m", "JavaScriptDictionaryCodec<" + ContentType + ", ContentUnionCodec_")]
-  [InlineData(false, "[JS] public int M(Holder holder) => 0;", "m", ".Decode(contentValue, runtime, context)")]
+  [InlineData(false, "[JS] public int M(Holder holder) => 0;", "m", ".Decode(__expoField0Value, runtime, context)")]
   [InlineData(false, "[JS] public Holder M() => null!;", "m", "CodecRelease.Release<global::Expo.TestModules.Holder, HolderCodec_")]
   [InlineData(false, "[JS] public int M(Shelf shelf) => 0;", "m", "(value.Parts, ref __expoReleaseFailures);")]
   [InlineData(false, "[JS] public int M(JavaScriptCallback<ValueTuple<Content>, int> callback) => 0;", "m", "ValueTupleCodec<" + ContentType + ", ContentUnionCodec_")]

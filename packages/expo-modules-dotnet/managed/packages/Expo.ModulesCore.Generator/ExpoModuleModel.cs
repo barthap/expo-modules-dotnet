@@ -187,8 +187,8 @@ internal sealed record ExpoGeneratedUnionCaseModel(
 
 // One generated tuple codec. TupleTypeName is the codec type-argument text of the tuple: it keeps
 // element names and nullable reference annotations at every depth, so it is the dedupe key and
-// the emitted type. Elements reuse the record field model: ParameterName item<n>,
-// CSharpPropertyName Item<n>, and a JavaScriptName only when the tuple is labeled.
+// the emitted type. Elements reuse the record field model: CSharpPropertyName Item<n> and a
+// JavaScriptName only when the tuple is labeled.
 internal sealed record ExpoGeneratedTupleCodecModel(
     string CodecTypeName,
     string TupleTypeName,
@@ -252,7 +252,6 @@ internal enum ExpoJavaScriptKinds
 }
 
 internal sealed record ExpoGeneratedRecordFieldModel(
-    string ParameterName,
     string CSharpPropertyName,
     string JavaScriptName,
     string TypeName,

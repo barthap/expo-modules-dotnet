@@ -608,7 +608,7 @@ public sealed partial class ExpoModulesGenerator
       // The default is rendered only after the codec check above, so a field type without a
       // codec keeps its unsupported-type diagnostic.
       fields.Add(new ExpoGeneratedRecordFieldModel(
-          LowerCamel(parameter.Name), property.Name, LowerCamel(property.Name),
+          property.Name, LowerCamel(property.Name),
           parameter.Type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat), fieldCodec,
           GetRecordFieldKind(parameter),
           parameter.HasExplicitDefaultValue

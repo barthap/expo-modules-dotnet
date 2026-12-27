@@ -67,6 +67,27 @@ public sealed class GeneratedCodecExpansionModuleTests
     });
   }
 
+  // `class` is a C# keyword and `runtime` is a parameter of the generated codec. Both cross under
+  // their lower-camel JavaScript names, with their values.
+  [Fact]
+  public void GeneratedProviderCrossesRecordFieldsNamedLikeAKeywordAndACodecParameter()
+  {
+    using var fixture = HermesRuntimeFixture.Create();
+    fixture.Runtime.Execute(runtime =>
+    {
+      using var context = new DotnetRuntimeContext(runtime);
+      using var modules = context.ModuleRegistry.GetOrCreateDotnetModulesObject();
+      ExpoModulesProvider_Expo_ModulesCore_Tests.Register(context, modules);
+      using var result = fixture.Evaluate(
+          "JSON.stringify(globalThis._expoDotnet.modules.GeneratedRecords.keywordFields({ class: 'a', runtime: 7 }))",
+          "record-keyword-fields.js"
+      );
+
+      Assert.Equal("{\"class\":\"a!\",\"runtime\":8}", result.AsString());
+      return true;
+    });
+  }
+
   [Fact]
   public void GeneratedProviderDecodesAndEncodesRecordClassAndStruct()
   {

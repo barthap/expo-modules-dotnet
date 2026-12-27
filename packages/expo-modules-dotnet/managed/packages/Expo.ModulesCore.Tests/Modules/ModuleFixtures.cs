@@ -370,6 +370,8 @@ public record CodecUserWithAddress(string Name, CodecAddress Address, CodecRecor
 
 public record CodecNullableUser(string Name, int? LuckyNumber);
 
+public record CodecKeywordFields(string Class, int Runtime);
+
 [ExpoModule("GeneratedRecords")]
 public sealed partial class GeneratedRecordsModule
 {
@@ -393,6 +395,10 @@ public sealed partial class GeneratedRecordsModule
 
   [JS("renameNullable")]
   public CodecNullableUser RenameNullable(CodecNullableUser user) => user;
+
+  [JS("keywordFields")]
+  public CodecKeywordFields KeywordFields(CodecKeywordFields fields) =>
+      fields with { Class = fields.Class + "!", Runtime = fields.Runtime + 1 };
 }
 
 public record NullableLabel(string Text);
