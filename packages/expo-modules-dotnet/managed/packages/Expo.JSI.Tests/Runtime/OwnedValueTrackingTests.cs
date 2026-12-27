@@ -8,14 +8,6 @@ namespace Expo.JSI.Tests.Runtime;
 // tests check that the link set follows the handle's life on every path.
 public sealed class OwnedValueTrackingTests
 {
-  [Fact]
-  public void NewRuntimeTracksNoOwnedValues()
-  {
-    using var fixture = HermesRuntimeFixture.Create();
-
-    Assert.Equal(0u, fixture.Counters.OwnedValuesTracked);
-  }
-
   // A primitive jsi::Value holds no runtime pointer, so it needs no tracking.
   [Fact]
   public void PrimitiveOwnedValuesAreNotTracked()

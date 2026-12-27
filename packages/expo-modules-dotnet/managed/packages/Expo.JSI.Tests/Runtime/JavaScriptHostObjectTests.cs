@@ -173,7 +173,6 @@ public sealed class JavaScriptHostObjectTests
       );
 
       Assert.Same(state, hostObject.State);
-      Assert.Same(hostObject.Object, hostObject.Object);
 
       using var global = runtime.Global();
       using var hostValue = hostObject.AsValue();

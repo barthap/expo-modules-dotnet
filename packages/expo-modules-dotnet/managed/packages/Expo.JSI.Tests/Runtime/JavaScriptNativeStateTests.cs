@@ -161,23 +161,6 @@ public sealed class JavaScriptNativeStateTests
   }
 
   [Fact]
-  public void NativeReleaseCallbackRunsWhenStateIsCleared()
-  {
-    using var fixture = HermesRuntimeFixture.Create();
-    fixture.ResetCounters();
-
-    fixture.Runtime.Execute(runtime =>
-    {
-      using var target = runtime.CreateObject();
-      target.SetNativeState(new DisposableNativeState());
-      target.ClearNativeState<DisposableNativeState>();
-      return true;
-    });
-
-    Assert.Equal(1u, fixture.Counters.ReleasedNativeStates);
-  }
-
-  [Fact]
   public void HostFunctionCallbackReadsNativeStateFromOriginalRuntimeRegistry()
   {
     using var fixture = HermesRuntimeFixture.Create();

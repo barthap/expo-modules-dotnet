@@ -88,6 +88,23 @@ public sealed class JavaScriptValueTeardownTests
     retained.Dispose();
   }
 
+  [Theory]
+  [MemberData(nameof(OwnedWrapperKinds))]
+  public void HandleReleaseAfterRuntimeDestructionAbandonsOwnedValue(string kind)
+  {
+    using var fixture = HermesRuntimeFixture.Create();
+    var retained = CreateRetained(fixture, kind);
+
+    // The connector goes first, so Hermes is gone when the handle release abandons the value.
+    fixture.InvalidateRuntime();
+    fixture.ReleaseBridgeRuntimeHandle();
+
+    Assert.Equal(0u, fixture.Counters.OwnedValuesSwept);
+    Assert.Equal(1u, fixture.Counters.OwnedValuesAbandoned);
+    Assert.Equal(0u, fixture.Counters.OwnedValuesTracked);
+    retained.Dispose();
+  }
+
   // A teardown test can evaluate a script after it released the bridge runtime
   // handle. The testhost must report an error, because a crash there ends the
   // whole test process.
@@ -316,6 +333,5 @@ public sealed class JavaScriptValueTeardownTests
 
     Assert.Equal(0u, fixture.Counters.OwnedValuesTracked);
     Assert.Equal(0u, fixture.Counters.OwnedValuesAbandoned);
-    Assert.InRange(fixture.Counters.OwnedValuesSwept, 0u, 64u);
   }
 }

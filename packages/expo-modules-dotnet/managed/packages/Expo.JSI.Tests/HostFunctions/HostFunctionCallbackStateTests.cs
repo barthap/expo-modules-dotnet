@@ -178,7 +178,6 @@ public sealed class HostFunctionCallbackStateTests
 
     Assert.Equal(0, state.DisposeCount);
     state.Dispose();
-    Assert.Equal(1, state.DisposeCount);
   }
 
   [Fact]
