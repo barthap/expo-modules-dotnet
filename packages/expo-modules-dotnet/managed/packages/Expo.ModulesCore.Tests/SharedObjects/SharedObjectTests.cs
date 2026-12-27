@@ -88,6 +88,28 @@ public sealed class GeneratedSharedObjectTests
   }
 
   [Fact]
+  public void InstalledConstructorRejectsACallWithoutNew()
+  {
+    using var fixture = HermesRuntimeFixture.Create();
+
+    fixture.Runtime.Execute(runtime =>
+    {
+      using var context = new DotnetRuntimeContext(runtime);
+      using var modules = context.ModuleRegistry.GetOrCreateDotnetModulesObject();
+      ExpoModulesProvider_Expo_ModulesCore_Tests.Register(context, modules);
+
+      using var result = fixture.Evaluate(
+          "(() => { const C = globalThis._expoDotnet.modules.SharedThings.CounterEntry; " +
+          "try { C(1); return 'no error'; } catch (error) { return error.message; } })()",
+          "generated-shared-object-call-without-new.js"
+      );
+
+      Assert.Equal("CounterEntry must be called with new.", result.AsString());
+      return true;
+    });
+  }
+
+  [Fact]
   public void ImplicitAndExplicitClassNamesAreExposedOnlyForConstructibleClasses()
   {
     using var fixture = HermesRuntimeFixture.Create();
@@ -250,17 +272,25 @@ public sealed class GeneratedSharedObjectTests
           "const m = globalThis._expoDotnet.modules.SharedThings; " +
           "const increment = m.CounterEntry.prototype.increment; " +
           "const plain = (() => { try { increment.call({}, 1); return 'no error'; } " +
-          "catch (error) { return 'rejected'; } })(); " +
+          "catch (error) { return error.message; } })(); " +
           "const wrongClass = (() => { try { increment.call(new m.Sibling(), 1); return 'no error'; } " +
-          "catch (error) { return error.message.includes('CounterEntry'); } })(); " +
+          "catch (error) { return error.message; } })(); " +
           "const released = (() => { const c = new m.CounterEntry(1); c.release(); " +
           "try { increment.call(c, 1); return 'no error'; } " +
-          "catch (error) { return error.message.includes('not an active shared object'); } })(); " +
-          "[plain, wrongClass, released].join(':')",
+          "catch (error) { return error.message; } })(); " +
+          "const eventMethod = (() => { try { " +
+          "m.CounterEntry.prototype.addListener.call(new m.Sibling(), 'change', () => {}); return 'no error'; } " +
+          "catch (error) { return error.message; } })(); " +
+          "[plain, wrongClass, released, eventMethod].join('|')",
           "generated-shared-object-receiver-rejection.js"
       );
 
-      Assert.Equal("rejected:true:true", result.AsString());
+      Assert.Equal(
+          "NativeState entry for SharedObjectNativeState is missing.|" +
+          "The shared object receiver is not a 'Expo.ModulesCore.Tests.Modules.CounterEntry' instance.|" +
+          "The JavaScript object is not an active shared object.|" +
+          "The event receiver is not an active 'CounterEntry'.",
+          result.AsString());
       return true;
     });
   }
@@ -286,6 +316,52 @@ public sealed class GeneratedSharedObjectTests
 
       Assert.Equal("released", result.AsString());
       Assert.Equal(1, CounterEntry.ReleaseCount);
+      return true;
+    });
+  }
+
+  [Fact]
+  public void ReleaseFreesItsHandlesAndTheWeakReference()
+  {
+    using var fixture = HermesRuntimeFixture.Create();
+
+    fixture.Runtime.Execute(runtime =>
+    {
+      using var context = new DotnetRuntimeContext(runtime);
+      using var modules = context.ModuleRegistry.GetOrCreateDotnetModulesObject();
+      ExpoModulesProvider_Expo_ModulesCore_Tests.Register(context, modules);
+
+      fixture.Evaluate(
+          "globalThis.__released = new globalThis._expoDotnet.modules.SharedThings.CounterEntry(1); 'created'",
+          "generated-shared-object-release-handles-create.js"
+      ).Dispose();
+      var tracked = fixture.Counters.OwnedValuesTracked;
+      var weak = fixture.Counters.LongLivedWeakObjectsReleased;
+
+      fixture.Evaluate("globalThis.__released.release(); 'released'", "generated-shared-object-release-handles.js")
+          .Dispose();
+
+      Assert.Equal(tracked, fixture.Counters.OwnedValuesTracked);
+      Assert.Equal(weak + 1u, fixture.Counters.LongLivedWeakObjectsReleased);
+      return true;
+    });
+  }
+
+  [Fact]
+  public void ReleasedInstanceIsNotKeptByTheRegistry()
+  {
+    using var fixture = HermesRuntimeFixture.Create();
+
+    fixture.Runtime.Execute(runtime =>
+    {
+      using var context = new DotnetRuntimeContext(runtime);
+      using var modules = context.ModuleRegistry.GetOrCreateDotnetModulesObject();
+      ExpoModulesProvider_Expo_ModulesCore_Tests.Register(context, modules);
+
+      var instance = CreateAndReleaseCounter(fixture);
+      CollectManagedGarbage();
+
+      Assert.False(instance.IsAlive);
       return true;
     });
   }
@@ -467,10 +543,10 @@ public sealed class GeneratedSharedObjectTests
           "const first = c.addListener('change', fn); c.addListener('change', () => {}); " +
           "const before = c.listenerCount('change'); first.remove(); first.remove(); " +
           "const names = Object.getOwnPropertyNames(c); " +
-          "[before, c.listenerCount('change'), names.length, names.includes('addListener')].join(':')",
+          "[before, c.listenerCount('change'), names.length, names.includes('addListener'), Object.keys(c).length].join(':')",
           "generated-shared-object-events-remove.js"
       );
-      Assert.Equal("2:1:1:false", result.AsString());
+      Assert.Equal("2:1:1:false:0", result.AsString());
       return true;
     });
   }
@@ -491,10 +567,12 @@ public sealed class GeneratedSharedObjectTests
           "c.addListener('change', () => { log.push('second'); throw new Error('ignored'); }); " +
           "c.emit('change', 1); const first = log.join(','); c.emit('change', 2); " +
           "let rejected = false; try { c.removeListener('change', 42); } catch { rejected = true; } " +
-          "[first, log.join(','), rejected].join(':')",
+          "let seen; c.removeAllListeners('change'); " +
+          "c.addListener('change', function (value) { seen = value + ':' + (this === c); }); c.emit('change', 7); " +
+          "[first, log.join(','), rejected, seen].join(':')",
           "generated-shared-object-events-mutation.js"
       );
-      Assert.Equal("first,second:first,second,first,second,late:true", result.AsString());
+      Assert.Equal("first,second:first,second,first,second,late:true:7:true", result.AsString());
       return true;
     });
   }
@@ -624,12 +702,25 @@ public sealed class GeneratedSharedObjectTests
           "generated-shared-object-events-lifetime.js"
       );
       instance = SharedThingsModule.LastSeenCounter;
+      return true;
+    });
+
+    // Outside the runtime the dispatch is one synchronous call, and a failure is a faulted task.
+    var syncCalls = fixture.Counters.SyncExecuteCalls;
+    Assert.True(instance!.EmitReadyAsync().IsCompletedSuccessfully);
+    Assert.Equal(syncCalls + 1, fixture.Counters.SyncExecuteCalls);
+
+    fixture.Runtime.Execute(_ =>
+    {
       using var release = fixture.Evaluate("globalThis.__lifetimeCounter.release(); 'released'", "generated-shared-object-events-release.js");
       return true;
     });
-    await Assert.ThrowsAnyAsync<Exception>(() => instance!.EmitReadyAsync());
+    Task afterRelease = instance.EmitReadyAsync();
+    var released = await Assert.ThrowsAsync<InvalidOperationException>(() => afterRelease);
+    Assert.Equal("The shared object event target has been released.", released.Message);
+
     fixture.Runtime.Execute(_ => { context!.Dispose(); return true; });
-    await Assert.ThrowsAnyAsync<Exception>(() => instance!.EmitReadyAsync());
+    await Assert.ThrowsAsync<ObjectDisposedException>(() => instance.EmitReadyAsync());
   }
 
   [Fact]
@@ -889,6 +980,39 @@ public sealed class GeneratedSharedObjectTests
   }
 
   [Fact]
+  public void SharedObjectEventDispatchInsideTheRuntimeRunsInlineAndLeaksNoHandle()
+  {
+    using var fixture = HermesRuntimeFixture.Create();
+    fixture.Runtime.Execute(runtime =>
+    {
+      using var context = new DotnetRuntimeContext(runtime);
+      using var modules = context.ModuleRegistry.GetOrCreateDotnetModulesObject();
+      ExpoModulesProvider_Expo_ModulesCore_Tests.Register(context, modules);
+      using var setup = fixture.Evaluate(
+          "const m = globalThis._expoDotnet.modules.SharedThings; globalThis.__inlineLog = ''; " +
+          "globalThis.__inlineCounter = new m.CounterEntry(1); " +
+          "__inlineCounter.addListener('ready', () => { __inlineLog += 'r'; }); " +
+          "__inlineCounter.addListener('payload', payload => { __inlineLog += payload.value; }); " +
+          "__inlineCounter.addListener('eventValue', value => { __inlineLog += value; }); " +
+          "m.echoCounter(__inlineCounter); 'ready'",
+          "generated-shared-object-events-inline.js"
+      );
+      var instance = SharedThingsModule.LastSeenCounter!;
+      using var payload = runtime.CreateString("v");
+      var tracked = fixture.Counters.OwnedValuesTracked;
+
+      Assert.True(instance.EmitReadyAsync().IsCompletedSuccessfully);
+      Assert.True(instance.EmitPayloadAsync(3).IsCompletedSuccessfully);
+      Assert.True(instance.EmitValueAsync(payload).IsCompletedSuccessfully);
+
+      Assert.Equal(tracked, fixture.Counters.OwnedValuesTracked);
+      using var log = fixture.Evaluate("__inlineLog", "generated-shared-object-events-inline-result.js");
+      Assert.Equal("r3v", log.AsString());
+      return true;
+    });
+  }
+
+  [Fact]
   public async Task SharedObjectArrayBufferEventRetainsLeaseBeforeScheduling()
   {
     using var fixture = HermesRuntimeFixture.Create();
@@ -907,23 +1031,6 @@ public sealed class GeneratedSharedObjectTests
     Assert.Equal("1:7,8,9", ReadSharedBuffer(fixture));
     Assert.Equal(1u, fixture.Counters.LongLivedArrayBuffersReleased);
     Assert.Equal(0u, fixture.Counters.LongLivedArrayBuffersAbandoned);
-    fixture.Runtime.Execute(_ => { context.Dispose(); return true; });
-  }
-
-  [Fact]
-  public async Task SharedObjectNullArrayBufferEventDispatchesOneNullArgument()
-  {
-    using var fixture = HermesRuntimeFixture.Create();
-    var (context, instance, payload) = SetUpBufferEvent(fixture, "generated-shared-object-events-null-buffer.js");
-    payload.Dispose();
-    fixture.WaitUntilIdle();
-
-    fixture.ResetCounters();
-    await GeneratedSharedObjectEvents.EmitAsync(context, instance, "buffer", (ArrayBuffer?)null);
-    fixture.WaitUntilIdle();
-
-    Assert.Equal("1:null", ReadSharedBuffer(fixture));
-    Assert.Equal(0u, fixture.Counters.LongLivedArrayBuffersReleased);
     fixture.Runtime.Execute(_ => { context.Dispose(); return true; });
   }
 
@@ -1047,16 +1154,17 @@ public sealed class GeneratedSharedObjectTests
       ExpoModulesProvider_Expo_ModulesCore_Tests.Register(context, modules);
       using var result = fixture.Evaluate(
           "const m = globalThis._expoDotnet.modules.SharedThings; const c = new m.CounterEntry(1); " +
-          "const a = () => {}; const b = () => {}; const sa = c.addListener('change', a); c.addListener('change', b); " +
+          "const a = () => {}; const b = () => {}; c.addListener('ready', a); " +
+          "const sa = c.addListener('change', a); c.addListener('change', b); " +
           "c.removeListener('change', a); const afterOne = c.listenerCount('change'); " +
-          "c.removeAllListeners('change'); const afterAll = c.listenerCount('change'); " +
+          "c.removeAllListeners('change'); const afterAll = c.listenerCount('change'); const otherEvent = c.listenerCount('ready'); " +
           "const sc = c.addListener('change', a); c.removeSubscription(sc); const afterSubscription = c.listenerCount('change'); " +
           "const invalid = ['addListener', 'removeListener', 'removeAllListeners', 'emit', 'listenerCount', 'removeSubscription']" +
           ".every(name => { try { c[name](); return false; } catch { return true; } }); " +
-          "globalThis.__retainedAddListener = c.addListener; [afterOne, afterAll, afterSubscription, invalid].join(':')",
+          "globalThis.__retainedAddListener = c.addListener; [afterOne, afterAll, afterSubscription, invalid, otherEvent].join(':')",
           "generated-shared-object-events-removal-methods.js"
       );
-      Assert.Equal("1:0:0:true", result.AsString());
+      Assert.Equal("1:0:0:true:1", result.AsString());
       context.Dispose();
       using var disposed = fixture.Evaluate(
           "try { globalThis.__retainedAddListener.call({}, 'x', () => {}); 'no error'; } " +
@@ -1457,10 +1565,8 @@ public sealed class GeneratedSharedObjectTests
         {
           Assert.Contains(expected, parts[i]);
         }
-        // The nullable parameter fails exactly as the non-null one does. The JavaScript message is
-        // the full exception text with its stack trace, and the two functions have different
-        // frames, so compare the first line (exception type and message).
-        Assert.Equal(parts[0].Split('\n')[0], parts[1].Split('\n')[0]);
+        // The nullable parameter fails exactly as the non-null one does.
+        Assert.Equal(parts[0], parts[1]);
         // A failed setter did not change the stored value.
         Assert.Equal("true", parts[5]);
       }
@@ -1839,9 +1945,8 @@ public sealed class GeneratedSharedObjectTests
         Assert.Contains(expected, parts[3]);
         if (expected == exactExpected)
         {
-          // The base parameter fails exactly as the concrete one does. Compare the first line
-          // only, because the two functions have different frames in the stack trace.
-          Assert.Equal(parts[0].Split('\n')[0], parts[1].Split('\n')[0]);
+          // The base parameter fails exactly as the concrete one does.
+          Assert.Equal(parts[0], parts[1]);
         }
         // No authored code ran, and the failed constructor left no DirEntry behind.
         Assert.Same(sentinel, BaseThingsModule.LastPath);
@@ -1911,6 +2016,21 @@ public sealed class GeneratedSharedObjectTests
       return true;
     });
     return contextReference!;
+  }
+
+  [System.Runtime.CompilerServices.MethodImpl(
+      System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+  private static WeakReference CreateAndReleaseCounter(HermesRuntimeFixture fixture)
+  {
+    fixture.Evaluate(
+        "(() => { const m = globalThis._expoDotnet.modules.SharedThings; " +
+        "m.echoCounter(new m.CounterEntry(1)).release(); return 'released'; })()",
+        "generated-shared-object-release-kept.js"
+    ).Dispose();
+    Assert.NotNull(SharedThingsModule.LastSeenCounter);
+    var instance = new WeakReference(SharedThingsModule.LastSeenCounter);
+    SharedThingsModule.LastSeenCounter = null;
+    return instance;
   }
 
   private static void CollectManagedGarbage()

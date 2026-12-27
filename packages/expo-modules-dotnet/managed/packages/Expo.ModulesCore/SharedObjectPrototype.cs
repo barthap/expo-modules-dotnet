@@ -38,26 +38,6 @@ internal static class SharedObjectPrototype
     }
   }
 
-  internal static JavaScriptObject CreateInstance(
-      JavaScriptRuntime runtime,
-      SharedObjectRegistry registry,
-      Action? installFailureForTesting)
-  {
-    using var prototype = runtime.CreateObject();
-    using var releaseFunction = runtime.CreateHostFunction(
-        "release",
-        0,
-        Release,
-        CreateReleaseCallbackState(registry),
-        null,
-        GeneratedFunction.CreateJavaScriptError
-    );
-    using var releaseValue = releaseFunction.AsValue();
-    installFailureForTesting?.Invoke();
-    prototype.SetProperty("release", releaseValue);
-    return runtime.CreateObjectWithPrototype(prototype);
-  }
-
   private static JavaScriptValue Release(
       JavaScriptRuntime runtime,
       JavaScriptValueRef thisValue,

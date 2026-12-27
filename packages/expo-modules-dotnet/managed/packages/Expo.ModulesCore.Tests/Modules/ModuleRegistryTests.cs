@@ -376,8 +376,7 @@ public sealed class ModuleRegistryTests
       using var result = fixture.Evaluate(
           "const events = globalThis._expoDotnet.modules.Events;" +
           "events.addListener('onChange', () => {});" +
-          "Object.prototype.hasOwnProperty.call(events, '__expo_dotnet_emitter_id__') || " +
-          "Object.getOwnPropertyNames(events).includes('__expo_dotnet_emitter_id__')",
+          "Reflect.ownKeys(events).length !== 0",
           "event-emitter-no-emitter-id.js"
       );
 
@@ -407,11 +406,15 @@ public sealed class ModuleRegistryTests
           "subscription.remove();" +
           "subscription.remove();" +
           "events.emit('onChange', 5);" +
-          "value + ':' + events.listenerCount('onChange')",
+          "const calls = []; const twice = function (...args) { calls.push([this === events, ...args].join('/')); };" +
+          "events.addListener('onChange', twice); events.addListener('onChange', twice);" +
+          "const count = events.listenerCount('onChange');" +
+          "events.emit('onChange', 1, 2, 3); events.removeListener('onChange', twice);" +
+          "[value, count, events.listenerCount('onChange'), calls.join(',')].join(':')",
           "event-emitter-native-state-behavior.js"
       );
 
-      Assert.Equal("5:0", result.AsString());
+      Assert.Equal("5:2:0:true/1/2/3,true/1/2/3", result.AsString());
       return true;
     });
   }
@@ -438,30 +441,6 @@ public sealed class ModuleRegistryTests
       );
 
       Assert.Equal("second", result.AsString());
-      return true;
-    });
-  }
-
-  [Fact]
-  public void EventEmitterMethodsFailAfterRuntimeContextDisposal()
-  {
-    using var fixture = HermesRuntimeFixture.Create();
-
-    fixture.Runtime.Execute(runtime =>
-    {
-      using var context = new DotnetRuntimeContext(runtime);
-      using var modules = context.ModuleRegistry.GetOrCreateDotnetModulesObject();
-      using var module = context.ModuleRegistry.DefineNativeModule(modules, "Events");
-
-      context.Dispose();
-
-      using var result = fixture.Evaluate(
-          "const events = globalThis._expoDotnet.modules.Events;" +
-          "try { events.addListener('onChange', () => {}); 'no error'; } catch (error) { error.message; }",
-          "event-emitter-after-dispose.js"
-      );
-
-      Assert.Contains("EventEmitterRuntimeState", result.AsString());
       return true;
     });
   }

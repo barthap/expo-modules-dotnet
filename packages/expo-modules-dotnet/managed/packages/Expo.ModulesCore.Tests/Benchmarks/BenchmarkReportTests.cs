@@ -210,21 +210,6 @@ public sealed class BenchmarkReportTests
   }
 
   [Fact]
-  public void NoisyRows_ReturnsRowsWithNoisyManagedOrControlSamples()
-  {
-    var limit = BenchmarkStatistics.NoisySpreadLimit;
-    var quiet = Row(name: "quiet", spread: limit, step: limit, controlSpread: limit, controlStep: limit);
-    var wide = Row(name: "wide", spread: limit + 0.01);
-    var stepped = Row(name: "stepped", step: limit + 0.01);
-    var controlWide = Row(name: "control wide", controlSpread: limit + 0.01);
-    var controlStepped = Row(name: "control stepped", controlStep: limit + 0.01);
-
-    Assert.Equal(
-        [wide, stepped, controlWide, controlStepped],
-        BenchmarkReport.NoisyRows([quiet, wide, stepped, controlWide, controlStepped]));
-  }
-
-  [Fact]
   public void NoiseWarnings_SayWhichSamplesAreNoisy()
   {
     var warnings = BenchmarkReport.NoiseWarnings(

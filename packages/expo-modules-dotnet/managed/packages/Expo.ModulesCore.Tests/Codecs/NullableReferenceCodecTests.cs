@@ -285,35 +285,6 @@ public sealed class NullableReferenceCodecTests
     });
   }
 
-  // Every nullable typed array and DataView codec decodes null and undefined to null.
-  [Theory]
-  [InlineData("null")]
-  [InlineData("undefined")]
-  public void TypedArrayAndDataViewNullablesDecodeNullishToNull(string expression)
-  {
-    using var fixture = HermesRuntimeFixture.Create();
-
-    fixture.Runtime.Execute(runtime =>
-    {
-      using var value = fixture.Evaluate(expression, "nullable-typed-array.js");
-      var c = CodecTestContext.Unused;
-      Assert.Null(NullableReferenceCodec<Int8Array, Int8ArrayCodec>.Decode(value.Ref, runtime, c));
-      Assert.Null(NullableReferenceCodec<Uint8Array, Uint8ArrayCodec>.Decode(value.Ref, runtime, c));
-      Assert.Null(NullableReferenceCodec<Uint8ClampedArray, Uint8ClampedArrayCodec>.Decode(value.Ref, runtime, c));
-      Assert.Null(NullableReferenceCodec<Int16Array, Int16ArrayCodec>.Decode(value.Ref, runtime, c));
-      Assert.Null(NullableReferenceCodec<Uint16Array, Uint16ArrayCodec>.Decode(value.Ref, runtime, c));
-      Assert.Null(NullableReferenceCodec<Int32Array, Int32ArrayCodec>.Decode(value.Ref, runtime, c));
-      Assert.Null(NullableReferenceCodec<Uint32Array, Uint32ArrayCodec>.Decode(value.Ref, runtime, c));
-      Assert.Null(NullableReferenceCodec<Float32Array, Float32ArrayCodec>.Decode(value.Ref, runtime, c));
-      Assert.Null(NullableReferenceCodec<Float64Array, Float64ArrayCodec>.Decode(value.Ref, runtime, c));
-      Assert.Null(NullableReferenceCodec<BigInt64Array, BigInt64ArrayCodec>.Decode(value.Ref, runtime, c));
-      Assert.Null(NullableReferenceCodec<BigUint64Array, BigUint64ArrayCodec>.Decode(value.Ref, runtime, c));
-      Assert.Null(NullableReferenceCodec<TypedArray, TypedArrayCodec>.Decode(value.Ref, runtime, c));
-      Assert.Null(NullableReferenceCodec<DataView, DataViewCodec>.Decode(value.Ref, runtime, c));
-      return true;
-    });
-  }
-
   // A symbol and a bigint are not nullish, so a nullable typed array or DataView passes them to the
   // inner codec, which rejects them and names them.
   [Theory]

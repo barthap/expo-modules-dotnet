@@ -1,4 +1,3 @@
-using System.Runtime.CompilerServices;
 using Expo.JSI;
 
 namespace Expo.ModulesCore;
@@ -9,7 +8,7 @@ internal interface ISharedObjectLifetime
 }
 
 /// <summary>
-/// Pairing steps of the registered-class route that must run outside the registry gate.
+/// Pairing steps that must run outside the registry gate.
 /// Tests observe them to inject failures and assert lock-free JSI work.
 /// </summary>
 internal enum SharedObjectPairingStep
@@ -49,21 +48,14 @@ internal sealed class SharedObjectRegistry : IDisposable
   private readonly Dictionary<long, SharedObjectEntry> entriesById = [];
   private readonly Dictionary<ISharedObjectLifetime, SharedObjectEntry> entriesByInstance =
       new(ReferenceEqualityComparer.Instance);
-  private readonly ConditionalWeakTable<ISharedObjectLifetime, ReleasedInstanceMarker> releasedInstances =
-      new();
-  private readonly List<SharedObjectEntry> deferredNativeStateEntries = [];
   private readonly Dictionary<long, SharedObject> pendingReservations = [];
   private readonly JavaScriptRuntime runtime;
-  private readonly Action? installFailureForTesting;
   private long nextEntryId = 1;
   private bool disposed;
 
-  internal SharedObjectRegistry(
-      JavaScriptRuntime runtime,
-      Action? installFailureForTesting = null)
+  internal SharedObjectRegistry(JavaScriptRuntime runtime)
   {
     this.runtime = runtime ?? throw new ArgumentNullException(nameof(runtime));
-    this.installFailureForTesting = installFailureForTesting;
   }
 
   internal int Count
@@ -84,49 +76,6 @@ internal sealed class SharedObjectRegistry : IDisposable
   internal Action<SharedObjectPairingStep>? PairingStepForTesting { get; set; }
 
   internal Action<SharedObjectEventDispatchStep, long>? EventDispatchStepForTesting { get; set; }
-
-  internal JavaScriptObject GetOrCreateJavaScriptObject(ISharedObjectLifetime instance)
-  {
-    ArgumentNullException.ThrowIfNull(instance);
-    SharedObjectEntry? deadEntry = null;
-    JavaScriptObject? result = null;
-
-    try
-    {
-      lock (gate)
-      {
-        ThrowIfDisposedLocked();
-        if (releasedInstances.TryGetValue(instance, out _))
-        {
-          throw new InvalidOperationException("The shared object has already been released.");
-        }
-        if (!entriesByInstance.TryGetValue(instance, out var existing))
-        {
-          result = CreateEntryLocked(instance);
-        }
-        else
-        {
-          result = existing.WeakObject.Lock();
-          if (result is null)
-          {
-            deadEntry = TakeTerminalEntryLocked(existing.Id);
-          }
-        }
-      }
-    }
-    finally
-    {
-      DrainDeferredNativeStateEntries();
-    }
-
-    if (result is not null)
-    {
-      return result;
-    }
-
-    CompleteTerminalEntry(deadEntry!);
-    throw new InvalidOperationException("The shared JavaScript object is no longer available.");
-  }
 
   /// <summary>
   /// Encodes a caller-owned public shared object through its registered class. A first-pairing
@@ -179,18 +128,6 @@ internal sealed class SharedObjectRegistry : IDisposable
         ThrowIfDisposedLocked();
         if (instance.TryReserveForPairing(this))
         {
-          if (entriesByInstance.ContainsKey(instance))
-          {
-            // The instance is already tracked here through the internal generic route, which
-            // never touches the pairing state machine. Committing would duplicate the
-            // by-instance entry, so reject before installing the registry reservation; the
-            // rollback leaves a borrowed instance unpaired.
-            instance.RollBackReservation(this);
-            throw new InvalidOperationException(
-                "The shared object is already tracked by this runtime context through " +
-                    "another pairing route."
-            );
-          }
           reservationId = nextEntryId++;
           pendingReservations.Add(reservationId, instance);
         }
@@ -463,16 +400,10 @@ internal sealed class SharedObjectRegistry : IDisposable
 
   internal void Release(long entryId)
   {
-    var reentrant = Monitor.IsEntered(gate);
     SharedObjectEntry? entry;
     lock (gate)
     {
       entry = TakeTerminalEntryLocked(entryId);
-      if (entry is not null && reentrant)
-      {
-        deferredNativeStateEntries.Add(entry);
-        return;
-      }
     }
 
     if (entry is not null)
@@ -502,8 +433,6 @@ internal sealed class SharedObjectRegistry : IDisposable
       // Cancel in-flight reservations; the pairing thread observes the missing reservation at
       // commit time and rolls back outside the gate without creating a live pair.
       pendingReservations.Clear();
-      terminalEntries.AddRange(deferredNativeStateEntries);
-      deferredNativeStateEntries.Clear();
     }
 
     List<Exception>? failures = null;
@@ -528,52 +457,7 @@ internal sealed class SharedObjectRegistry : IDisposable
 
     entry.IsReleased = true;
     entriesByInstance.Remove(entry.Instance);
-    releasedInstances.Add(entry.Instance, ReleasedInstanceMarker.Instance);
     return entry;
-  }
-
-  private JavaScriptObject CreateEntryLocked(ISharedObjectLifetime instance)
-  {
-    var id = nextEntryId++;
-    JavaScriptObject? value = null;
-    JavaScriptWeakObject? weak = null;
-    SharedObjectEntry? entry = null;
-    var attached = false;
-
-    try
-    {
-      value = SharedObjectPrototype.CreateInstance(runtime, this, installFailureForTesting);
-      var nativeState = new SharedObjectNativeState(this, id);
-      value.SetNativeState(nativeState);
-      attached = true;
-      weak = value.CreateWeak();
-      entry = new SharedObjectEntry(id, instance, weak, nativeState);
-      entriesById.Add(id, entry);
-      entriesByInstance.Add(instance, entry);
-      return value;
-    }
-    catch (Exception creationFailure)
-    {
-      List<Exception>? failures = [creationFailure];
-      if (entry is not null)
-      {
-        entriesById.Remove(id);
-        entriesByInstance.Remove(instance);
-      }
-      if (attached)
-      {
-        TryCleanup(value!.ClearNativeState<SharedObjectNativeState>, ref failures);
-      }
-      if (weak is not null)
-      {
-        TryCleanup(weak.Dispose, ref failures);
-      }
-      if (value is not null)
-      {
-        TryCleanup(value.Dispose, ref failures);
-      }
-      throw new AggregateException(failures!);
-    }
   }
 
   private static void CompleteTerminalEntry(SharedObjectEntry entry)
@@ -584,36 +468,6 @@ internal sealed class SharedObjectRegistry : IDisposable
     if (failures is not null)
     {
       throw new AggregateException(failures);
-    }
-  }
-
-  private void DrainDeferredNativeStateEntries()
-  {
-    while (true)
-    {
-      List<SharedObjectEntry> entries;
-      lock (gate)
-      {
-        if (deferredNativeStateEntries.Count == 0)
-        {
-          return;
-        }
-
-        entries = [.. deferredNativeStateEntries];
-        deferredNativeStateEntries.Clear();
-      }
-
-      foreach (var entry in entries)
-      {
-        try
-        {
-          CompleteTerminalEntry(entry);
-        }
-        catch
-        {
-          // NativeStateRegistry invokes this path from an unmanaged callback and swallows errors.
-        }
-      }
     }
   }
 
@@ -632,11 +486,6 @@ internal sealed class SharedObjectRegistry : IDisposable
     {
       (failures ??= []).Add(exception);
     }
-  }
-
-  private sealed class ReleasedInstanceMarker
-  {
-    internal static ReleasedInstanceMarker Instance { get; } = new();
   }
 }
 

@@ -68,42 +68,6 @@ public sealed class TypedArrayViewTests
     }
   }
 
-  [Theory]
-  [InlineData(0, 4, true)]
-  [InlineData(4, 0, true)]
-  [InlineData(-1, 0, false)]
-  [InlineData(0, -1, false)]
-  [InlineData(2, 3, false)]
-  [InlineData(int.MaxValue, 1, false)]
-  public void RangeCheckRejectsAViewPastTheBuffer(int byteOffset, int byteLength, bool valid)
-  {
-    using var fixture = HermesRuntimeFixture.Create();
-    using var buffer = ArrayBuffer.CopyFrom(new byte[4]);
-
-    if (valid)
-    {
-      ArrayBufferViews.CheckRange(buffer, byteOffset, byteLength, 1);
-    }
-    else
-    {
-      Assert.Throws<ArgumentOutOfRangeException>(() => ArrayBufferViews.CheckRange(buffer, byteOffset, byteLength, 1));
-    }
-  }
-
-  [Theory]
-  [InlineData(2, 4, "byteOffset")]
-  [InlineData(0, 6, "byteLength")]
-  public void RangeCheckRejectsAnOffsetOrLengthThatIsNotAMultipleOfTheElementSize(
-      int byteOffset, int byteLength, string parameter)
-  {
-    using var fixture = HermesRuntimeFixture.Create();
-    using var buffer = ArrayBuffer.CopyFrom(new byte[8]);
-
-    var error = Assert.Throws<ArgumentOutOfRangeException>(
-        () => ArrayBufferViews.CheckRange(buffer, byteOffset, byteLength, 4));
-    Assert.Equal(parameter, error.ParamName);
-  }
-
   [Fact]
   public void CheckedByteLengthRejectsNegativeAndOverflowingLengths()
   {
@@ -191,15 +155,16 @@ public sealed class TypedArrayViewTests
   }
 
   [Theory]
-  [InlineData(2, 4)]
-  [InlineData(0, 6)]
-  [InlineData(0, 16)]
-  public void KindConstructorChecksRangeAndAlignment(int byteOffset, int byteLength)
+  [InlineData(2, 4, "byteOffset")]
+  [InlineData(0, 6, "byteLength")]
+  [InlineData(0, 16, "byteLength")]
+  public void KindConstructorChecksRangeAndAlignment(int byteOffset, int byteLength, string parameter)
   {
     using var fixture = HermesRuntimeFixture.Create();
     using var buffer = ArrayBuffer.CopyFrom(new byte[8]);
 
-    Assert.Throws<ArgumentOutOfRangeException>(() => new Float32Array(buffer, byteOffset, byteLength));
+    var error = Assert.Throws<ArgumentOutOfRangeException>(() => new Float32Array(buffer, byteOffset, byteLength));
+    Assert.Equal(parameter, error.ParamName);
     Assert.Equal(8, buffer.ByteLength);
   }
 

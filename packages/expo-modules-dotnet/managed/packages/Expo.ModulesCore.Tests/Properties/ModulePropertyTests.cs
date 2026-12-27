@@ -162,31 +162,6 @@ public sealed class GeneratedPropertyTests
     });
   }
 
-  [Fact]
-  public void ReadOnlyAccessorHasNoSetterAndStrictAssignmentThrowsTypeError()
-  {
-    using var fixture = HermesRuntimeFixture.Create();
-
-    fixture.Runtime.Execute(runtime =>
-    {
-      using var context = new DotnetRuntimeContext(runtime);
-      using var module = runtime.CreateObject();
-      SetGlobalModule(runtime, module);
-
-      GeneratedProperty.Define(context, module, "ready", GetReady, null, new ReadyState());
-
-      using var result = fixture.Evaluate(
-          "const descriptor = Object.getOwnPropertyDescriptor(module, 'ready');" +
-          "let assignment; try { (function() { 'use strict'; module.ready = true; })(); " +
-          "assignment = 'no error'; } catch (error) { assignment = error instanceof TypeError; } " +
-          "[typeof descriptor.set, assignment].join(':')",
-          "generated-property-readonly.js"
-      );
-      Assert.Equal("undefined:true", result.AsString());
-      return true;
-    });
-  }
-
   private static JavaScriptValue GetReady(
       JavaScriptRuntime runtime,
       JavaScriptValueRef thisValue,

@@ -126,16 +126,24 @@ public sealed class GeneratedEventModuleTests
   {
     var outcome = await EvaluateEventOutcomeAsync(
         """
-        const sub = events.addListener('onChange', () => {});
+        const first = events.addListener('onChange', () => {});
+        const second = events.addListener('onChange', () => {});
         seen = events.readStarted();
-        sub.remove();
+        first.remove();
         seen = seen + ':' + events.readStopped();
+        second.remove();
+        seen = seen + ':' + events.readStopped();
+        events.addListener('onChange', () => {});
+        events.removeAllListeners('onChange');
+        seen = seen + ':' + events.readStarted() + ':' + events.readStopped();
         """,
         "Promise.resolve()",
         "seen"
     );
 
-    Assert.Equal("onChange:onChange", outcome);
+    // The hooks run for the first listener and after the last one only, so a second listener
+    // starts nothing and removing the first stops nothing.
+    Assert.Equal("onChange::onChange:onChangeonChange:onChangeonChange", outcome);
   }
 
   [Fact]
@@ -305,6 +313,23 @@ public sealed class GeneratedEventModuleTests
 
     typed.Evaluate("globalThis.__typedSubscription.remove(); true", "typed-events-stop-observing.js");
     Assert.Equal("change", typed.Module.Stopped);
+  }
+
+  [Fact]
+  public void JavaScriptEmitPassesEveryArgumentToTheListeners()
+  {
+    using var typed = TypedEventsFixture.Create();
+    typed.Evaluate(
+        """
+        const events = globalThis._expoDotnet.modules.GeneratedTypedEvents;
+        events.addListener('change', (...args) => { globalThis.__typedEmitArguments = args.join(','); });
+        events.emit('change', 1, 2, 3);
+        true
+        """,
+        "typed-events-emit-arguments.js"
+    );
+
+    Assert.Equal("1,2,3", typed.ReadString("globalThis.__typedEmitArguments"));
   }
 
   [Fact]

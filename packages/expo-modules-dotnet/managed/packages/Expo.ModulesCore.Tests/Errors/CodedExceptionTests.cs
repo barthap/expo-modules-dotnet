@@ -39,6 +39,7 @@ public sealed class CodedExceptionTests
     var nullSecond = new CodedException("m", null);
 
     Assert.Equal(("ERR_CODED", "m"), (messageOnly.Code, messageOnly.Message));
+    // Message follows the .NET convention: the converter appends the chain, Message never holds it.
     Assert.Equal(("ERR_CODED", "m"), (withInner.Code, withInner.Message));
     Assert.Same(inner, withInner.InnerException);
     Assert.Equal(("ERR_X", "m"), (explicitCode.Code, explicitCode.Message));
@@ -53,24 +54,6 @@ public sealed class CodedExceptionTests
     Assert.Equal(string.Empty, new CodedException(string.Empty, "m").Code);
   }
 
-  [Fact]
-  public void SubclassCanOverrideCodeAndMessage()
-  {
-    var exception = new RephrasedException();
-
-    Assert.Equal("ERR_REPHRASED", exception.Code);
-    Assert.Equal("rephrased", exception.Message);
-  }
-
-  // Message follows the .NET convention: the converter appends the chain, Message never holds it.
-  [Fact]
-  public void MessageHoldsNoCauseChain()
-  {
-    var exception = new CodedException("outer", new InvalidOperationException("inner"));
-
-    Assert.Equal("outer", exception.Message);
-  }
-
   private sealed class InvalidPathException(string message) : CodedException(message);
 
   private sealed class NotFoundError(string message) : CodedException(message);
@@ -82,13 +65,6 @@ public sealed class CodedExceptionTests
   private sealed class Utf8DecodeException(string message) : CodedException(message);
 
   private sealed class NullCodeException() : CodedException((string?)null, "m");
-
-  private sealed class RephrasedException() : CodedException("original")
-  {
-    public override string Code => "ERR_REPHRASED";
-
-    public override string Message => "rephrased";
-  }
 
   private static class Outer
   {

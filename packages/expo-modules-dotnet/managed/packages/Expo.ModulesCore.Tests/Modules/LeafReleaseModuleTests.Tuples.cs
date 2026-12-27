@@ -71,7 +71,9 @@ public sealed partial class LeafReleaseModuleTests
     await leaf.WaitForOutcomeAsync();
     leaf.Fixture.WaitUntilIdle();
 
-    Assert.Equal("fulfilled", leaf.ReadString("__outcome.status"));
+    Assert.Equal(
+        "fulfilled:true:1",
+        leaf.ReadString("`${__outcome.status}:${__outcome.value[0] === b}:${__outcome.value[1]}`"));
     leaf.WaitForArrayBufferReleases(1u);
     Assert.Equal(1u, leaf.Fixture.Counters.LongLivedArrayBuffersReleased);
   }

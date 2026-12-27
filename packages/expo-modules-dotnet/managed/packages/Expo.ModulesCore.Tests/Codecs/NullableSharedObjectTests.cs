@@ -144,6 +144,12 @@ public sealed class NullableSharedObjectTests
       Assert.Equal(new[] { SharedObjectPairingStep.ExistingWeakObjectLocked }, steps);
       Assert.True(runtime.StrictEquals(first, second));
 
+      // The first encode fills caches. An encode must not hold a handle besides the one it returns.
+      NullableEntryCodec.Encode(instance, runtime, context).Dispose();
+      var tracked = fixture.Counters.OwnedValuesTracked;
+      NullableEntryCodec.Encode(instance, runtime, context).Dispose();
+      Assert.Equal(tracked, fixture.Counters.OwnedValuesTracked);
+
       Assert.Same(instance, NullableEntryCodec.Decode(first.Ref, runtime, context));
       Assert.Same(instance, NullableEntryCodec.Decode(second, runtime, context));
       Assert.Same(instance, SharedObjectCodec<SnapshotEntry>.Decode(first.Ref, runtime, context));

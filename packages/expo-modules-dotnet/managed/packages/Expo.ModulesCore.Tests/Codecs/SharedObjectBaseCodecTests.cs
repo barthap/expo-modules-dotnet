@@ -37,11 +37,17 @@ public sealed class SharedObjectBaseCodecTests
       var steps = new List<SharedObjectPairingStep>();
       context.SharedObjects.PairingStepForTesting = steps.Add;
 
+      // The first decode fills caches. A decode must not hold a handle after it returns.
+      SharedObjectBaseCodec<PathBase>.Decode(fileValue.Ref, runtime, context);
+      SharedObjectBaseCodec<PathBase>.Decode(fileValue, runtime, context);
+      var tracked = fixture.Counters.OwnedValuesTracked;
+
       Assert.Same(file, SharedObjectBaseCodec<PathBase>.Decode(fileValue.Ref, runtime, context));
       Assert.Same(file, SharedObjectBaseCodec<PathBase>.Decode(fileValue, runtime, context));
       Assert.Same(dir, SharedObjectBaseCodec<PathBase>.Decode(dirValue.Ref, runtime, context));
       Assert.Same(dir, SharedObjectBaseCodec<PathBase>.Decode(dirValue, runtime, context));
       Assert.Same(file, SharedObjectBaseCodec<PathBase>.Decode(fileValue.Ref, runtime, context));
+      Assert.Equal(tracked, fixture.Counters.OwnedValuesTracked);
 
       Assert.Empty(steps);
       Assert.Equal(2, context.SharedObjects.Count);

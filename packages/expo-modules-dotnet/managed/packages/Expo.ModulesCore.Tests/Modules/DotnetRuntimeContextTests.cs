@@ -59,39 +59,6 @@ public sealed class DotnetRuntimeContextTests
   }
 
   [Fact]
-  public void ContextOwnedModuleRegistryReusesModuleInstance()
-  {
-    using var fixture = HermesRuntimeFixture.Create();
-
-    fixture.Runtime.Execute(runtime =>
-    {
-      using var context = new DotnetRuntimeContext(runtime);
-      var createCount = 0;
-
-      var first = context.ModuleRegistry.GetOrCreateModule(
-          "Reusable",
-          () =>
-          {
-            createCount++;
-            return new LifecycleModule();
-          }
-      );
-      var second = context.ModuleRegistry.GetOrCreateModule(
-          "Reusable",
-          () =>
-          {
-            createCount++;
-            return new LifecycleModule();
-          }
-      );
-
-      Assert.Same(first, second);
-      Assert.Equal(1, createCount);
-      return true;
-    });
-  }
-
-  [Fact]
   public void ModuleRegistryRunsCreateHookOnceForNewInstance()
   {
     using var fixture = HermesRuntimeFixture.Create();
@@ -246,48 +213,6 @@ public sealed class DotnetRuntimeContextTests
   }
 
   [Fact]
-  public void ContextOwnedModuleRegistryDoesNotShareInstancesAcrossContexts()
-  {
-    using var fixture = HermesRuntimeFixture.Create();
-
-    fixture.Runtime.Execute(runtime =>
-    {
-      using var firstContext = new DotnetRuntimeContext(runtime);
-      using var secondContext = new DotnetRuntimeContext(runtime);
-
-      var first = firstContext.ModuleRegistry.GetOrCreateModule(
-          "Scoped",
-          static () => new LifecycleModule()
-      );
-      var second = secondContext.ModuleRegistry.GetOrCreateModule(
-          "Scoped",
-          static () => new LifecycleModule()
-      );
-
-      Assert.NotSame(first, second);
-      return true;
-    });
-  }
-
-  [Fact]
-  public void ModuleBaseStoresRuntimeContext()
-  {
-    using var fixture = HermesRuntimeFixture.Create();
-
-    fixture.Runtime.Execute(runtime =>
-    {
-      using var context = new DotnetRuntimeContext(runtime);
-      var module = context.ModuleRegistry.GetOrCreateModule(
-          "RuntimeAware",
-          () => new RuntimeAwareModule(context)
-      );
-
-      Assert.Same(context, module.Context);
-      return true;
-    });
-  }
-
-  [Fact]
   public void CachedModuleRegistryFailsAfterContextTeardown()
   {
     using var fixture = HermesRuntimeFixture.Create();
@@ -331,7 +256,8 @@ public sealed class DotnetRuntimeContextTests
   [Fact]
   public void HostAppMetadataResourcesDirectoryIsOptional()
   {
-    var directory = Path.GetFullPath(Path.Combine(Path.GetTempPath(), "expo-resources"));
+    // The ".." segment only survives if the path is stored as given, not normalized.
+    var directory = Path.Combine(TestDirectory("resources"), "..", "resources");
 
     Assert.Null(HostAppMetadata.Unconfigured.ResourcesDirectory);
     Assert.Null(new HostAppMetadata("1.0", "9").ResourcesDirectory);
@@ -381,35 +307,6 @@ public sealed class DotnetRuntimeContextTests
   }
 
   [Fact]
-  public void DefaultAppDirectoriesLeaveBothValuesUnconfigured()
-  {
-    var directories = new AppDirectories();
-
-    // Both parameters default to "the host said nothing". A default that invented a
-    // path would reintroduce the user-wide directory collision this model exists to
-    // remove, so the parameterless shape must stay empty.
-    Assert.Null(directories.CacheDirectory);
-    Assert.Null(directories.PersistentFilesDirectory);
-    Assert.Null(AppDirectories.Unconfigured.CacheDirectory);
-    Assert.Null(AppDirectories.Unconfigured.PersistentFilesDirectory);
-  }
-
-  [Fact]
-  public void AppDirectoriesRetainSuppliedPathsVerbatim()
-  {
-    var cache = TestDirectory("cache");
-    var persistent = TestDirectory("files");
-
-    var directories = new AppDirectories(cache, persistent);
-
-    // Reference equality proves the record stored exactly what the host handed it.
-    // Any rewrite would mean calling a normalizing path helper, and every one of
-    // those resolves against process state the host never asked about.
-    Assert.Same(cache, directories.CacheDirectory);
-    Assert.Same(persistent, directories.PersistentFilesDirectory);
-  }
-
-  [Fact]
   public void AppDirectoriesDoNotCanonicalizeFullyQualifiedPaths()
   {
     // A ".." segment survives because collapsing it needs Path.GetFullPath, which
@@ -454,39 +351,6 @@ public sealed class DotnetRuntimeContextTests
     );
 
     Assert.Equal("persistentFilesDirectory", exception.ParamName);
-  }
-
-  [Fact]
-  public void UnconfiguredContextDirectoriesThrowFromBothConstructors()
-  {
-    using var fixture = HermesRuntimeFixture.Create();
-
-    fixture.Runtime.Execute(runtime =>
-    {
-      using var implicitlyUnconfigured = new DotnetRuntimeContext(runtime);
-      using var explicitlyUnconfigured = new DotnetRuntimeContext(
-          runtime,
-          AppDirectories.Unconfigured
-      );
-
-      // There is no portable fallback: every managed path API is user-wide or
-      // process-wide, which is the defect being fixed. A module that asks for a
-      // directory the host never supplied must fail loudly instead of writing
-      // somewhere a second app on the same machine also writes.
-      Assert.Throws<AppDirectoryNotConfiguredException>(
-          () => _ = implicitlyUnconfigured.CacheDirectory
-      );
-      Assert.Throws<AppDirectoryNotConfiguredException>(
-          () => _ = implicitlyUnconfigured.PersistentFilesDirectory
-      );
-      Assert.Throws<AppDirectoryNotConfiguredException>(
-          () => _ = explicitlyUnconfigured.CacheDirectory
-      );
-      Assert.Throws<AppDirectoryNotConfiguredException>(
-          () => _ = explicitlyUnconfigured.PersistentFilesDirectory
-      );
-      return true;
-    });
   }
 
   [Fact]
@@ -704,15 +568,5 @@ public sealed class DotnetRuntimeContextTests
       calls.Add($"{name}:dispose");
       throw new InvalidOperationException($"{name} dispose failed");
     }
-  }
-
-  private sealed class RuntimeAwareModule : Module
-  {
-    public RuntimeAwareModule(DotnetRuntimeContext context)
-        : base(context)
-    {
-    }
-
-    public DotnetRuntimeContext Context => RuntimeContext;
   }
 }

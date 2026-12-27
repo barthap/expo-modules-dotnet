@@ -4,25 +4,6 @@ using Expo.JSI;
 namespace Expo.ModulesCore;
 
 /// <summary>
-/// Callback invoked when JavaScript constructs a generated shared-object class with <c>new</c>.
-/// </summary>
-/// <param name="runtime">Runtime that owns the callback invocation.</param>
-/// <param name="arguments">
-/// Scoped reference to the JavaScript constructor arguments array. It is valid only during the
-/// callback. Read elements positionally with <see cref="JavaScriptArrayRef.GetValue" />.
-/// </param>
-/// <param name="context">Managed callback state supplied to
-/// <see cref="GeneratedSharedObjectClass.Define" />.</param>
-/// <returns>
-/// An owned JavaScript object value that becomes the constructed instance. The helper re-parents
-/// it onto the class prototype and returns it to JavaScript, taking ownership of the handle.
-/// </returns>
-public delegate JavaScriptValue GeneratedSharedObjectConstructor(
-    JavaScriptRuntime runtime,
-    JavaScriptArrayRef arguments,
-    object context);
-
-/// <summary>
 /// Callback that creates the authored managed instance for a generated shared-object class.
 /// </summary>
 /// <param name="runtime">Runtime that owns the callback invocation.</param>
@@ -42,71 +23,19 @@ public delegate SharedObject GeneratedSharedObjectFactory(
     object context);
 
 /// <summary>
-/// Creates generated shared-object constructors backed by managed callbacks and owns each
-/// context's class installations (registration, shared prototype, and constructor).
+/// Installs generated shared-object classes and owns each context's class installations
+/// (registration, shared prototype, and constructor).
 /// </summary>
 /// <remarks>
-/// Constructor wrappers returned by <see cref="Define" /> are owned by the caller. Installations
-/// created by <see cref="Install" /> are owned by the supplied <see cref="DotnetRuntimeContext" />
-/// and are disposed with it. All callback registrations become unusable when that context is
-/// disposed.
+/// Installations created by <see cref="Install" /> are owned by the supplied
+/// <see cref="DotnetRuntimeContext" /> and are disposed with it. All callback registrations
+/// become unusable when that context is disposed.
 /// </remarks>
 public static class GeneratedSharedObjectClass
 {
   private static readonly ConditionalWeakTable<
       DotnetRuntimeContext,
       Dictionary<Type, Installation>> installations = new();
-
-  /// <summary>
-  /// Creates a JavaScript constructor for a generated shared-object class.
-  /// </summary>
-  /// <param name="runtimeContext">The context that owns the constructor callback registration.</param>
-  /// <param name="name">The JavaScript class name.</param>
-  /// <param name="parameterCount">The JavaScript <c>length</c> of the constructor: its required parameter count.</param>
-  /// <param name="callback">The generated constructor callback.</param>
-  /// <param name="context">The generated callback state.</param>
-  /// <returns>An owned JavaScript constructor wrapper.</returns>
-  /// <remarks>
-  /// <para>
-  /// A managed host function has no real <c>prototype</c> object, Hermes does not treat host
-  /// functions as spec constructors (so <c>Reflect.construct</c> rejects them), and re-entering
-  /// the native <c>callAsConstructor</c> path from inside another host-function callback is not
-  /// supported. The constructor therefore never routes through host-function construction at all.
-  /// </para>
-  /// <para>
-  /// Instead, a real <see cref="JavaScriptRuntime.CreateClass" /> target (an ordinary function
-  /// with an ordinary <c>prototype</c> object) is wrapped in a <c>Proxy</c>. The proxy's
-  /// <c>construct</c> trap is a context-owned host function that Hermes calls as a normal
-  /// function with <c>(target, argumentsList, newTarget)</c>; it invokes the generated
-  /// <see cref="GeneratedSharedObjectConstructor" /> callback with the arguments array, re-parents
-  /// the returned instance onto <c>newTarget.prototype</c> (forwarded by the proxy to the class
-  /// target's prototype), and returns it. The proxy's <c>apply</c> trap rejects calling the
-  /// constructor without <c>new</c>.
-  /// </para>
-  /// </remarks>
-  public static JavaScriptFunction Define(
-      DotnetRuntimeContext runtimeContext,
-      string name,
-      uint parameterCount,
-      GeneratedSharedObjectConstructor callback,
-      object context
-  )
-  {
-    ArgumentNullException.ThrowIfNull(runtimeContext);
-    ArgumentException.ThrowIfNullOrWhiteSpace(name);
-    ArgumentNullException.ThrowIfNull(callback);
-    ArgumentNullException.ThrowIfNull(context);
-
-    var constructorState = new ConstructorState(name, callback, context);
-    return CreateConstructorProxy(
-        runtimeContext,
-        name,
-        parameterCount,
-        InvokeConstructTrap,
-        constructorState,
-        prototype: null
-    );
-  }
 
   /// <summary>
   /// Installs a generated shared-object class for one runtime context, exactly once per class.
@@ -288,7 +217,6 @@ public static class GeneratedSharedObjectClass
             runtimeContext,
             name,
             parameterCount,
-            InvokePairingConstructTrap,
             factoryState,
             registration.Prototype
         );
@@ -313,27 +241,42 @@ public static class GeneratedSharedObjectClass
   }
 
   /// <summary>
-  /// Builds the constructable class proxy shared by <see cref="Define" /> and
-  /// <see cref="Install" />.
+  /// Builds the constructable class proxy of an installed class.
   /// </summary>
   /// <remarks>
-  /// When <paramref name="prototype" /> is supplied, it becomes the class target's
-  /// <c>prototype</c> property before the proxy is created, so the constructor's visible
-  /// prototype, the shared class prototype used to pair encoded instances, and the prototype of
-  /// constructor-created instances are all the same object.
+  /// <para>
+  /// A managed host function has no real <c>prototype</c> object, Hermes does not treat host
+  /// functions as spec constructors (so <c>Reflect.construct</c> rejects them), and re-entering
+  /// the native <c>callAsConstructor</c> path from inside another host-function callback is not
+  /// supported. The constructor therefore never routes through host-function construction at all.
+  /// </para>
+  /// <para>
+  /// Instead, a real <see cref="JavaScriptRuntime.CreateClass" /> target (an ordinary function
+  /// with an ordinary <c>prototype</c> object) is wrapped in a <c>Proxy</c>. The proxy's
+  /// <c>construct</c> trap is a context-owned host function that Hermes calls as a normal
+  /// function with <c>(target, argumentsList, newTarget)</c>; it creates the authored instance
+  /// through the generated factory, pairs it, re-parents it onto <c>newTarget.prototype</c>
+  /// (forwarded by the proxy to the class target's prototype), and returns it. The proxy's
+  /// <c>apply</c> trap rejects calling the constructor without <c>new</c>.
+  /// </para>
+  /// <para>
+  /// <paramref name="prototype" /> becomes the class target's <c>prototype</c> property before the
+  /// proxy is created, so the constructor's visible prototype, the shared class prototype used to
+  /// pair encoded instances, and the prototype of constructor-created instances are all the same
+  /// object.
+  /// </para>
   /// </remarks>
   private static JavaScriptFunction CreateConstructorProxy(
       DotnetRuntimeContext runtimeContext,
       string name,
       uint parameterCount,
-      JavaScriptHostFunction constructTrapCallback,
-      object trapState,
-      JavaScriptObject? prototype
+      FactoryState factoryState,
+      JavaScriptObject prototype
   )
   {
     var constructRegistration = runtimeContext.RegisterHostFunction(
-        constructTrapCallback,
-        trapState
+        InvokePairingConstructTrap,
+        factoryState
     );
     try
     {
@@ -345,13 +288,10 @@ public static class GeneratedSharedObjectClass
       {
         using var constructorTarget = runtimeContext.Runtime.CreateClass(name);
         DefineTargetLength(runtimeContext.Runtime, constructorTarget, parameterCount);
-        if (prototype is not null)
-        {
-          using var targetValue = constructorTarget.AsValue();
-          using var targetObject = targetValue.AsObject();
-          using var prototypeValue = prototype.AsValue();
-          targetObject.SetProperty("prototype", prototypeValue);
-        }
+        using var targetValue = constructorTarget.AsValue();
+        using var targetObject = targetValue.AsObject();
+        using var prototypeValue = prototype.AsValue();
+        targetObject.SetProperty("prototype", prototypeValue);
 
         using var handler = runtimeContext.Runtime.CreateObject();
 
@@ -435,38 +375,6 @@ public static class GeneratedSharedObjectClass
   }
 
   /// <summary>
-  /// Runs the <c>Proxy</c> <c>construct</c> trap: <c>(target, argumentsList, newTarget)</c>.
-  /// </summary>
-  /// <remarks>
-  /// Invokes the generated constructor callback with the arguments array, then re-parents the
-  /// returned instance onto <c>newTarget.prototype</c> so it carries the exact class prototype,
-  /// including subclassing through <c>newTarget</c>. No host-function construction happens here;
-  /// the trap itself runs as an ordinary call.
-  /// </remarks>
-  private static JavaScriptValue InvokeConstructTrap(
-      JavaScriptRuntime runtime,
-      JavaScriptValueRef thisValue,
-      JavaScriptArguments arguments,
-      object context
-  )
-  {
-    var state = (ConstructorState)context;
-    var argumentsList = arguments.GetValue(1).AsArray();
-
-    var instance = state.Callback(runtime, argumentsList, state.CallbackState);
-    try
-    {
-      ReparentOntoNewTargetPrototype(runtime, instance, arguments);
-      return instance;
-    }
-    catch
-    {
-      instance.Dispose();
-      throw;
-    }
-  }
-
-  /// <summary>
   /// Runs the <c>construct</c> trap for an installed class: creates the authored instance
   /// through the generated factory and pairs it via the constructor-owned registry path.
   /// </summary>
@@ -523,19 +431,6 @@ public static class GeneratedSharedObjectClass
   {
     var state = (ApplyState)context;
     throw new InvalidOperationException($"{state.Name} must be called with new.");
-  }
-
-  private sealed class ConstructorState(
-      string name,
-      GeneratedSharedObjectConstructor callback,
-      object callbackState
-  )
-  {
-    public string Name { get; } = name;
-
-    public GeneratedSharedObjectConstructor Callback { get; } = callback;
-
-    public object CallbackState { get; } = callbackState;
   }
 
   private sealed class FactoryState(
