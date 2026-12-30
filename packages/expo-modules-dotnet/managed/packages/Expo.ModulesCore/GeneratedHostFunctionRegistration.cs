@@ -4,10 +4,9 @@ namespace Expo.ModulesCore;
 
 public sealed class GeneratedHostFunctionRegistration : IDisposable
 {
-  private readonly object gate = new();
-  private JavaScriptTypedHostFunction? callback;
-  private object? callbackState;
-  private bool disposed;
+  // One reference, so a call that runs while another thread disposes the registration sees the
+  // callback with its state, or nothing.
+  private volatile Target? target;
 
   internal GeneratedHostFunctionRegistration(
       DotnetRuntimeContext runtimeContext,
@@ -19,14 +18,15 @@ public sealed class GeneratedHostFunctionRegistration : IDisposable
     ArgumentNullException.ThrowIfNull(callbackState);
 
     RuntimeContext = runtimeContext;
-    this.callback = callback;
-    this.callbackState = callbackState;
+    target = new Target(callback, callbackState);
   }
 
   public DotnetRuntimeContext RuntimeContext { get; }
 
-  public object CallbackState =>
-      callbackState ?? throw new ObjectDisposedException(typeof(DotnetRuntimeContext).FullName);
+  public object CallbackState => ActiveTarget.CallbackState;
+
+  private Target ActiveTarget =>
+      target ?? throw new ObjectDisposedException(typeof(DotnetRuntimeContext).FullName);
 
   internal JavaScriptResult Invoke(
       JavaScriptRuntime runtime,
@@ -34,19 +34,11 @@ public sealed class GeneratedHostFunctionRegistration : IDisposable
       JavaScriptArguments arguments
   )
   {
-    JavaScriptTypedHostFunction callbackSnapshot;
-    object callbackStateSnapshot;
-    lock (gate)
-    {
-      ObjectDisposedException.ThrowIf(disposed, typeof(DotnetRuntimeContext));
-      callbackSnapshot = callback!;
-      callbackStateSnapshot = callbackState!;
-    }
-
+    var active = ActiveTarget;
     var previousContext = GeneratedFunction.SetCurrentRuntimeContext(RuntimeContext);
     try
     {
-      return callbackSnapshot(runtime, thisValue, arguments, callbackStateSnapshot);
+      return active.Callback(runtime, thisValue, arguments, active.CallbackState);
     }
     finally
     {
@@ -54,18 +46,11 @@ public sealed class GeneratedHostFunctionRegistration : IDisposable
     }
   }
 
-  public void Dispose()
-  {
-    lock (gate)
-    {
-      if (disposed)
-      {
-        return;
-      }
+  public void Dispose() => target = null;
 
-      callback = null;
-      callbackState = null;
-      disposed = true;
-    }
+  private sealed class Target(JavaScriptTypedHostFunction callback, object callbackState)
+  {
+    public JavaScriptTypedHostFunction Callback { get; } = callback;
+    public object CallbackState { get; } = callbackState;
   }
 }

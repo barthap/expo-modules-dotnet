@@ -94,9 +94,19 @@ host object, and released exactly once when native destroys it.
 Each callback context SHALL be rooted in an active-context registry behind a
 nonzero opaque token. Terminal release SHALL atomically remove the registry
 entry before cleanup, so repeated or concurrent release attempts are safe
-no-ops. A token SHALL NOT be a `GCHandle` value, because the runtime reuses the
+no-ops. A release can come late, on any thread, and also after a failed
+creation. A token SHALL NOT be a `GCHandle` value, because the runtime reuses the
 slot of a freed handle, and a second release would then free the handle of an
 unrelated object.
+
+A token SHALL hold the index of a registry slot and the generation of that slot,
+so a lookup needs no hash and no lock. A slot SHALL hold one reference to an
+immutable pair of the token and the context. A reader SHALL read that reference
+once and compare the whole token, so it can never pair a token with the context
+of another one. No two contexts of a process SHALL have the same token. A slot
+whose generations are used up SHALL NOT be used again. In a 32-bit process a
+token has 20 bits for the index and 12 bits for the generation, and an attempt to
+add a context when no token is left SHALL throw.
 
 When creation fails, managed code SHALL always run the terminal release. Native
 code releases the context itself when the failure occurs after it took
@@ -132,6 +142,29 @@ ownership, and managed code cannot see which case occurred.
 - **WHEN** more than one release attempt uses its opaque token
 - **THEN** exactly one attempt SHALL remove and clean up the active context
 - **AND** every later attempt SHALL be a safe no-op
+
+#### Scenario: Another context took the slot
+- **GIVEN** a released token whose slot now has another context
+- **WHEN** a callback or a release uses the released token
+- **THEN** the callback SHALL fail and the release SHALL be a no-op
+- **AND** the other context SHALL stay active
+
+### Requirement: Plain Calls Allocate No Managed Memory
+
+A call of a host function with a signature, plain arguments, and a plain result
+SHALL allocate no managed memory in `Expo.JSI` or in the glue of
+`Expo.ModulesCore`. The only exception is the `string` object that a read of a
+string argument returns.
+
+#### Scenario: A function adds two numbers
+- **GIVEN** a host function with two `Number` parameters and a number result
+- **WHEN** JavaScript calls it many times
+- **THEN** the managed bytes that the thread allocated SHALL NOT change
+
+#### Scenario: A call with numbers only runs managed work
+- **GIVEN** a callback whose arguments are all plain
+- **WHEN** it calls `JavaScriptRuntime.Execute`
+- **THEN** `HasExclusiveRuntimeAccess` SHALL be true and the body SHALL run inline
 
 ### Requirement: Owned Callback-State Overload
 

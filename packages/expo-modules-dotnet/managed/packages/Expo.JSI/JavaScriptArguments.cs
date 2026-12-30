@@ -15,14 +15,14 @@ namespace Expo.JSI;
 /// </remarks>
 public readonly unsafe struct JavaScriptArguments
 {
-  private readonly JsiContext context;
+  private readonly JavaScriptRuntime runtime;
   private readonly ExpoJsiSlot* slots;
   private readonly uint slotCount;
   private readonly uint count;
 
-  internal JavaScriptArguments(JsiContext context, ExpoJsiSlot* slots, uint slotCount, uint count)
+  internal JavaScriptArguments(JavaScriptRuntime runtime, ExpoJsiSlot* slots, uint slotCount, uint count)
   {
-    this.context = context;
+    this.runtime = runtime;
     this.slots = slots;
     this.slotCount = slotCount;
     this.count = count;
@@ -54,6 +54,7 @@ public readonly unsafe struct JavaScriptArguments
   public JavaScriptValueRef GetValue(uint index)
   {
     var slot = GetSlot(index);
+    var context = runtime.Context;
     var scope = JavaScriptHandleScope.CurrentFor(context);
     if (slot->Tag == ExpoJsiSlotTag.Value)
     {
@@ -104,10 +105,8 @@ public readonly unsafe struct JavaScriptArguments
         : slot->Tag is ExpoJsiSlotTag.Undefined or ExpoJsiSlotTag.Null;
   }
 
-  private JavaScriptValue CreateValue(ExpoJsiSlot* slot)
-  {
-    var runtime = new JavaScriptRuntime(context);
-    return slot->Tag switch
+  private JavaScriptValue CreateValue(ExpoJsiSlot* slot) =>
+    slot->Tag switch
     {
       ExpoJsiSlotTag.Undefined => runtime.CreateUndefined(),
       ExpoJsiSlotTag.Null => runtime.CreateNull(),
@@ -116,7 +115,6 @@ public readonly unsafe struct JavaScriptArguments
       ExpoJsiSlotTag.String => runtime.CreateString(ExpoJsiApi.DecodeUtf8(slot->Utf8, slot->Length)),
       _ => throw new InvalidOperationException($"Unknown argument slot tag: {(uint)slot->Tag}."),
     };
-  }
 
   private ExpoJsiSlot* GetSlot(uint index)
   {

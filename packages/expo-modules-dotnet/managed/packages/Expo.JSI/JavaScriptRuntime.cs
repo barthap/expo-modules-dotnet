@@ -46,7 +46,7 @@ public enum JavaScriptTaskPriority
 /// Values and objects created by this runtime are owned wrappers unless a method explicitly returns
 /// a scoped ref. Owned wrappers must be disposed by the caller. Scoped refs are valid only while
 /// code is running inside <see cref="Execute{T}" />, scheduled runtime work, or a host-function
-/// callback.
+/// callback. A callback gets the instance that created its host function or host object.
 /// </remarks>
 public sealed unsafe class JavaScriptRuntime
 {
@@ -525,7 +525,7 @@ public sealed unsafe class JavaScriptRuntime
 
     var nameBytes = Encoding.UTF8.GetBytes(name);
     var callbackContext = new HostFunctionContext(
-        context,
+        this,
         callback,
         callbackState,
         disposeCallbackState,
@@ -572,7 +572,7 @@ public sealed unsafe class JavaScriptRuntime
     ArgumentNullException.ThrowIfNull(descriptor);
     ArgumentNullException.ThrowIfNull(descriptor.Get);
 
-    var callbackContext = new HostObjectContext(context, descriptor).ToIntPtr();
+    var callbackContext = new HostObjectContext(this, descriptor).ToIntPtr();
     var result = context.Api->CreateHostObjectValue(
         context.RuntimeHandle,
         &GetHostObjectProperty,
@@ -774,7 +774,7 @@ public sealed unsafe class JavaScriptRuntime
       // nested managed handle scope is enough; asking the host scheduler to synchronously re-enter
       // the same runtime can deadlock on React Native RuntimeSchedulerCallInvoker.
       using var scope = JavaScriptHandleScope.Enter(context);
-      return body(new JavaScriptRuntime(context));
+      return body(this);
     }
 
     if (!CanExecuteSync)
@@ -784,7 +784,7 @@ public sealed unsafe class JavaScriptRuntime
       );
     }
 
-    var taskContext = RuntimeTaskContext.Allocate(context, js => body(js), CancellationToken.None);
+    var taskContext = RuntimeTaskContext.Allocate(this, js => body(js), CancellationToken.None);
     var task = RuntimeTaskContext.TaskFor(taskContext);
     var error = context.Api->ExecuteRuntimeTaskSync(
         context.RuntimeHandle,
@@ -814,7 +814,7 @@ public sealed unsafe class JavaScriptRuntime
       return Task.FromCanceled<object?>(cancellationToken);
     }
 
-    var taskContext = RuntimeTaskContext.Allocate(context, body, cancellationToken);
+    var taskContext = RuntimeTaskContext.Allocate(this, body, cancellationToken);
     var task = RuntimeTaskContext.TaskFor(taskContext);
     var error = context.Api->ScheduleRuntimeTask(
         context.RuntimeHandle,
@@ -861,14 +861,14 @@ public sealed unsafe class JavaScriptRuntime
     try
     {
       context = HostFunctionContext.FromIntPtr(callbackContext);
-      var jsiContext = context.JsiContext;
-      var runtime = new JavaScriptRuntime(jsiContext);
+      var runtime = context.Runtime;
+      var jsiContext = runtime.Context;
       using var scope = JavaScriptHandleScope.Enter(jsiContext);
       var thisValue = JavaScriptValueRef.FromBorrowedRoot(
           scope,
           new JavaScriptValueInner(jsiContext, thisValueHandle)
       );
-      var arguments = new JavaScriptArguments(jsiContext, slots, slotCount, argumentCount);
+      var arguments = new JavaScriptArguments(runtime, slots, slotCount, argumentCount);
       WriteResult(context.Callback(runtime, thisValue, arguments, context.Context), nativeResult);
       return ExpoJsiHostFunctionStatus.Return;
     }
@@ -923,9 +923,9 @@ public sealed unsafe class JavaScriptRuntime
       Exception exception
   )
   {
-    var jsiContext = context.JsiContext;
-    using var scope = JavaScriptHandleScope.Enter(jsiContext);
-    using var error = createError(new JavaScriptRuntime(jsiContext), exception)
+    var runtime = context.Runtime;
+    using var scope = JavaScriptHandleScope.Enter(runtime.Context);
+    using var error = createError(runtime, exception)
         ?? throw new InvalidOperationException("The JavaScript error factory returned null.");
     return error.Detach();
   }
@@ -954,9 +954,9 @@ public sealed unsafe class JavaScriptRuntime
     try
     {
       var context = HostObjectContext.FromIntPtr(callbackContext);
-      var runtime = new JavaScriptRuntime(context.JsiContext);
+      var runtime = context.Runtime;
       var propertyName = HostObjectContext.DecodePropertyName(name, nameLength);
-      using var scope = JavaScriptHandleScope.Enter(context.JsiContext);
+      using var scope = JavaScriptHandleScope.Enter(runtime.Context);
       using var result = context.Descriptor.Get(
           runtime,
           propertyName,
@@ -988,12 +988,12 @@ public sealed unsafe class JavaScriptRuntime
         return new ExpoJsiError(101, null, 0, 0, null);
       }
 
-      var runtime = new JavaScriptRuntime(context.JsiContext);
+      var runtime = context.Runtime;
       var propertyName = HostObjectContext.DecodePropertyName(name, nameLength);
-      using var scope = JavaScriptHandleScope.Enter(context.JsiContext);
+      using var scope = JavaScriptHandleScope.Enter(runtime.Context);
       var value = JavaScriptValueRef.FromBorrowedRoot(
           scope,
-          new JavaScriptValueInner(context.JsiContext, valueHandle)
+          new JavaScriptValueInner(runtime.Context, valueHandle)
       );
       setter(runtime, propertyName, value, context.Descriptor.State);
       return default;
@@ -1056,19 +1056,19 @@ public sealed unsafe class JavaScriptRuntime
 
   private sealed class RuntimeTaskContext
   {
-    private readonly JsiContext context;
+    private readonly JavaScriptRuntime runtime;
     private readonly Func<JavaScriptRuntime, object?> body;
     private readonly CancellationToken cancellationToken;
     private readonly TaskCompletionSource<object?> completion =
       new(TaskCreationOptions.RunContinuationsAsynchronously);
 
     private RuntimeTaskContext(
-        JsiContext context,
+        JavaScriptRuntime runtime,
         Func<JavaScriptRuntime, object?> body,
         CancellationToken cancellationToken
     )
     {
-      this.context = context;
+      this.runtime = runtime;
       this.body = body;
       this.cancellationToken = cancellationToken;
     }
@@ -1076,12 +1076,12 @@ public sealed unsafe class JavaScriptRuntime
     public Task<object?> Task => completion.Task;
 
     public static nint Allocate(
-        JsiContext context,
+        JavaScriptRuntime runtime,
         Func<JavaScriptRuntime, object?> body,
         CancellationToken cancellationToken
     )
     {
-      var handle = GCHandle.Alloc(new RuntimeTaskContext(context, body, cancellationToken));
+      var handle = GCHandle.Alloc(new RuntimeTaskContext(runtime, body, cancellationToken));
       return GCHandle.ToIntPtr(handle);
     }
 
@@ -1120,8 +1120,8 @@ public sealed unsafe class JavaScriptRuntime
 
       try
       {
-        using var scope = JavaScriptHandleScope.Enter(context);
-        completion.TrySetResult(body(new JavaScriptRuntime(context)));
+        using var scope = JavaScriptHandleScope.Enter(runtime.Context);
+        completion.TrySetResult(body(runtime));
       }
       catch (Exception ex)
       {

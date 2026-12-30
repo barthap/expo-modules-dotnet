@@ -99,6 +99,14 @@ Scoped refs SHALL be valid only during an active runtime access frame, such as
 `JavaScriptRuntime.Execute`, scheduled runtime work, or a host-function
 callback.
 
+Each access frame SHALL enter one handle scope, also when no argument has a
+handle, because the scope is also what shows that managed code has runtime
+access. A thread SHALL reuse the memory of its scopes, one for each nesting
+depth, so a scope allocates nothing after the first use of its depth. A ref SHALL
+hold the version of its scope and SHALL compare it at each use. So it fails after
+its scope ended, also when a later scope uses the same memory. A scope SHALL end
+once and in stack order.
+
 #### Scenario: Host function reads an argument
 - **GIVEN** a managed host-function callback receives `JavaScriptArguments`
 - **WHEN** it calls `GetValue`
@@ -125,11 +133,20 @@ handle scope and released when that scope exits.
 #### Scenario: Invalid ref is used
 - **GIVEN** a default ref or a ref whose scope has ended
 - **WHEN** managed code tries to use it
-- **THEN** managed code SHALL fail loudly before touching native memory
+- **THEN** managed code SHALL throw `ObjectDisposedException` before touching
+  native memory
+
+#### Scenario: A later scope uses the memory of an ended scope
+- **GIVEN** a ref whose scope has ended
+- **WHEN** another scope of the same depth is active on the thread and managed
+  code uses the ref
+- **THEN** managed code SHALL throw `ObjectDisposedException`
 
 ### Requirement: Runtime Handles Are Borrowed
 
-`JavaScriptRuntime` SHALL NOT own the native runtime handle.
+`JavaScriptRuntime` SHALL NOT own the native runtime handle. It SHALL hold no
+state of a call. An access frame SHALL get the `JavaScriptRuntime` object that
+created its host function, host object, or scheduled work, and not a new object.
 
 #### Scenario: Runtime wrapper is created
 - **GIVEN** native creates or owns a JavaScript runtime

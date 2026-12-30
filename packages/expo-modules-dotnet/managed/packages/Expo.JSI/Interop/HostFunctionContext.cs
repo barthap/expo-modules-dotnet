@@ -1,7 +1,6 @@
 using System.Runtime.InteropServices;
 using System.Text;
 using Expo.JSI;
-using Expo.JSI.Internal;
 
 namespace Expo.JSI.Interop;
 
@@ -15,21 +14,21 @@ internal sealed unsafe class HostFunctionContext
   private int callbackStateDisposed;
 
   public HostFunctionContext(
-      JsiContext jsiContext,
+      JavaScriptRuntime runtime,
       JavaScriptTypedHostFunction callback,
       object context,
       Action<object>? disposeCallbackState,
       JavaScriptErrorFactory? createError = null
   )
   {
-    JsiContext = jsiContext;
+    Runtime = runtime;
     Callback = callback;
     Context = context;
     this.disposeCallbackState = disposeCallbackState;
     CreateError = createError;
   }
 
-  public JsiContext JsiContext { get; }
+  public JavaScriptRuntime Runtime { get; }
   public JavaScriptTypedHostFunction Callback { get; }
   public object Context { get; }
   public JavaScriptErrorFactory? CreateError { get; }

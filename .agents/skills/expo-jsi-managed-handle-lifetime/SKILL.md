@@ -87,7 +87,11 @@ same-runtime reentrancy marker:
 
 - Enter one scope for each managed runtime access frame: `Execute`,
   scheduled runtime work, or host-function callback.
+  Do this also when no argument has a handle.
 - Dispose scopes in strict stack order.
+- A thread reuses the scope memory of each depth. A scoped ref keeps the version
+  of its scope, and it throws when the version changed. Use `ThrowIfEnded` or the
+  `Scope` property of a ref type before each use of its handle.
 - Track only traversal-created temporary handles, such as scoped property reads
   or scoped value-to-object/array conversions.
 - Do not track root handles behind owned wrappers, `thisValue`, or callback

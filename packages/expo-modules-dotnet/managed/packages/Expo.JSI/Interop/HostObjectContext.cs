@@ -1,7 +1,6 @@
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Text;
-using Expo.JSI.Internal;
 
 namespace Expo.JSI.Interop;
 
@@ -9,13 +8,13 @@ internal sealed unsafe class HostObjectContext
 {
   private static readonly CallbackContextRegistry<HostObjectContext> activeContexts = new();
 
-  public HostObjectContext(JsiContext jsiContext, JavaScriptHostObjectDescriptor descriptor)
+  public HostObjectContext(JavaScriptRuntime runtime, JavaScriptHostObjectDescriptor descriptor)
   {
-    JsiContext = jsiContext;
+    Runtime = runtime;
     Descriptor = descriptor;
   }
 
-  public JsiContext JsiContext { get; }
+  public JavaScriptRuntime Runtime { get; }
   public JavaScriptHostObjectDescriptor Descriptor { get; }
 
   internal static int ActiveCount => activeContexts.Count;

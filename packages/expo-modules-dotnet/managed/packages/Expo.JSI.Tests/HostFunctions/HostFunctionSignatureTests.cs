@@ -221,6 +221,98 @@ public sealed class HostFunctionSignatureTests
     });
   }
 
+  // An object for each call costs time in the call and work for the garbage collector later.
+  [Fact]
+  public void APlainCallAllocatesNoManagedMemory()
+  {
+    using var fixture = HermesRuntimeFixture.Create();
+    fixture.Runtime.Execute(runtime =>
+    {
+      var calls = 0;
+      long first = 0;
+      long last = 0;
+      Install(runtime, "add", [JavaScriptSlotKind.Number, JavaScriptSlotKind.Number], (_, arguments) =>
+      {
+        last = GC.GetAllocatedBytesForCurrentThread();
+        if (++calls == 10)
+        {
+          first = last;
+        }
+        return JavaScriptResult.FromNumber(arguments.GetDouble(0) + arguments.GetDouble(1));
+      });
+      using var result = fixture.Evaluate(
+          "let sum = 0; for (let i = 0; i < 1000; i++) { sum += add(i, 1); } sum", "signature-allocation.js");
+      Assert.Equal(500_500, result.AsDouble());
+      Assert.Equal(1000, calls);
+      Assert.Equal(0, last - first);
+      return true;
+    });
+  }
+
+  // No argument has a handle here, but the call has runtime access. A call through the scheduler
+  // of a React Native host would wait for the call that runs now.
+  [Fact]
+  public void ACallWithNumbersOnlyRunsExecuteInline()
+  {
+    using var fixture = HermesRuntimeFixture.Create();
+    fixture.Runtime.Execute(runtime =>
+    {
+      Install(runtime, "add", [JavaScriptSlotKind.Number, JavaScriptSlotKind.Number], (js, arguments) =>
+      {
+        Assert.True(js.HasExclusiveRuntimeAccess);
+        var left = arguments.GetDouble(0);
+        var right = arguments.GetDouble(1);
+        return JavaScriptResult.FromNumber(js.Execute(inner =>
+        {
+          Assert.True(inner.HasExclusiveRuntimeAccess);
+          return left + right;
+        }));
+      });
+      fixture.ResetCounters();
+      fixture.DisableSyncExecutionForTesting();
+      using var result = fixture.Evaluate("add(2, 3)", "signature-inline.js");
+      fixture.SetSyncExecutionSupportedForTesting(true);
+      Assert.Equal(5, result.AsDouble());
+      Assert.Equal(0u, fixture.Counters.SyncExecuteCalls);
+      return true;
+    });
+  }
+
+  // A wrapper object for each access frame would be an allocation for each call.
+  [Fact]
+  public async Task EachAccessFrameGetsTheRuntimeObjectOfItsCreator()
+  {
+    using var fixture = HermesRuntimeFixture.Create();
+    var runtimes = new List<JavaScriptRuntime>();
+    fixture.Runtime.Execute(runtime =>
+    {
+      runtimes.Add(runtime);
+      runtime.Execute(inner => { runtimes.Add(inner); return true; });
+      Install(runtime, "call", [], (js, _) => { runtimes.Add(js); return default; });
+      using var fail = runtime.CreateHostFunction(
+          "fail",
+          0,
+          (_, _, _, _) => throw new InvalidOperationException("boom"),
+          new object(),
+          null,
+          (js, _) => { runtimes.Add(js); return js.CreateNull(); });
+      using var hostObject = runtime.CreateHostObject(new(
+          (js, _, _) => { runtimes.Add(js); return js.CreateNull(); },
+          (js, _, _, _) => runtimes.Add(js)));
+      using var failValue = fail.AsValue();
+      using var hostObjectValue = hostObject.AsValue();
+      using var global = runtime.Global();
+      global.SetProperty("fail", failValue);
+      global.SetProperty("hostObject", hostObjectValue);
+      fixture.Evaluate("call(); try { fail(); } catch {} hostObject.x; hostObject.x = 1;", "signature-runtime.js").Dispose();
+      return true;
+    });
+    await fixture.Runtime.ScheduleAsync(runtimes.Add, cancellationToken: TestContext.Current.CancellationToken);
+
+    Assert.Equal(7, runtimes.Count);
+    Assert.All(runtimes, runtime => Assert.Same(fixture.Runtime, runtime));
+  }
+
   // Native does not check the text and would cut it, so the call must throw.
   [Fact]
   public void AStringResultThatIsNotValidTextThrows()
