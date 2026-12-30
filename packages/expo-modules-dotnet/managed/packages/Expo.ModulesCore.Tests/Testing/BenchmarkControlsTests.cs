@@ -54,6 +54,7 @@ public sealed class BenchmarkControlsTests
   [InlineData("String(__expoBenchNative.makeUint8Array(8) instanceof Uint8Array)", "true")]
   [InlineData("String(__expoBenchNative.makeArrayBuffer(16) instanceof ArrayBuffer)", "true")]
   [InlineData("String(__expoBenchNative.addDoubles(1.5, 2))", "3.5")]
+  [InlineData("String(__expoBenchNative.sum()) + __expoBenchNative.sum(1, 2, 3)", "06")]
   [InlineData("String(__expoBenchNative.noop())", "undefined")]
   [InlineData("String(__expoBenchNative.echoInt(7)) + __expoBenchNative.echoBoolean(true) + __expoBenchNative.echoDouble(0.5)", "7true0.5")]
   public void MakeControlsBuildTheDocumentedValues(string script, string expected)

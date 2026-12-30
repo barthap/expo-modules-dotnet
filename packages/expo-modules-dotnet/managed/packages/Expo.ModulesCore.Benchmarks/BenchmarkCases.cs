@@ -20,8 +20,9 @@ internal static class BenchmarkCases
     try
     {
       host.TestRuntime.InstallBenchmarkControls();
-      host.Runtime.Execute(_ =>
+      host.Runtime.Execute(runtime =>
       {
+        InstallVariadicFunctions(runtime);
         using var result = host.Evaluate(
             $"globalThis.{ModuleGlobal} = globalThis._expoDotnet.modules.Benchmark; undefined",
             "benchmark-setup.js");
@@ -34,6 +35,32 @@ internal static class BenchmarkCases
       host.Dispose();
       throw;
     }
+  }
+
+  // Host functions of the public JavaScriptRuntime API, which declares no parameter types.
+  private static void InstallVariadicFunctions(JavaScriptRuntime runtime)
+  {
+    using var global = runtime.Global();
+    using var sum = runtime.CreateHostFunction(
+        "variadicSum",
+        0,
+        static (js, _, arguments, _) =>
+        {
+          var total = 0.0;
+          var count = arguments.Count;
+          for (uint index = 0; index < count; index++)
+          {
+            total += arguments.GetValue(index).AsDouble();
+          }
+          return js.CreateNumber(total);
+        },
+        new object());
+    using var sumValue = sum.AsValue();
+    global.SetProperty("variadicSum", sumValue);
+    using var ignore = runtime.CreateHostFunction(
+        "variadicIgnore", 0, static (js, _, _, _) => js.CreateUndefined(), new object());
+    using var ignoreValue = ignore.AsValue();
+    global.SetProperty("variadicIgnore", ignoreValue);
   }
 
   internal static List<BenchmarkCase> Build()
@@ -56,6 +83,7 @@ internal static class BenchmarkCases
       RoundTrip("primitive: double", "echoDouble(0.5)", "0.5"),
     };
 
+    AddVariadicRows(cases);
     AddPair(cases, "string: 16 characters", "String", "", 16, 209);
     AddPair(cases, "record: 4 fields", "Record4", "", 4, 5);
     AddPair(cases, "record: 12 fields", "Record12", "", 12, 11);
@@ -93,6 +121,21 @@ internal static class BenchmarkCases
     AddUnionRows(cases);
 
     return cases;
+  }
+
+  // The callback reads each argument through a value handle. The last row shows what arguments cost
+  // that the callback does not read.
+  private static void AddVariadicRows(List<BenchmarkCase> cases)
+  {
+    const string eight = "1, 2, 3, 4, 5, 6, 7, 8";
+    cases.Add(new BenchmarkCase(
+        "variadic: no arguments", BenchmarkDirection.None, "", "variadicIgnore()", $"{Native}.noop()", "variadicIgnore() === undefined"));
+    cases.Add(new BenchmarkCase(
+        "variadic: two doubles, double result", BenchmarkDirection.RoundTrip, "", "variadicSum(1.5, 2)", $"{Native}.sum(1.5, 2)", "variadicSum(1.5, 2) === 3.5"));
+    cases.Add(new BenchmarkCase(
+        "variadic: eight doubles, double result", BenchmarkDirection.RoundTrip, "", $"variadicSum({eight})", $"{Native}.sum({eight})", $"variadicSum({eight}) === 36"));
+    cases.Add(new BenchmarkCase(
+        "variadic: eight doubles, none read", BenchmarkDirection.Argument, "", $"variadicIgnore({eight})", $"{Native}.noop()", $"variadicIgnore({eight}) === undefined"));
   }
 
   // Each union row follows the plain-parameter row that takes the value of the case it picks. Both
