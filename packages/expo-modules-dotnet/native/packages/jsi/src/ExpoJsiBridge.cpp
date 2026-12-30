@@ -200,7 +200,7 @@ std::optional<uint64_t> registerLongLivedObject(
   return runtime->stateRef().longLivedObjects().tryAdd(std::move(object));
 }
 
-constexpr uint32_t kApiVersion = 30;
+constexpr uint32_t kApiVersion = 31;
 
 struct ErrorResultBuffer {
   explicit ErrorResultBuffer(std::string value)
@@ -821,52 +821,6 @@ std::vector<jsi::Value> copyCallArguments(jsi::Runtime &runtime,
     copied.emplace_back(runtime, argument->value());
   }
   return copied;
-}
-
-expo_jsi_value_result createNumber(expo_jsi_runtime_handle runtime, double number)
-{
-  expo_jsi_error error{};
-  auto *runtimeHandle = tryRuntimeHandle(runtime, &error);
-  if (runtimeHandle == nullptr) {
-    return expo_jsi_value_result{0, nullptr, error};
-  }
-
-  try {
-    return makeValueResult(
-      expo::dotnet::ValueHandle::owned(runtimeHandle->stateRef(), jsi::Value(number)));
-  } catch (const jsi::JSError &ex) {
-    // @ref docs/specs/runtime-and-abi.md "ABI Entries Report JavaScript Exceptions Distinctly"
-    // jsi::JSError derives from std::exception, so it must be caught first. It means that
-    // JavaScript threw during this entry's JSI work; every entry reports it with one code and the
-    // bare message, so managed code can tell it from a native failure.
-    return makeErrorResult(EXPO_JSI_ERROR_JAVASCRIPT_EXCEPTION,
-                           javaScriptExceptionMessage(runtimeHandle, ex).c_str());
-  } catch (const std::exception &ex) {
-    return makeErrorResult(3, ex.what());
-  } catch (...) {
-    return makeErrorResult(4, "Unknown native exception while creating number.");
-  }
-}
-
-expo_jsi_value_result createBool(expo_jsi_runtime_handle runtime, uint8_t value)
-{
-  expo_jsi_error error{};
-  auto *runtimeHandle = tryRuntimeHandle(runtime, &error);
-  if (runtimeHandle == nullptr) {
-    return expo_jsi_value_result{0, nullptr, error};
-  }
-
-  try {
-    return makeValueResult(
-      expo::dotnet::ValueHandle::owned(runtimeHandle->stateRef(), jsi::Value(value != 0)));
-  } catch (const jsi::JSError &ex) {
-    return makeErrorResult(EXPO_JSI_ERROR_JAVASCRIPT_EXCEPTION,
-                           javaScriptExceptionMessage(runtimeHandle, ex).c_str());
-  } catch (const std::exception &ex) {
-    return makeErrorResult(12, ex.what());
-  } catch (...) {
-    return makeErrorResult(13, "Unknown native exception while creating boolean.");
-  }
 }
 
 expo_jsi_value_result createPrimitiveValue(expo_jsi_runtime_handle runtime,
@@ -3750,8 +3704,6 @@ expo_jsi_error executeSync(expo_jsi_runtime_handle runtime,
 const expo_jsi_api kApi{
   sizeof(expo_jsi_api),
   kApiVersion,
-  createNumber,
-  createBool,
   getValueKind,
   getBool,
   getDouble,

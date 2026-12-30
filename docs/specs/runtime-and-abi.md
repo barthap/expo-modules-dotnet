@@ -328,8 +328,6 @@ frames.
 - **AND** null and undefined SHALL ignore the payload
 - **AND** number SHALL interpret the payload as double bits
 - **AND** boolean SHALL interpret a non-zero payload as true
-- **AND** legacy number and boolean create functions SHALL remain in the ABI as
-  deprecated compatibility entries
 
 #### Scenario: Boolean read fails
 - **GIVEN** a boolean ABI function returns `0`

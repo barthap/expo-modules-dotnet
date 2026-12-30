@@ -92,8 +92,6 @@ internal static unsafe class NativeTestHost
     public readonly uint ReleasedTaskContexts;
     public readonly uint SyncExecuteCalls;
     public readonly uint PrimitiveValueCreates;
-    public readonly uint DeprecatedNumberCreates;
-    public readonly uint DeprecatedBoolCreates;
     public readonly uint ReleasedNativeStates;
     public readonly uint ReleasedPromisesOffRuntimeThread;
     public readonly uint LongLivedArrayBuffersReleased;

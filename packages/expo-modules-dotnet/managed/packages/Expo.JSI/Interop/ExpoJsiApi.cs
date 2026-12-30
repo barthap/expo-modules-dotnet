@@ -11,24 +11,6 @@ internal readonly unsafe struct ExpoJsiApi
   public readonly uint Version;
 
   /// <summary>
-  /// Native function pointer for creating an owned JavaScript number value.
-  /// Signature: (runtimeHandle, value) => result.
-  /// </summary>
-  private readonly delegate* unmanaged[Cdecl]<
-    ExpoJsiRuntimeHandle,
-    double,
-    ExpoJsiValueResult> CreateNumber;
-
-  /// <summary>
-  /// Native function pointer for creating an owned JavaScript boolean value.
-  /// Signature: (runtimeHandle, value) => result.
-  /// </summary>
-  private readonly delegate* unmanaged[Cdecl]<
-    ExpoJsiRuntimeHandle,
-    byte,
-    ExpoJsiValueResult> CreateBool;
-
-  /// <summary>
   /// Native function pointer for getting the kind of a JavaScript value.
   /// Signature: (runtimeHandle, valueHandle, error) => kind.
   /// </summary>
@@ -416,9 +398,7 @@ internal readonly unsafe struct ExpoJsiApi
       );
     }
     if (
-      this.CreateNumber is null
-      || this.CreateBool is null
-      || this.GetValueKind is null
+      this.GetValueKind is null
       || this.GetBool is null
       || this.GetDouble is null
       || this.GetGlobalObject is null
@@ -1170,5 +1150,5 @@ internal readonly unsafe struct ExpoJsiApi
   }
 
   public static uint ExpectedSize => (uint)sizeof(ExpoJsiApi);
-  public const uint ExpectedVersion = 30;
+  public const uint ExpectedVersion = 31;
 }

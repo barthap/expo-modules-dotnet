@@ -15,8 +15,6 @@
 
 // Every other entry. The assertion below fails when the ABI gets or loses an entry.
 #define EXPO_JSI_API_ENTRIES(X)                                                                    \
-  X(create_number)                                                                                 \
-  X(create_bool)                                                                                   \
   X(get_value_kind)                                                                                \
   X(get_bool)                                                                                      \
   X(get_double)                                                                                    \
@@ -116,7 +114,7 @@ constexpr size_t kEntryCount =
 #undef EXPO_JSI_COUNT_ENTRY
 
 static_assert(
-  sizeof(expo_jsi_api) == offsetof(expo_jsi_api, create_number) + kEntryCount * sizeof(void (*)()),
+  sizeof(expo_jsi_api) == offsetof(expo_jsi_api, get_value_kind) + kEntryCount * sizeof(void (*)()),
   "List every expo_jsi_api entry in EXPO_JSI_API_ENTRIES or EXPO_JSI_COPIED_API_ENTRIES.");
 
 } // namespace

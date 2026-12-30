@@ -247,30 +247,6 @@ void countCreatedValue(expo_jsi_testhost_runtime_t *testhost, const expo_jsi_val
   }
 }
 
-expo_jsi_value_result countedCreateNumber(expo_jsi_runtime_handle runtime, double value)
-{
-  auto *testhost = runtimeFor(runtime);
-  if (testhost != nullptr) {
-    testhost->counters.deprecated_number_creates++;
-  }
-  const auto *api = testhost != nullptr ? testhost->innerApi : expo::dotnet::api();
-  auto result = api->create_number(runtime, value);
-  countCreatedValue(testhost, result);
-  return result;
-}
-
-expo_jsi_value_result countedCreateBool(expo_jsi_runtime_handle runtime, uint8_t value)
-{
-  auto *testhost = runtimeFor(runtime);
-  if (testhost != nullptr) {
-    testhost->counters.deprecated_bool_creates++;
-  }
-  const auto *api = testhost != nullptr ? testhost->innerApi : expo::dotnet::api();
-  auto result = api->create_bool(runtime, value);
-  countCreatedValue(testhost, result);
-  return result;
-}
-
 expo_jsi_value_result countedCreatePrimitiveValue(expo_jsi_runtime_handle runtime,
                                                   expo_jsi_value_kind kind,
                                                   uint64_t value)
@@ -1018,8 +994,6 @@ const expo_jsi_api *makeCountedApi(expo_jsi_testhost_runtime_t &runtime)
 {
   runtime.innerApi = expo::dotnet::api();
   runtime.countedApi = *runtime.innerApi;
-  runtime.countedApi.create_number = countedCreateNumber;
-  runtime.countedApi.create_bool = countedCreateBool;
   runtime.countedApi.create_primitive_value = countedCreatePrimitiveValue;
   runtime.countedApi.get_bool = countedGetBool;
   runtime.countedApi.release_value = countedReleaseValue;

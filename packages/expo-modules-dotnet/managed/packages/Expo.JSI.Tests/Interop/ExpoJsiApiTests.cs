@@ -9,7 +9,7 @@ public sealed class ExpoJsiApiTests
   [Fact]
   public unsafe void AbiVersionAndSizeIncludeTheNumberArrayEntries()
   {
-    Assert.Equal(30u, ExpoJsiApi.ExpectedVersion);
+    Assert.Equal(31u, ExpoJsiApi.ExpectedVersion);
     Assert.Equal((uint)sizeof(ExpoJsiApi), ExpoJsiApi.ExpectedSize);
 
     var truncated = new FakeExpoJsiApi
