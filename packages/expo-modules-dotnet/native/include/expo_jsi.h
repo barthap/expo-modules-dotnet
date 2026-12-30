@@ -532,6 +532,96 @@ typedef void (*expo_jsi_weak_object_release_fn)(expo_jsi_weak_object_handle weak
 typedef expo_jsi_error (*expo_jsi_object_set_external_memory_pressure_fn)(
   expo_jsi_runtime_handle runtime, expo_jsi_value_handle object, uint64_t amount);
 
+// The fields of a record (since ABI version 29). One entry reads or writes several properties, with
+// names that the bridge keeps for each runtime.
+
+// A number is in the range when min <= trunc(number) < end. So NaN is in no range.
+typedef struct expo_jsi_number_range {
+  double min;
+  double end;
+} expo_jsi_number_range;
+
+typedef struct expo_jsi_field_desc {
+  // Valid UTF-8 without a terminator.
+  const char *name;
+  uint32_t name_length;
+  // The tag BOOL, NUMBER, STRING or VALUE as the kind, and the flags
+  // EXPO_JSI_PARAM_ACCEPTS_UNDEFINED and EXPO_JSI_PARAM_ACCEPTS_NULL, as in expo_jsi_signature.
+  uint32_t kind;
+  // For the kind NUMBER only: the numbers that the caller accepts, or null for all of them.
+  const expo_jsi_number_range *range;
+} expo_jsi_field_desc;
+
+// Copies the fields and gives an id that is not 0. It needs no runtime and works on any thread. The
+// id is valid until the process ends, for each runtime of this bridge. Two calls give two ids, also
+// for equal fields. Returns 1, or 0 for an invalid field and when no memory is left.
+typedef uint8_t (*expo_jsi_schema_register_fn)(const expo_jsi_field_desc *fields,
+                                               uint32_t field_count,
+                                               uint32_t *out_schema_id);
+
+typedef enum expo_jsi_fields_status {
+  EXPO_JSI_FIELDS_OK = 0,
+  // `error` has the reason, with the code EXPO_JSI_ERROR_JAVASCRIPT_EXCEPTION when JavaScript
+  // threw.
+  EXPO_JSI_FIELDS_FAILED = 1,
+  // The entry did nothing. The caller uses object_get_property, create_object and
+  // object_set_property for the same fields, and these report what is wrong.
+  EXPO_JSI_FIELDS_UNAVAILABLE = 2
+} expo_jsi_fields_status;
+
+// Reads the fields from `first_field` to the last one, in their order, into slots[0], slots[1] and
+// so on. `slot_count` is the number of these fields.
+//
+// A value of the kind of its field has the tag of that kind. Undefined and null have their own tags
+// for a field that accepts them. After each other value the entry stops: it is an owned VALUE,
+// which the caller releases. So the caller can check it before the next property is read. Such a
+// value is also a number outside of the range of its field, and a string that does not fit into
+// `text`. The entry also stops, with a VALUE, when the runtime ended during the read.
+// `out_next_field` is the first field that was not read. It is larger than `first_field` with the
+// status OK.
+//
+// `text` has room for `text_capacity` bytes, for all strings of this entry. The bytes of a STRING
+// point into it. The caller must not use such a slot after it reuses `text`. `text` can be null
+// when `text_capacity` is 0. Then only the empty string is a STRING.
+//
+// A failed entry leaves no handle in the slots.
+//
+// The status is UNAVAILABLE without a callback of this runtime on the stack of this thread, after
+// the end of the runtime, when `object` is not an object, and for `first_field` 0 when it is a
+// function or an ArrayBuffer.
+typedef uint32_t (*expo_jsi_object_read_fields_fn)(expo_jsi_runtime_handle runtime,
+                                                   expo_jsi_value_handle object,
+                                                   uint32_t schema_id,
+                                                   uint32_t first_field,
+                                                   expo_jsi_slot *slots,
+                                                   uint32_t slot_count,
+                                                   uint8_t *text,
+                                                   uint32_t text_capacity,
+                                                   uint32_t *out_next_field,
+                                                   expo_jsi_error *error);
+
+// Sets `slot_count` fields from `first_field`, in their order. A null handle in `object` makes a
+// new object first, whose owned handle the caller gets there.
+//
+// The tags are all of expo_jsi_slot_tag. The kind of the field does not matter. The caller keeps
+// the handles in the slots, and the bytes of a STRING, which it must not change or free before the
+// entry returned. The bytes must be valid UTF-8, as in expo_jsi_host_function_result: the bridge
+// does not check them. It makes each string directly before it sets the field.
+//
+// The entry stops when the runtime ended during a set. `out_next_field` is the first field that was
+// not set. A failed entry gives no new object.
+//
+// The status is UNAVAILABLE without a callback of this runtime on the stack of this thread, and
+// after the end of the runtime.
+typedef uint32_t (*expo_jsi_object_write_fields_fn)(expo_jsi_runtime_handle runtime,
+                                                    expo_jsi_value_handle *object,
+                                                    uint32_t schema_id,
+                                                    uint32_t first_field,
+                                                    const expo_jsi_slot *slots,
+                                                    uint32_t slot_count,
+                                                    uint32_t *out_next_field,
+                                                    expo_jsi_error *error);
+
 typedef struct expo_jsi_api {
   uint32_t size;
   uint32_t version;
@@ -595,6 +685,9 @@ typedef struct expo_jsi_api {
   expo_jsi_weak_object_lock_fn weak_object_lock;
   expo_jsi_weak_object_release_fn weak_object_release;
   expo_jsi_object_set_external_memory_pressure_fn object_set_external_memory_pressure;
+  expo_jsi_schema_register_fn schema_register;
+  expo_jsi_object_read_fields_fn object_read_fields;
+  expo_jsi_object_write_fields_fn object_write_fields;
 } expo_jsi_api;
 
 #ifdef __cplusplus

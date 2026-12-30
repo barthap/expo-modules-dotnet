@@ -16,6 +16,9 @@ public readonly struct TimeSpanCodec : IJavaScriptCodec<TimeSpan>
 
   public static JavaScriptSlotKind SlotKind => JavaScriptSlotKind.String;
 
+  // The decode rejects text that is not a duration, so it runs before the next field is read.
+  public static JavaScriptFieldKind FieldKind => JavaScriptSlotKind.Value;
+
   public static TimeSpan DecodeArgument(
       JavaScriptArguments arguments, uint index, JavaScriptRuntime runtime, DotnetRuntimeContext context) =>
       TimeSpan.Parse(arguments.GetString(index), CultureInfo.InvariantCulture);

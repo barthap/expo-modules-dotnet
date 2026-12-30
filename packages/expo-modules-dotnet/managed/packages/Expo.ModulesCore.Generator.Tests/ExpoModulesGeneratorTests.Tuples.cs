@@ -107,8 +107,8 @@ public sealed partial class ExpoModulesGeneratorTests
     AssertNoCompilerDiagnostics(result);
     var text = GeneratedText(result);
     Assert.Contains(TupleCodecDeclaration("(double X, double Y)"), text, StringComparison.Ordinal);
-    Assert.Contains("obj.GetProperty(\"x\")", text, StringComparison.Ordinal);
-    Assert.Contains("obj.SetProperty(\"y\", ", text, StringComparison.Ordinal);
+    Assert.Contains("JavaScriptRecordField(\"x\", NumberCodec<double>.FieldKind)", text, StringComparison.Ordinal);
+    Assert.Contains("JavaScriptRecordField(\"y\", NumberCodec<double>.FieldKind)", text, StringComparison.Ordinal);
     Assert.Contains("Value for property 'x' is required, got undefined", text, StringComparison.Ordinal);
     Assert.DoesNotContain("\"X\"", text, StringComparison.Ordinal);
     Assert.DoesNotContain("CodecRelease", text, StringComparison.Ordinal);
@@ -148,9 +148,9 @@ public sealed partial class ExpoModulesGeneratorTests
     {
       Assert.Equal(1, CountOccurrences(text, TupleCodecDeclaration(key)));
     }
-    Assert.Contains("obj.SetProperty(\"a\", ", text, StringComparison.Ordinal);
-    Assert.Contains("obj.SetProperty(\"c\", ", text, StringComparison.Ordinal);
-    Assert.Contains("obj.SetProperty(\"item1\", ", text, StringComparison.Ordinal);
+    Assert.Contains("JavaScriptRecordField(\"a\", ", text, StringComparison.Ordinal);
+    Assert.Contains("JavaScriptRecordField(\"c\", ", text, StringComparison.Ordinal);
+    Assert.Contains("JavaScriptRecordField(\"item1\", ", text, StringComparison.Ordinal);
   }
 
   [Fact]
@@ -213,7 +213,7 @@ public sealed partial class ExpoModulesGeneratorTests
     var text = GeneratedText(result);
     Assert.Contains(TupleCodecDeclaration(first), text, StringComparison.Ordinal);
     Assert.Contains(TupleCodecDeclaration(second), text, StringComparison.Ordinal);
-    Assert.Contains("obj.GetProperty(\"z9\")", text, StringComparison.Ordinal);
+    Assert.Contains("JavaScriptRecordField(\"z9\", ", text, StringComparison.Ordinal);
   }
 
   // The codec type name is a fixed-length digest of the key, so a long key cannot pass the
@@ -276,7 +276,7 @@ public sealed partial class ExpoModulesGeneratorTests
     AssertNoCompilerErrors(result);
     var text = GeneratedText(result);
     Assert.Contains(TupleCodecDeclaration("(int Start, int End)"), text, StringComparison.Ordinal);
-    Assert.Contains("obj.GetProperty(\"start\")", text, StringComparison.Ordinal);
+    Assert.Contains("JavaScriptRecordField(\"start\", ", text, StringComparison.Ordinal);
   }
 
   // Elements are read and built by position, and locals are item<n>, so element
@@ -291,8 +291,8 @@ public sealed partial class ExpoModulesGeneratorTests
     Assert.Empty(GeneratorDiagnosticIds(result));
     AssertNoCompilerDiagnostics(result);
     var text = GeneratedText(result);
-    Assert.Contains("obj.GetProperty(\"value\")", text, StringComparison.Ordinal);
-    Assert.Contains("obj.GetProperty(\"class\")", text, StringComparison.Ordinal);
+    Assert.Contains("JavaScriptRecordField(\"value\", ", text, StringComparison.Ordinal);
+    Assert.Contains("JavaScriptRecordField(\"class\", ", text, StringComparison.Ordinal);
   }
 
   // A usage-level [JSEnum] reaches a Nullable<T> inner type but stops at a tuple, so the enum
@@ -364,8 +364,9 @@ public sealed partial class ExpoModulesGeneratorTests
     Assert.DoesNotContain("value.Item2, ref", body, StringComparison.Ordinal);
     // A tuple is a value type: no null guard.
     Assert.DoesNotContain("if (value is null)", body, StringComparison.Ordinal);
-    // A failed decode releases the elements it already decoded, in both Decode overloads.
-    Assert.Equal(2, CountOccurrences(body, "catch\n"));
+    // A failed decode releases the elements it already decoded. The owned overload of a labeled tuple
+    // calls the other overload, and that of an unlabeled tuple decodes itself.
+    Assert.Equal(key.Contains("Data", StringComparison.Ordinal) ? 1 : 2, CountOccurrences(body, "catch\n"));
     // Generated glue releases the decoded argument and the result through the tuple codec.
     Assert.Contains($"CodecRelease.Release<{key}, {codec}>(", text, StringComparison.Ordinal);
   }

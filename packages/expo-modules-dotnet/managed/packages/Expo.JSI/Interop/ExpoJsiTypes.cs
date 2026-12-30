@@ -56,6 +56,29 @@ internal enum ExpoJsiHostFunctionStatus : int
   ThrowError = 2,
 }
 
+internal enum ExpoJsiFieldsStatus : uint
+{
+  Ok = 0,
+  Failed = 1,
+  Unavailable = 2,
+}
+
+[StructLayout(LayoutKind.Sequential)]
+internal struct ExpoJsiNumberRange
+{
+  public double Min;
+  public double End;
+}
+
+[StructLayout(LayoutKind.Sequential)]
+internal unsafe struct ExpoJsiFieldDescription
+{
+  public byte* Name;
+  public uint NameLength;
+  public uint Kind;
+  public ExpoJsiNumberRange* Range;
+}
+
 [StructLayout(LayoutKind.Explicit, Size = 16)]
 internal unsafe struct ExpoJsiSlot
 {

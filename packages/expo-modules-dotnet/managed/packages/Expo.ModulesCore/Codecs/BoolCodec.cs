@@ -15,6 +15,8 @@ public readonly struct BoolCodec : IJavaScriptCodec<bool>
 
   public static JavaScriptSlotKind SlotKind => JavaScriptSlotKind.Bool;
 
+  public static JavaScriptFieldKind FieldKind => JavaScriptSlotKind.Bool;
+
   public static bool DecodeArgument(
       JavaScriptArguments arguments, uint index, JavaScriptRuntime runtime, DotnetRuntimeContext context) =>
       arguments.GetBool(index);

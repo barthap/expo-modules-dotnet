@@ -68,7 +68,10 @@
   X(object_create_weak)                                                                            \
   X(weak_object_lock)                                                                              \
   X(weak_object_release)                                                                           \
-  X(object_set_external_memory_pressure)
+  X(object_set_external_memory_pressure)                                                           \
+  X(schema_register)                                                                               \
+  X(object_read_fields)                                                                            \
+  X(object_write_fields)
 
 namespace expo::dotnet::testhost {
 namespace {

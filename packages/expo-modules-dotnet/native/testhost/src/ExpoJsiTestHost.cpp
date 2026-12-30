@@ -4,6 +4,7 @@
 
 #include <atomic>
 #include <condition_variable>
+#include <cstdlib>
 #include <cstring>
 #include <exception>
 #include <memory>
@@ -20,6 +21,7 @@
 #include "HermesConsoleRuntimeConnector.h"
 #include "HermesConsoleRuntimeTestControl.h"
 #include "ReactNativeRuntimeConnector.h"
+#include "RecordSchemas.h"
 #include "ValueHandle.h"
 
 // Test-only deterministic gate for blocking a single promise or task call
@@ -860,6 +862,99 @@ expo_jsi_error countedSetExternalMemoryPressure(expo_jsi_runtime_handle runtime,
   return api->object_set_external_memory_pressure(runtime, object, amount);
 }
 
+void countFieldsError(expo_jsi_testhost_runtime_t *testhost, expo_jsi_error *error)
+{
+  if (error != nullptr) {
+    *error = countErrorRelease(testhost, *error);
+  }
+}
+
+// Counts the handle that the read put in its last slot.
+uint32_t countedReadFields(expo_jsi_runtime_handle runtime,
+                           expo_jsi_value_handle object,
+                           uint32_t schemaId,
+                           uint32_t firstField,
+                           expo_jsi_slot *slots,
+                           uint32_t slotCount,
+                           uint8_t *text,
+                           uint32_t textCapacity,
+                           uint32_t *nextField,
+                           expo_jsi_error *error)
+{
+  auto *testhost = runtimeFor(runtime);
+  const auto *api = testhost != nullptr ? testhost->innerApi : expo::dotnet::api();
+  const auto status = api->object_read_fields(
+    runtime, object, schemaId, firstField, slots, slotCount, text, textCapacity, nextField, error);
+  countFieldsError(testhost, error);
+  if (status == EXPO_JSI_FIELDS_OK) {
+    const auto &last = slots[*nextField - firstField - 1];
+    if (last.tag == EXPO_JSI_SLOT_VALUE) {
+      countCreatedValue(testhost, expo_jsi_value_result{1, last.as.value, makeOk()});
+    }
+  }
+  return status;
+}
+
+uint32_t countedWriteFields(expo_jsi_runtime_handle runtime,
+                            expo_jsi_value_handle *object,
+                            uint32_t schemaId,
+                            uint32_t firstField,
+                            const expo_jsi_slot *slots,
+                            uint32_t slotCount,
+                            uint32_t *nextField,
+                            expo_jsi_error *error)
+{
+  auto *testhost = runtimeFor(runtime);
+  const auto *api = testhost != nullptr ? testhost->innerApi : expo::dotnet::api();
+  const auto creates = object != nullptr && *object == nullptr;
+  const auto status = api->object_write_fields(
+    runtime, object, schemaId, firstField, slots, slotCount, nextField, error);
+  countFieldsError(testhost, error);
+  if (creates && status == EXPO_JSI_FIELDS_OK) {
+    countCreatedValue(testhost, expo_jsi_value_result{1, *object, makeOk()});
+  }
+  return status;
+}
+
+// @ref docs/specs/hermes-testhost.md "No-Batch Entries Test Switch"
+uint32_t unavailableReadFields(expo_jsi_runtime_handle,
+                               expo_jsi_value_handle,
+                               uint32_t,
+                               uint32_t,
+                               expo_jsi_slot *,
+                               uint32_t,
+                               uint8_t *,
+                               uint32_t,
+                               uint32_t *,
+                               expo_jsi_error *)
+{
+  return EXPO_JSI_FIELDS_UNAVAILABLE;
+}
+
+uint32_t unavailableWriteFields(expo_jsi_runtime_handle,
+                                expo_jsi_value_handle *,
+                                uint32_t,
+                                uint32_t,
+                                const expo_jsi_slot *,
+                                uint32_t,
+                                uint32_t *,
+                                expo_jsi_error *)
+{
+  return EXPO_JSI_FIELDS_UNAVAILABLE;
+}
+
+bool batchEntriesAreOff()
+{
+  const auto *value = std::getenv("EXPO_JSI_TESTHOST_NO_BATCH_ENTRIES");
+  return value != nullptr && std::strcmp(value, "1") == 0;
+}
+
+void setBatchEntries(expo_jsi_testhost_runtime_t &runtime, bool available)
+{
+  runtime.countedApi.object_read_fields = available ? countedReadFields : unavailableReadFields;
+  runtime.countedApi.object_write_fields = available ? countedWriteFields : unavailableWriteFields;
+}
+
 const expo_jsi_api *makeCountedApi(expo_jsi_testhost_runtime_t &runtime)
 {
   runtime.innerApi = expo::dotnet::api();
@@ -898,6 +993,7 @@ const expo_jsi_api *makeCountedApi(expo_jsi_testhost_runtime_t &runtime)
   runtime.countedApi.mutable_buffer_as_value = countedMutableBufferAsValue;
   runtime.countedApi.weak_object_lock = countedWeakObjectLock;
   runtime.countedApi.object_set_external_memory_pressure = countedSetExternalMemoryPressure;
+  setBatchEntries(runtime, !batchEntriesAreOff());
   expo::dotnet::testhost::wrapCopiedAbiEntries(runtime.countedApi);
   return &runtime.countedApi;
 }
@@ -926,6 +1022,10 @@ void forgetBridgeRuntimeHandle(expo_jsi_testhost_runtime_t &testhost,
   testhost.counters.owned_values_tracked = longLived.ownedValuesTracked;
   testhost.counters.locked_runtime_accesses = longLived.lockedAccesses;
   testhost.counters.release_drain_visits = longLived.drainVisits;
+  testhost.counters.property_names_created = longLived.propertyNamesCreated;
+  testhost.counters.property_names_destroyed = longLived.propertyNamesDestroyed;
+  testhost.counters.property_name_tables_released = longLived.propertyNameTablesReleased;
+  testhost.counters.property_name_tables_abandoned = longLived.propertyNameTablesAbandoned;
   testhost.runtime = nullptr;
 }
 
@@ -1178,6 +1278,10 @@ extern "C" expo_jsi_testhost_counters expo_jsi_testhost_get_counters(
     counters.owned_values_tracked = longLived.ownedValuesTracked;
     counters.locked_runtime_accesses = longLived.lockedAccesses;
     counters.release_drain_visits = longLived.drainVisits;
+    counters.property_names_created = longLived.propertyNamesCreated;
+    counters.property_names_destroyed = longLived.propertyNamesDestroyed;
+    counters.property_name_tables_released = longLived.propertyNameTablesReleased;
+    counters.property_name_tables_abandoned = longLived.propertyNameTablesAbandoned;
   }
   return counters;
 }
@@ -1432,6 +1536,41 @@ extern "C" void expo_jsi_testhost_destroy_connector(
 extern "C" void expo_jsi_testhost_set_value_read_hook(void (*hook)(void))
 {
   expo::dotnet::valueReadHookForTesting.store(hook, std::memory_order_release);
+}
+
+extern "C" void expo_jsi_testhost_set_batch_entries(
+  expo_jsi_testhost_runtime_handle testhostRuntime, uint8_t available)
+{
+  auto *testhost = static_cast<expo_jsi_testhost_runtime_t *>(testhostRuntime);
+  if (testhost != nullptr) {
+    setBatchEntries(*testhost, available != 0);
+  }
+}
+
+extern "C" uint8_t expo_jsi_testhost_property_names_outlive_state(uint8_t reactNative)
+{
+  const auto schema = expo::dotnet::RecordSchemaRegistry::shared().add(
+    {{"x", EXPO_JSI_SLOT_NUMBER, false, false, std::nullopt}});
+  expo_jsi_testhost_runtime_t testhost;
+  if (reactNative != 0) {
+    createReactNativeConnector(testhost);
+  }
+  auto state = reactNative != 0 ? expo::dotnet::RuntimeState::create(*testhost.reactNativeConnector)
+                                : expo::dotnet::RuntimeState::create(*testhost.connector);
+  std::weak_ptr<const expo::dotnet::RecordNames> names;
+  testhost.connector->runtimeExecutor()->executeSync(
+    [&](jsi::Runtime &runtime) { names = state->recordNames(runtime, schema); });
+
+  // The order of endReactNativeRuntime(). The Hermes connector is still valid in the preparation.
+  if (reactNative != 0) {
+    testhost.reactNativeConnector->invalidate();
+  }
+  state->prepareForInvalidation();
+  testhost.reactNativeConnector.reset();
+  testhost.connector->invalidate();
+  testhost.connector.reset();
+  state.reset();
+  return names.expired() ? 0 : 1;
 }
 
 extern "C" void expo_jsi_testhost_prepare_runtime_for_invalidation(

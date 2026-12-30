@@ -2,6 +2,7 @@
 
 #include <stdexcept>
 
+#include "RecordSchemas.h"
 #include "ValueHandle.h"
 
 namespace expo::dotnet {
@@ -51,6 +52,12 @@ jsi::Runtime *RuntimeState::activeRuntimeOnThisThread() const noexcept
   return nullptr;
 }
 
+bool RuntimeState::permitsAccess() const noexcept
+{
+  return state_.load(std::memory_order_acquire) == State::Active &&
+         connectorValid_->load(std::memory_order_acquire);
+}
+
 jsi::Runtime &RuntimeState::runtime()
 {
   // The frame proves the thread and that a callback of this runtime runs on it.
@@ -59,9 +66,7 @@ jsi::Runtime &RuntimeState::runtime()
   // teardown can start during the call.
   // The locks below give no more, because they end before the caller uses JSI.
   // @ref docs/specs/runtime-and-abi.md "Runtime Access Inside A Callback Takes No Lock"
-  if (auto *runtime = activeRuntimeOnThisThread();
-      runtime != nullptr && state_.load(std::memory_order_acquire) == State::Active &&
-      connectorValid_->load(std::memory_order_acquire)) {
+  if (auto *runtime = activeRuntimeOnThisThread(); runtime != nullptr && permitsAccess()) {
     return *runtime;
   }
   lockedAccesses_.fetch_add(1, std::memory_order_relaxed);
@@ -71,6 +76,41 @@ jsi::Runtime &RuntimeState::runtime()
     throw std::runtime_error("Runtime connector is invalid.");
   }
   return connector_->runtime();
+}
+
+bool RuntimeState::tryAccessInCallback(jsi::Runtime &runtime) noexcept
+{
+  if (!permitsAccess()) {
+    return false;
+  }
+  drainDeferredReleases(runtime);
+  return true;
+}
+
+jsi::Runtime *RuntimeState::tryRuntimeInCallback() noexcept
+{
+  auto *runtime = activeRuntimeOnThisThread();
+  return runtime != nullptr && tryAccessInCallback(*runtime) ? runtime : nullptr;
+}
+
+// @ref docs/specs/ownership-and-scoped-refs.md "Property Names Belong To Their Runtime"
+std::shared_ptr<const RecordNames> RuntimeState::recordNames(jsi::Runtime &runtime,
+                                                             uint32_t schemaId)
+{
+  if (propertyNames_ == nullptr) {
+    auto table = std::make_shared<PropertyNameTable>(propertyNameCounters_);
+    // The collection is closed when a teardown on another thread was faster.
+    if (!longLivedObjects_.tryAdd(table)) {
+      return nullptr;
+    }
+    propertyNames_ = std::move(table);
+  }
+  return propertyNames_->find(runtime, schemaId);
+}
+
+const PropertyNameCounters &RuntimeState::propertyNameCounters() const noexcept
+{
+  return propertyNameCounters_;
 }
 
 std::shared_ptr<JsiRuntimeExecutor> RuntimeState::executor()

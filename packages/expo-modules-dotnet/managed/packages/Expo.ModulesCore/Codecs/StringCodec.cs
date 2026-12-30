@@ -15,6 +15,8 @@ public readonly struct StringCodec : IJavaScriptCodec<string>
 
   public static JavaScriptSlotKind SlotKind => JavaScriptSlotKind.String;
 
+  public static JavaScriptFieldKind FieldKind => JavaScriptSlotKind.String;
+
   public static string DecodeArgument(
       JavaScriptArguments arguments, uint index, JavaScriptRuntime runtime, DotnetRuntimeContext context) =>
       arguments.GetString(index);

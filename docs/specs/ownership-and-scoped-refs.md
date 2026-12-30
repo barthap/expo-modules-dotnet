@@ -93,6 +93,37 @@ getter of that property can end the runtime.
 - **WHEN** managed code checks if an error object is an `Error`
 - **THEN** the check SHALL answer `true`
 
+### Requirement: Property Names Belong To Their Runtime
+
+The bridge SHALL make the property names of a record schema at the first use of the
+schema in a runtime, and SHALL keep them until the end of that runtime. The names
+of a runtime SHALL be one long-lived object of its state. The end of the runtime
+SHALL release them on the JavaScript thread while JSI is valid, or abandon them
+without a JSI call. No name SHALL be in a static, a thread-local, or a closure,
+because a name of one runtime is not valid in another one, and two runtimes can
+live at the same time.
+
+A read or a write of a record can run JavaScript, which can end the runtime or use
+more schemas. The names that the read or the write uses SHALL stay valid until it
+returns.
+
+**Implementation note**: a running entry has a shared pointer to the names of its
+schema. After a release it can be the last owner, and then it destroys them on the
+JavaScript thread. Abandoned names are never destroyed and their memory is never
+freed, because the teardown can run on another thread while an entry uses them. So
+each ended React Native runtime leaves its names in memory: one row for each schema
+that it used. The schemas have no JSI value, and live until the process ends.
+
+#### Scenario: Two runtimes use one record type
+- **GIVEN** two runtimes that used the same record type
+- **WHEN** one of them ends
+- **THEN** the record type SHALL still work in the other one
+
+#### Scenario: A getter ends the runtime
+- **GIVEN** a record whose first property has a getter that ends the runtime
+- **WHEN** managed code reads the record
+- **THEN** no name SHALL be used after it was destroyed
+
 ### Requirement: Scoped Refs Are Temporary
 
 Scoped refs SHALL be valid only during an active runtime access frame, such as

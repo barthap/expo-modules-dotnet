@@ -4,6 +4,7 @@
 #include <array>
 #include <atomic>
 #include <bit>
+#include <cmath>
 #include <condition_variable>
 #include <cstddef>
 #include <cstring>
@@ -28,6 +29,7 @@
 #include "ExpoJsiBridgeTestHooks.h"
 #include "JsiRuntimeConnector.h"
 #include "PromiseHandles.h"
+#include "RecordSchemas.h"
 #include "RuntimeState.h"
 #include "ValueHandle.h"
 #include "WeakObjectHandles.h"
@@ -198,7 +200,7 @@ std::optional<uint64_t> registerLongLivedObject(
   return runtime->stateRef().longLivedObjects().tryAdd(std::move(object));
 }
 
-constexpr uint32_t kApiVersion = 28;
+constexpr uint32_t kApiVersion = 29;
 
 struct ErrorResultBuffer {
   explicit ErrorResultBuffer(std::string value)
@@ -2688,6 +2690,21 @@ constexpr size_t kInlineArgumentCount = 8;
 
 constexpr uint8_t kParameterFlags = EXPO_JSI_PARAM_ACCEPTS_UNDEFINED | EXPO_JSI_PARAM_ACCEPTS_NULL;
 
+// The string of a STRING slot. No value for invalid data. The bytes are not checked: managed code
+// encodes them strictly.
+// @ref docs/specs/runtime-and-abi.md "UTF-8 String Contract"
+std::optional<jsi::String> stringOfSlot(jsi::Runtime &runtime, const expo_jsi_slot &slot)
+{
+  if (slot.length == 0) {
+    return jsi::String::createFromAscii(runtime, "", 0);
+  }
+  if (slot.as.utf8 == nullptr ||
+      slot.length > static_cast<uint32_t>(std::numeric_limits<int32_t>::max())) {
+    return std::nullopt;
+  }
+  return jsi::String::createFromUtf8(runtime, slot.as.utf8, slot.length);
+}
+
 // The slots of one call and what they point to. It is on the stack of the call, so nested calls
 // share nothing.
 template <bool HasStrings> class ArgumentFrame final {
@@ -2965,14 +2982,8 @@ private:
     case EXPO_JSI_SLOT_NUMBER:
       return jsi::Value(slot.as.number);
     case EXPO_JSI_SLOT_STRING:
-      if (slot.length == 0) {
-        return jsi::String::createFromAscii(runtime, "", 0);
-      }
-      if (slot.as.utf8 != nullptr &&
-          slot.length <= static_cast<uint32_t>(std::numeric_limits<int32_t>::max())) {
-        // The bytes are not checked: managed code encodes them strictly.
-        // @ref docs/specs/runtime-and-abi.md "UTF-8 String Contract"
-        return jsi::String::createFromUtf8(runtime, slot.as.utf8, slot.length);
+      if (auto text = stringOfSlot(runtime, slot)) {
+        return std::move(*text);
       }
       break;
     default:
@@ -3123,6 +3134,327 @@ expo_jsi_value_result createHostObject(expo_jsi_runtime_handle runtime,
     }
     return makeErrorResult(138, "Unknown native exception while creating host object.");
   }
+}
+
+uint8_t registerSchema(const expo_jsi_field_desc *fields,
+                       uint32_t field_count,
+                       uint32_t *out_schema_id)
+{
+  if (out_schema_id == nullptr || (fields == nullptr && field_count > 0)) {
+    return 0;
+  }
+  try {
+    expo::dotnet::RecordSchema schema;
+    schema.reserve(field_count);
+    for (uint32_t index = 0; index < field_count; ++index) {
+      const auto &field = fields[index];
+      const auto kind = field.kind & ~static_cast<uint32_t>(kParameterFlags);
+      if (kind < EXPO_JSI_SLOT_BOOL || kind > EXPO_JSI_SLOT_VALUE) {
+        return 0;
+      }
+      std::optional<expo_jsi_number_range> range;
+      if (field.range != nullptr) {
+        if (kind != EXPO_JSI_SLOT_NUMBER) {
+          return 0;
+        }
+        range = *field.range;
+      }
+      if (field.name == nullptr ||
+          field.name_length > static_cast<uint32_t>(std::numeric_limits<int32_t>::max()) ||
+          !isValidUtf8(reinterpret_cast<const uint8_t *>(field.name),
+                       static_cast<int32_t>(field.name_length))) {
+        return 0;
+      }
+      schema.push_back({std::string(field.name, field.name_length),
+                        kind,
+                        (field.kind & EXPO_JSI_PARAM_ACCEPTS_UNDEFINED) != 0,
+                        (field.kind & EXPO_JSI_PARAM_ACCEPTS_NULL) != 0,
+                        range});
+    }
+    *out_schema_id = expo::dotnet::RecordSchemaRegistry::shared().add(std::move(schema));
+    return 1;
+  } catch (...) {
+    return 0;
+  }
+}
+
+bool isInRange(double number, const expo_jsi_number_range &range)
+{
+  const auto truncated = std::trunc(number);
+  return truncated >= range.min && truncated < range.end;
+}
+
+// The rest of the text buffer of the caller.
+struct TextBuffer {
+  uint8_t *data;
+  uint32_t capacity;
+};
+
+// Whether the UTF-8 form of a string can fit. No string has fewer bytes than UTF-16 units, so a
+// long string is not converted for nothing. A JSI without String::length gives no answer before the
+// conversion.
+template <typename String>
+bool mayFit(jsi::Runtime &runtime, const String &string, uint32_t capacity)
+{
+  if constexpr (requires { string.length(runtime); }) {
+    return string.length(runtime) <= capacity;
+  } else {
+    return true;
+  }
+}
+
+// Moves a string to the text buffer. Gives false, and keeps the string in `value`, when it does
+// not fit or its conversion fails. Managed code then reads it through a handle, and `get_string`
+// reports a failure. Runs no JavaScript.
+bool lowerText(jsi::Runtime &runtime, jsi::Value &value, TextBuffer &text, expo_jsi_slot &slot)
+{
+  auto string = std::move(value).getString(runtime);
+  try {
+    if (mayFit(runtime, string, text.capacity)) {
+      const auto utf8 = string.utf8(runtime);
+      if (utf8.size() <= text.capacity) {
+        const auto length = static_cast<uint32_t>(utf8.size());
+        std::copy_n(utf8.data(), length, text.data);
+        slot.tag = EXPO_JSI_SLOT_STRING;
+        slot.length = length;
+        slot.as.utf8 = text.data;
+        text.data += length;
+        text.capacity -= length;
+        return true;
+      }
+    }
+  } catch (...) {
+  }
+  value = jsi::Value(std::move(string));
+  return false;
+}
+
+// Whether `value` crosses as a plain value for a field. Only a value that managed code accepts
+// does. Otherwise `value` does not change. Runs no JavaScript.
+bool lowerField(jsi::Runtime &runtime,
+                const expo::dotnet::RecordField &field,
+                jsi::Value &value,
+                TextBuffer &text,
+                expo_jsi_slot &slot)
+{
+  slot.length = 0;
+  if (field.kind == EXPO_JSI_SLOT_NUMBER && value.isNumber()) {
+    const auto number = value.getNumber();
+    if (field.range && !isInRange(number, *field.range)) {
+      return false;
+    }
+    slot.tag = EXPO_JSI_SLOT_NUMBER;
+    slot.as.number = number;
+    return true;
+  }
+  if (field.kind == EXPO_JSI_SLOT_STRING && value.isString()) {
+    return lowerText(runtime, value, text, slot);
+  }
+  if (field.kind == EXPO_JSI_SLOT_BOOL && value.isBool()) {
+    slot.tag = EXPO_JSI_SLOT_BOOL;
+    slot.as.boolean = value.getBool() ? 1 : 0;
+    return true;
+  }
+  if (field.acceptsUndefined && value.isUndefined()) {
+    slot.tag = EXPO_JSI_SLOT_UNDEFINED;
+    return true;
+  }
+  if (field.acceptsNull && value.isNull()) {
+    slot.tag = EXPO_JSI_SLOT_NULL;
+    return true;
+  }
+  return false;
+}
+
+// @ref docs/specs/runtime-and-abi.md "Record Fields Cross In One Entry"
+uint32_t readFields(expo_jsi_runtime_handle runtime,
+                    expo_jsi_value_handle object,
+                    uint32_t schema_id,
+                    uint32_t first_field,
+                    expo_jsi_slot *slots,
+                    uint32_t slot_count,
+                    uint8_t *text,
+                    uint32_t text_capacity,
+                    uint32_t *out_next_field,
+                    expo_jsi_error *error)
+{
+  if (runtime == nullptr || object == nullptr) {
+    return EXPO_JSI_FIELDS_UNAVAILABLE;
+  }
+  auto &state = runtime->stateRef();
+  auto *active = state.tryRuntimeInCallback();
+  if (active == nullptr) {
+    return EXPO_JSI_FIELDS_UNAVAILABLE;
+  }
+  if (slots == nullptr || out_next_field == nullptr) {
+    writeError(error, 198, "Record field output is null.");
+    return EXPO_JSI_FIELDS_FAILED;
+  }
+
+  try {
+    auto &jsRuntime = *active;
+    // Once, because a teardown on another thread can take the value out of the handle. It
+    // leaks that value, so this reference stays valid.
+    const auto &source = object->value();
+    if (!source.isObject()) {
+      return EXPO_JSI_FIELDS_UNAVAILABLE;
+    }
+    // A getter can release the handle of the caller, but not this reference.
+    const auto jsObject = source.getObject(jsRuntime);
+    if (first_field == 0 && (jsObject.isFunction(jsRuntime) || jsObject.isArrayBuffer(jsRuntime))) {
+      return EXPO_JSI_FIELDS_UNAVAILABLE;
+    }
+    const auto names = state.recordNames(jsRuntime, schema_id);
+    if (names == nullptr) {
+      return EXPO_JSI_FIELDS_UNAVAILABLE;
+    }
+    const auto &fields = names->fields;
+    if (first_field >= fields.size() || slot_count != fields.size() - first_field) {
+      writeError(error, 199, "Record field range is invalid.");
+      return EXPO_JSI_FIELDS_FAILED;
+    }
+    TextBuffer buffer{text, text != nullptr ? text_capacity : 0};
+    for (uint32_t index = 0; index < slot_count; ++index) {
+      const auto &field = fields[first_field + index];
+      auto &slot = slots[index];
+      auto value = jsObject.getProperty(jsRuntime, field.name);
+      // Managed code must check each other value before the next property is read. After the end
+      // of the runtime it must check each value, because its check then fails.
+      // @ref docs/specs/modules-core-records-and-enums.md "Record Fields Cross In One Call"
+      if (!state.tryAccessInCallback(jsRuntime) ||
+          !lowerField(jsRuntime, field.field, value, buffer, slot)) {
+        slot.as.value = expo::dotnet::ValueHandle::owned(state, std::move(value)).release();
+        slot.tag = EXPO_JSI_SLOT_VALUE;
+        *out_next_field = first_field + index + 1;
+        return EXPO_JSI_FIELDS_OK;
+      }
+    }
+    *out_next_field = first_field + slot_count;
+    return EXPO_JSI_FIELDS_OK;
+  } catch (const jsi::JSError &ex) {
+    writeError(
+      error, EXPO_JSI_ERROR_JAVASCRIPT_EXCEPTION, javaScriptExceptionMessage(runtime, ex).c_str());
+  } catch (const std::exception &ex) {
+    // The codes of objectGetProperty().
+    writeError(error, 52, ex.what());
+  } catch (...) {
+    writeError(error, 53, "Unknown native exception while getting object property.");
+  }
+  return EXPO_JSI_FIELDS_FAILED;
+}
+
+// The value of a slot that the caller filled. Null for an unknown tag, for a VALUE
+// without a handle and for a STRING with invalid data. A handle gives a copy, so a setter can
+// release the handle.
+std::optional<jsi::Value> slotValue(jsi::Runtime &runtime, const expo_jsi_slot &slot)
+{
+  switch (slot.tag) {
+  case EXPO_JSI_SLOT_UNDEFINED:
+    return jsi::Value::undefined();
+  case EXPO_JSI_SLOT_NULL:
+    return jsi::Value::null();
+  case EXPO_JSI_SLOT_BOOL:
+    return jsi::Value(slot.as.boolean != 0);
+  case EXPO_JSI_SLOT_NUMBER:
+    return jsi::Value(slot.as.number);
+  case EXPO_JSI_SLOT_STRING:
+    if (auto text = stringOfSlot(runtime, slot)) {
+      return jsi::Value(std::move(*text));
+    }
+    return std::nullopt;
+  case EXPO_JSI_SLOT_VALUE:
+    if (slot.as.value != nullptr) {
+      return jsi::Value(runtime, slot.as.value->value());
+    }
+    return std::nullopt;
+  default:
+    return std::nullopt;
+  }
+}
+
+// @ref docs/specs/runtime-and-abi.md "Record Fields Cross In One Entry"
+uint32_t writeFields(expo_jsi_runtime_handle runtime,
+                     expo_jsi_value_handle *object,
+                     uint32_t schema_id,
+                     uint32_t first_field,
+                     const expo_jsi_slot *slots,
+                     uint32_t slot_count,
+                     uint32_t *out_next_field,
+                     expo_jsi_error *error)
+{
+  if (runtime == nullptr) {
+    return EXPO_JSI_FIELDS_UNAVAILABLE;
+  }
+  auto &state = runtime->stateRef();
+  auto *active = state.tryRuntimeInCallback();
+  if (active == nullptr) {
+    return EXPO_JSI_FIELDS_UNAVAILABLE;
+  }
+  if (object == nullptr || slots == nullptr || out_next_field == nullptr) {
+    writeError(error, 198, "Record field output is null.");
+    return EXPO_JSI_FIELDS_FAILED;
+  }
+
+  bool makesText = false;
+  try {
+    auto &jsRuntime = *active;
+    const auto names = state.recordNames(jsRuntime, schema_id);
+    if (names == nullptr) {
+      return EXPO_JSI_FIELDS_UNAVAILABLE;
+    }
+    const auto &fields = names->fields;
+    if (first_field > fields.size() || slot_count > fields.size() - first_field) {
+      writeError(error, 199, "Record field range is invalid.");
+      return EXPO_JSI_FIELDS_FAILED;
+    }
+    std::unique_ptr<expo::dotnet::ValueHandle> created;
+    const auto jsObject =
+      *object == nullptr ? jsi::Object(jsRuntime) : checkedObject(jsRuntime, *object);
+    if (*object == nullptr) {
+      // Before the first set, because no handle can be made after a setter ended the runtime.
+      try {
+        created = expo::dotnet::ValueHandle::owned(state, jsi::Value(jsRuntime, jsObject));
+      } catch (const std::exception &ex) {
+        // The code of createObject().
+        writeError(error, 16, ex.what());
+        return EXPO_JSI_FIELDS_FAILED;
+      }
+    }
+    uint32_t next = first_field;
+    for (uint32_t index = 0; index < slot_count; ++index) {
+      // A setter of Object.prototype can end the runtime.
+      if (index > 0 && !state.tryAccessInCallback(jsRuntime)) {
+        break;
+      }
+      makesText = slots[index].tag == EXPO_JSI_SLOT_STRING;
+      auto value = slotValue(jsRuntime, slots[index]);
+      makesText = false;
+      if (!value) {
+        writeError(error, 200, "Record field slot is invalid.");
+        return EXPO_JSI_FIELDS_FAILED;
+      }
+      jsObject.setProperty(jsRuntime, fields[next].name, std::move(*value));
+      ++next;
+    }
+    if (created != nullptr) {
+      *object = created.release();
+    }
+    *out_next_field = next;
+    return EXPO_JSI_FIELDS_OK;
+  } catch (const jsi::JSError &ex) {
+    writeError(
+      error, EXPO_JSI_ERROR_JAVASCRIPT_EXCEPTION, javaScriptExceptionMessage(runtime, ex).c_str());
+  } catch (const std::exception &ex) {
+    // The codes of createString(), or of objectSetProperty().
+    writeError(error, makesText ? 43 : 25, ex.what());
+  } catch (...) {
+    if (makesText) {
+      writeError(error, 44, "Unknown native exception while creating string.");
+    } else {
+      writeError(error, 26, "Unknown native exception while setting object property.");
+    }
+  }
+  return EXPO_JSI_FIELDS_FAILED;
 }
 
 void releaseValue(expo_jsi_runtime_handle, expo_jsi_value_handle value)
@@ -3305,6 +3637,9 @@ const expo_jsi_api kApi{
   lockWeakObject,
   releaseWeakObject,
   objectSetExternalMemoryPressure,
+  registerSchema,
+  readFields,
+  writeFields,
 };
 
 } // namespace
@@ -3329,6 +3664,7 @@ RuntimeLongLivedCounters getRuntimeLongLivedCounters(expo_jsi_runtime_handle run
     return {};
   }
   auto state = runtime->state();
+  const auto &names = state->propertyNameCounters();
   return RuntimeLongLivedCounters{
     state->arrayBuffersReleased(),
     state->arrayBuffersAbandoned(),
@@ -3342,6 +3678,10 @@ RuntimeLongLivedCounters getRuntimeLongLivedCounters(expo_jsi_runtime_handle run
     state->ownedValues().tracked(),
     state->lockedAccesses(),
     state->longLivedObjects().drainVisits(),
+    names.created,
+    names.destroyed,
+    names.tablesReleased,
+    names.tablesAbandoned,
   };
 }
 

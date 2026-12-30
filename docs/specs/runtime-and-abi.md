@@ -55,6 +55,14 @@ which copies the host makes. The release function of a string result returns
 memory of managed code to managed code, because only the host knows when it has
 copied the text.
 
+The entries for the fields of a record are host-owned handle surface too. Only
+the host can read or set a property of its object, and a property name
+(`jsi::PropNameID`) is a host-owned value that belongs to one runtime. So the
+host keeps the names, and managed code gives the text of each name once. The kind
+and the range of a field say which copies the host makes, as in the signature of
+a host function. They are the types that managed code already declares, so the
+host does not learn a managed type or a rounding rule.
+
 #### Scenario: A capability exists in portable .NET
 - **GIVEN** a module needs filesystem I/O, HTTP, hashing, culture, or time
 - **WHEN** the capability is designed
@@ -394,6 +402,106 @@ make that error.
 - **WHEN** JavaScript passes 200 arguments
 - **THEN** the callback SHALL get 200 `VALUE` slots
 
+### Requirement: Record Fields Cross In One Entry
+
+`schema_register` SHALL copy the names and the kinds of the fields of a record,
+and give an id that is not 0. It needs no runtime. The id SHALL be valid until the
+process ends, for each runtime of this bridge. Two registrations SHALL NOT get the
+same id, also with equal fields. A kind is one of the tags `BOOL`, `NUMBER`,
+`STRING`, and `VALUE`, plus the two flags of a signature byte. A `NUMBER` field can
+have an `expo_jsi_number_range`, which has a number when
+`min <= trunc(number) < end`. So `NaN` is in no range. The bridge SHALL reject
+another kind, a range for another kind, and a name that is null or not valid
+UTF-8.
+
+`object_read_fields` SHALL read the properties of a schema from a given field to
+the last one, in their order, into `expo_jsi_slot`s:
+
+- A value of the kind of its field SHALL arrive in the plain slot of that kind.
+- `undefined` and `null` SHALL arrive as `UNDEFINED` and `NULL` only when the field
+  has the flag for them.
+- A string is a plain value only when its UTF-8 bytes fit into the rest of the text
+  buffer of the caller, which all strings of one entry share. The bridge SHALL
+  copy the bytes there.
+- After each other value the entry SHALL stop. The value is an owned `VALUE`
+  handle. A number outside of the range of its field, and a string that does not
+  fit, are such values.
+- When the runtime ended during a read, the entry SHALL stop too, and SHALL give
+  also a plain value as a `VALUE`. Its check in managed code then fails.
+
+So one entry gives at most one handle, in its last slot, and managed code checks
+that value before the next property is read. The bridge SHALL make no type error.
+
+`object_write_fields` SHALL set the properties of the slots in their order, on a
+new object or on the object of the caller. It SHALL stop when the runtime ended
+during a set. The caller SHALL keep the handles and the bytes of the strings until
+the entry returns. The bridge SHALL make each string directly before it sets it.
+
+Both entries need a callback of the runtime on the stack of the thread. They SHALL
+do nothing and give the status `EXPO_JSI_FIELDS_UNAVAILABLE`:
+
+- without such a callback;
+- after the end of the runtime;
+- for a read of a value that is not an object;
+- for a read from the first field of a function or an `ArrayBuffer`, which do not
+  have the value kind `Object`.
+
+`UNAVAILABLE` is a normal status and not an error. Managed code SHALL then use the
+entries for one property, for the rest of the record, and these entries report
+what is wrong. It SHALL do the same when the bridge rejects a schema.
+
+A failed entry SHALL give no handle. An exception of a getter or a setter SHALL
+have the code `EXPO_JSI_ERROR_JAVASCRIPT_EXCEPTION`.
+
+**Implementation note**: `JavaScriptRecordSchema` keeps the id. When two threads
+register one schema at the same time, both use the id that was stored first. The
+other failures have the code of the entry for one property: 52 and 53 for a read,
+25 and 26 for a set, 43 and 44 for a string, 16 for the new object. The codes 198,
+199, and 200 are a null output, a wrong range of fields, and an invalid slot.
+
+**Limit**: a process has one bridge library, because a schema keeps one id for all
+API tables.
+
+#### Scenario: A record of numbers
+- **GIVEN** a schema with four `NUMBER` fields and an object with four numbers
+- **WHEN** managed code reads the object inside a host function
+- **THEN** one entry SHALL give all numbers and create no value handle
+
+#### Scenario: A field has another type
+- **GIVEN** a schema with three `NUMBER` fields and an object whose second property
+  is a string
+- **WHEN** managed code reads the object
+- **THEN** the entry SHALL give the number and a handle of the string
+- **AND** the third property SHALL NOT be read
+
+#### Scenario: A number is outside of its range
+- **GIVEN** a field with the range from `0` to `256`
+- **WHEN** the property is `-0.5` or `255.9`
+- **THEN** it SHALL arrive in a plain slot
+- **AND** `-1`, `256`, and `NaN` SHALL arrive as a `VALUE`, which ends the read
+
+#### Scenario: A string does not fit
+- **GIVEN** a schema with three `STRING` fields and an object whose second string is
+  longer than the text buffer
+- **WHEN** managed code reads the object
+- **THEN** the first entry SHALL give the first text and a handle of the second
+  string
+- **AND** the next entry SHALL read the third string, with the whole buffer
+
+#### Scenario: No callback runs
+- **GIVEN** code that has access to the runtime on the JavaScript thread, and no
+  callback that started it
+- **WHEN** it reads a record
+- **THEN** the entry SHALL do nothing, and managed code SHALL read each property with
+  its own entry
+
+#### Scenario: A getter ends the runtime
+- **GIVEN** a schema with two fields and an object whose first getter ends the
+  runtime
+- **WHEN** managed code reads the object
+- **THEN** the second getter SHALL NOT run
+- **AND** the read SHALL fail with "Runtime connector is invalid."
+
 ### Requirement: Host-Function Results Can Carry A Thrown Value
 
 A host-function callback (`expo_jsi_host_function_callback_fn`) that returns
@@ -469,13 +577,13 @@ The ABI SHALL represent strings as UTF-8 pointer plus byte length and SHALL
 provide a release callback for owned native string buffers.
 Native SHALL validate managed-provided string, property-name, and host-function-name
 byte spans as strict UTF-8 before constructing `jsi::String` or `jsi::PropNameID`
-values. One case is different: native SHALL NOT validate the `STRING` slot of a
-host function result. Managed code SHALL encode that text strictly, so invalid
-UTF-16 is an exception before the callback returns.
+values. One case is different: native SHALL NOT validate a `STRING` slot, which is
+the result of a host function or a field for `object_write_fields`. Managed code
+SHALL encode that text strictly, so invalid UTF-16 is an exception before native
+gets the slot.
 
-The result is the only managed string on the call path of each function that
-returns text, and the encoder of .NET already makes the check. A second check in
-native would find nothing.
+These strings are on the path of each call that returns text, and the encoder of
+.NET already makes the check. A second check in native would find nothing.
 
 #### Scenario: Managed code reads a JavaScript string
 - **GIVEN** native returns `expo_jsi_string_result`

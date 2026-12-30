@@ -15,6 +15,9 @@ public readonly struct UriCodec : IJavaScriptCodec<Uri>
 
   public static JavaScriptSlotKind SlotKind => JavaScriptSlotKind.String;
 
+  // The decode rejects text that is not a URI, so it runs before the next field is read.
+  public static JavaScriptFieldKind FieldKind => JavaScriptSlotKind.Value;
+
   public static Uri DecodeArgument(
       JavaScriptArguments arguments, uint index, JavaScriptRuntime runtime, DotnetRuntimeContext context) =>
       new(arguments.GetString(index), UriKind.Absolute);

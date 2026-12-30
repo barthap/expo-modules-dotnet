@@ -164,7 +164,7 @@ public readonly ref struct JavaScriptValueRef
   public JavaScriptValue Retain() =>
     JavaScriptValue.FromOwnedHandle(Inner.Context, Inner.Retain());
 
-  private JavaScriptValueInner Inner
+  internal JavaScriptValueInner Inner
   {
     get
     {

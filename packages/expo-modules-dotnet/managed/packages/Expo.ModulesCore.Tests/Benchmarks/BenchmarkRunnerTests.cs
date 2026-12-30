@@ -1,5 +1,6 @@
 using Expo.ModulesCore.Benchmarks;
 using Expo.ModulesCore.Testing;
+using Expo.ModulesCore.Tests.Fixtures;
 using Xunit;
 
 namespace Expo.ModulesCore.Tests.Benchmarks;
@@ -142,7 +143,7 @@ public sealed class BenchmarkRunnerTests
   // A record argument reads each field through the ABI, so it makes at least one call per field more
   // than a call with no argument. A count that misses entries of the table would hide this.
   [Fact]
-  public async Task Run_RecordArgument_CountsAtLeastOneAbiCallPerField()
+  public async Task Run_RecordArgument_CountsTheAbiCallsOfTheFieldRead()
   {
     using var host = BenchmarkCases.CreateHost();
 
@@ -150,8 +151,11 @@ public sealed class BenchmarkRunnerTests
     var record = await BenchmarkRunner.RunAsync(host, Case("record: 4 fields", BenchmarkDirection.Argument), Small);
 
     Assert.Equal(Math.Round(record.AbiCallsPerCall), record.AbiCallsPerCall);
+    var fieldCalls = record.AbiCallsPerCall - empty.AbiCallsPerCall;
+    // One entry reads the four numbers. Without it, each field needs a call. The all-value slots switch
+    // does not reach the benchmark modules, which are in another project.
     Assert.True(
-        record.AbiCallsPerCall - empty.AbiCallsPerCall >= 4,
+        BoundaryMode.BatchEntries ? fieldCalls == 1 : fieldCalls >= 4,
         $"abi calls: {empty.AbiCallsPerCall} with no argument, {record.AbiCallsPerCall} with a record");
   }
 

@@ -4,7 +4,8 @@ using Expo.JSI.Internal;
 namespace Expo.JSI;
 
 /// <summary>
-/// Provides access to JavaScript arguments during a managed host-function callback.
+/// Provides access to JavaScript arguments during a managed host-function callback, or to the fields
+/// that a <see cref="JavaScriptRecordReader" /> read.
 /// </summary>
 /// <remarks>
 /// Argument values are scoped to the callback invocation. Use <see cref="GetValue" /> to inspect an
@@ -60,7 +61,7 @@ public readonly unsafe struct JavaScriptArguments
     {
       return JavaScriptValueRef.FromBorrowedRoot(scope, new JavaScriptValueInner(context, slot->Value));
     }
-    using var value = CreateValue(slot);
+    using var value = CreateValue(runtime, slot);
     return JavaScriptValueRef.FromScopedHandle(scope, context, value.Detach());
   }
 
@@ -105,7 +106,8 @@ public readonly unsafe struct JavaScriptArguments
         : slot->Tag is ExpoJsiSlotTag.Undefined or ExpoJsiSlotTag.Null;
   }
 
-  private JavaScriptValue CreateValue(ExpoJsiSlot* slot) =>
+  // For a slot that is not a VALUE.
+  internal static JavaScriptValue CreateValue(JavaScriptRuntime runtime, ExpoJsiSlot* slot) =>
     slot->Tag switch
     {
       ExpoJsiSlotTag.Undefined => runtime.CreateUndefined(),

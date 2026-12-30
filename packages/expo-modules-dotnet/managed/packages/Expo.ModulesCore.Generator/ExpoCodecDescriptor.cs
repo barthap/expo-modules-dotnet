@@ -55,4 +55,16 @@ internal sealed record ExpoCodecDescriptor(
   /// own, so host-function glue passes its values without a JavaScript value.
   /// </summary>
   public bool HasPlainSlot { get; init; }
+
+  /// <summary>
+  /// Whether a plain value of the codec can be a string, so a record with the codec needs memory for
+  /// the text.
+  /// </summary>
+  public bool HasText { get; init; }
+
+  /// <summary>
+  /// Whether the codec adds nullish handling to another codec. A record field reads and writes its
+  /// null without a JavaScript value, also when the other codec has no plain slot.
+  /// </summary>
+  public bool IsNullableForm { get; init; }
 }

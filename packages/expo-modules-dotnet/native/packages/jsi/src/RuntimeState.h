@@ -12,6 +12,15 @@
 namespace expo::dotnet {
 
 class RuntimeState;
+class PropertyNameTable;
+struct RecordNames;
+
+struct PropertyNameCounters {
+  std::atomic<uint32_t> created{0};
+  std::atomic<uint32_t> destroyed{0};
+  std::atomic<uint32_t> tablesReleased{0};
+  std::atomic<uint32_t> tablesAbandoned{0};
+};
 
 // One access that JSI gave to a C++ callback: the runtime reference of that
 // callback, on the thread that runs it. The frames of a thread form a chain,
@@ -49,6 +58,18 @@ public:
   // Copies the connector's executor reference under mutex_. The caller uses the
   // copy after the unlock, so the host may destroy the connector meanwhile.
   std::shared_ptr<JsiRuntimeExecutor> executor();
+  // For a callback that JSI runs with `runtime`, when it does work that is not an
+  // ABI entry. Gives false when an entry would fail because the runtime ended. As
+  // an entry, it first drains the pending releases. It takes no lock when nothing
+  // is pending.
+  bool tryAccessInCallback(jsi::Runtime &runtime) noexcept;
+  // The runtime of the callback of this state that runs on this thread, when
+  // tryAccessInCallback() permits an access. Null otherwise.
+  jsi::Runtime *tryRuntimeInCallback() noexcept;
+  // The property names of a schema in this runtime, made at the first use. `runtime`
+  // comes from tryRuntimeInCallback(). Null when the runtime ends meanwhile. Throws
+  // for an unknown schema.
+  std::shared_ptr<const RecordNames> recordNames(jsi::Runtime &runtime, uint32_t schemaId);
   void drainDeferredReleases(jsi::Runtime &runtime) noexcept;
   void prepareForInvalidation();
   bool tryInvalidateWithoutRuntime() noexcept;
@@ -74,6 +95,7 @@ public:
   uint32_t promisesReleased() const noexcept;
   uint32_t promisesAbandoned() const noexcept;
   void resetPromiseCounters() noexcept;
+  const PropertyNameCounters &propertyNameCounters() const noexcept;
   uint32_t longLivedObjectCount() const noexcept;
   uint32_t lockedAccesses() const noexcept;
   void resetLockedAccesses() noexcept;
@@ -84,6 +106,7 @@ private:
   explicit RuntimeState(JsiRuntimeConnector &connector);
 
   jsi::Runtime *activeRuntimeOnThisThread() const noexcept;
+  bool permitsAccess() const noexcept;
 
   mutable std::mutex mutex_;
   JsiRuntimeConnector *connector_;
@@ -98,6 +121,10 @@ private:
   std::atomic<uint32_t> promiseReleased_{0};
   std::atomic<uint32_t> promiseAbandoned_{0};
   std::atomic<uint32_t> lockedAccesses_{0};
+  PropertyNameCounters propertyNameCounters_;
+  // Null until the first use. Only a callback of the runtime uses it. longLivedObjects_
+  // owns the same table and ends it.
+  std::shared_ptr<PropertyNameTable> propertyNames_;
 };
 
 } // namespace expo::dotnet

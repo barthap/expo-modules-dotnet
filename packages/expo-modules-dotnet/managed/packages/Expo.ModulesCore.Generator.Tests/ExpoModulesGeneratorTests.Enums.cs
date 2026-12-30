@@ -22,7 +22,7 @@ public sealed partial class ExpoModulesGeneratorTests
     AssertNoCompilerDiagnostics(result);
     var text = GeneratedText(result);
     Assert.Contains($"{EnumCodecName("TypeMode", "global::Expo.TestModules.TypeMode")}.DecodeArgument(arguments, 0, runtime, __expoRuntimeContext)", text, StringComparison.Ordinal);
-    Assert.Contains("NumberEnumCodec<global::Expo.TestModules.TypeMode>.Decode(modeValue, runtime, context)", text, StringComparison.Ordinal);
+    Assert.Contains("NumberEnumCodec<global::Expo.TestModules.TypeMode>.DecodeArgument(__expoFields, 0, runtime, context)", text, StringComparison.Ordinal);
     Assert.Contains("NullableCodec<global::Expo.TestModules.PlainMode, NumberEnumCodec<global::Expo.TestModules.PlainMode>>.DecodeArgument(arguments, 0, runtime, __expoRuntimeContext)", text, StringComparison.Ordinal);
     Assert.Contains("NullableCodec<global::Expo.TestModules.PlainMode, NumberEnumCodec<global::Expo.TestModules.PlainMode>>.EncodeResult(", text, StringComparison.Ordinal);
   }
@@ -285,6 +285,8 @@ public sealed partial class ExpoModulesGeneratorTests
 
             public static global::Expo.JSI.JavaScriptSlotKind SlotKind => global::Expo.JSI.JavaScriptSlotKind.String;
 
+            public static global::Expo.JSI.JavaScriptFieldKind FieldKind => global::Expo.JSI.JavaScriptSlotKind.Value;
+
             public static global::Expo.TestModules.DigestAlgorithm DecodeArgument(global::Expo.JSI.JavaScriptArguments arguments, uint index, global::Expo.JSI.JavaScriptRuntime runtime, global::Expo.ModulesCore.DotnetRuntimeContext context) => FromJavaScriptString(arguments.GetString(index));
 
             public static global::Expo.JSI.JavaScriptResult EncodeResult(global::Expo.TestModules.DigestAlgorithm value, global::Expo.JSI.JavaScriptRuntime runtime, global::Expo.ModulesCore.DotnetRuntimeContext context) => global::Expo.JSI.JavaScriptResult.FromString(ToJavaScriptString(value));
@@ -400,11 +402,11 @@ public sealed partial class ExpoModulesGeneratorTests
 
     Assert.Empty(GeneratorDiagnosticIds(result));
     AssertNoCompilerDiagnostics(result);
-    // Both record Decode overloads and the host function render the default.
+    // The record codec and the host function render the default.
     var text = GeneratedText(result);
     const string expression = "? (global::Expo.TestModules.DigestAlgorithm)(1) : ";
-    Assert.Equal(2, CountOccurrences(text, $"Undefined {expression}{DigestAlgorithmCodec}.Decode("));
-    Assert.Equal(1, CountOccurrences(text, $"IsUndefined(1) {expression}{DigestAlgorithmCodec}.DecodeArgument("));
+    Assert.Equal(1, CountOccurrences(text, $"__expoFields.IsUndefined(0) {expression}{DigestAlgorithmCodec}.DecodeArgument("));
+    Assert.Equal(1, CountOccurrences(text, $"arguments.IsUndefined(1) {expression}{DigestAlgorithmCodec}.DecodeArgument("));
   }
 
   // Dictionary keys are strings only, here and upstream, so an enum key stays unsupported.

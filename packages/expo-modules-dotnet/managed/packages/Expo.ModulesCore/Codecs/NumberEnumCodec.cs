@@ -17,6 +17,9 @@ public readonly struct NumberEnumCodec<TEnum> : IJavaScriptCodec<TEnum>
 
   public static JavaScriptSlotKind SlotKind => JavaScriptSlotKind.Number;
 
+  // The decode rejects a number that is not a member, so it runs before the next field is read.
+  public static JavaScriptFieldKind FieldKind => JavaScriptSlotKind.Value;
+
   public static TEnum DecodeArgument(
       JavaScriptArguments arguments, uint index, JavaScriptRuntime runtime, DotnetRuntimeContext context) =>
       FromNumber(arguments.GetDouble(index));

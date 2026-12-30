@@ -118,7 +118,8 @@ testhost and run the same managed test projects. All runners SHALL pass
 -AllValueSlots` SHALL set the MSBuild property `ExpoModulesTestAllValueSlots` to
 `true`. The project `Expo.ModulesCore.Tests` SHALL make this property visible to
 the generator. With it, generated glue SHALL give each parameter the kind `Value`
-without flags, and SHALL return each result as a `Value`.
+without flags, and SHALL return each result as a `Value`. Each field of a record
+SHALL have the kind `Value` too, in a read and in a write.
 
 A call with a plain argument never runs the code for a `Value` argument of the
 same parameter. So the suite SHALL pass in both modes, with the same JavaScript
@@ -132,6 +133,30 @@ app or on an authored module package.
 - **GIVEN** a change to the call path
 - **WHEN** a developer runs the test runner without the switch and with it
 - **THEN** both runs SHALL pass
+
+### Requirement: No-Batch Entries Test Switch
+
+`scripts/test-managed.sh --no-batch-entries` and `scripts/test-managed.ps1
+-NoBatchEntries` SHALL set the environment variable
+`EXPO_JSI_TESTHOST_NO_BATCH_ENTRIES` to `1`. With it, `object_read_fields` and
+`object_write_fields` of the testhost SHALL do nothing and give the status
+`EXPO_JSI_FIELDS_UNAVAILABLE`. So managed code uses its production path for a bridge
+that cannot read or set several properties. The testhost SHALL also offer a control
+that selects this for one runtime, so a test can compare both paths.
+
+The suite SHALL pass with and without the switch, with the same JavaScript results
+and errors. The switch is independent of the all-value slots switch, so there are
+four combinations. A test that asserts a handle count or an ABI call count MAY
+expect another number in each of them.
+
+The switch SHALL be in the testhost only. The production bridge and managed code
+SHALL NOT read the variable.
+
+#### Scenario: The suite runs in each combination
+- **GIVEN** a change to the call path
+- **WHEN** a developer runs the test runner with each combination of the two
+  switches
+- **THEN** the four runs SHALL pass
 
 ### Requirement: Canonical Benchmark Runners
 
@@ -542,8 +567,8 @@ string, and a number are held, to catch drift in any part of the rule.
 - **WHEN** one call decodes the record
 - **THEN** the counters SHALL report an exact, asserted number of handles of
   each kind
-- **AND** a record with one more field SHALL create exactly one more owned
-  handle
+- **AND** a record with one more number field SHALL create one more owned handle only
+  when a test switch makes each field a handle
 
 #### Scenario: Created handles match released values
 
@@ -640,6 +665,21 @@ SHALL NOT destroy the lock and the map that its counting entries use.
 - **THEN** the entry SHALL succeed, or fail with an error that says that the
   runtime ended
 
+### Requirement: Property Name Counters
+
+The testhost counters SHALL report how many property names the bridge made and
+destroyed for the record schemas of a runtime, and how many name tables it released
+and abandoned. The testhost SHALL offer a control that destroys a runtime state with
+abandoned names and reports if the names are still intact, because a test cannot see
+that from JavaScript.
+
+#### Scenario: A runtime ends with names
+- **GIVEN** a runtime that read a record with two fields
+- **WHEN** the runtime ends on the JavaScript thread while JSI is valid
+- **THEN** the counters SHALL report two destroyed names and one released table
+- **AND** after the end of a React Native runtime without JSI they SHALL report no
+  destroyed name and one abandoned table
+
 ### Requirement: ABI Call Counter
 
 The testhost SHALL report how many times managed code called an entry of the API
@@ -662,8 +702,9 @@ cannot without a hand-written function per signature.
 
 - **GIVEN** a benchmark case passes a record with four fields
 - **WHEN** the benchmark counts it
-- **THEN** its ABI call count SHALL be at least four above the count of a call
-  with no argument
+- **THEN** its ABI call count SHALL be one above the count of a call with no
+  argument when one entry reads all fields
+- **AND** it SHALL be at least four above with the no-batch entries switch
 
 ### Requirement: Native Benchmark Controls
 

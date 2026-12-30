@@ -110,8 +110,8 @@ public sealed partial class ExpoModulesGenerator
   );
 
   // The codecs of types that cross the boundary as a boolean, a number, or a string.
-  private static ExpoCodecDescriptor PlainCodec(string expression) =>
-      OrdinaryCodec(expression) with { HasPlainSlot = true };
+  private static ExpoCodecDescriptor PlainCodec(string expression, bool hasText = false) =>
+      OrdinaryCodec(expression) with { HasPlainSlot = true, HasText = hasText };
 
   private static bool HoldsLeaves(ExpoCodecDescriptor? codec) =>
       codec?.ResourceOwnership == ExpoResourceOwnership.HoldsLeaves;
@@ -140,10 +140,10 @@ public sealed partial class ExpoModulesGenerator
   {
     return typeSymbol.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat) switch
     {
-      "global::System.Guid" => PlainCodec("GuidCodec"),
-      "global::System.Uri" => PlainCodec("UriCodec"),
-      "global::System.DateTimeOffset" => PlainCodec("DateTimeOffsetCodec"),
-      "global::System.TimeSpan" => PlainCodec("TimeSpanCodec"),
+      "global::System.Guid" => PlainCodec("GuidCodec", hasText: true),
+      "global::System.Uri" => PlainCodec("UriCodec", hasText: true),
+      "global::System.DateTimeOffset" => PlainCodec("DateTimeOffsetCodec", hasText: true),
+      "global::System.TimeSpan" => PlainCodec("TimeSpanCodec", hasText: true),
       _ => null,
     };
   }
@@ -226,6 +226,8 @@ public sealed partial class ExpoModulesGenerator
         OrdinaryCodec($"NullableCodec<{GetCodecTypeArgumentName(valueType)}, {valueCodec.Expression}>") with
         {
           HasPlainSlot = valueCodec.HasPlainSlot,
+          HasText = valueCodec.HasText,
+          IsNullableForm = true,
         },
         valueCodec
     );
@@ -359,6 +361,8 @@ public sealed partial class ExpoModulesGenerator
           OrdinaryCodec($"NullableReferenceCodec<{GetCodecTypeArgumentName(valueType)}, {valueCodec.Expression}>") with
           {
             HasPlainSlot = valueCodec.HasPlainSlot,
+            HasText = valueCodec.HasText,
+            IsNullableForm = true,
           },
           valueCodec
       );
@@ -940,7 +944,7 @@ public sealed partial class ExpoModulesGenerator
     return typeSymbol.SpecialType switch
     {
       SpecialType.System_Boolean => PlainCodec("BoolCodec"),
-      SpecialType.System_String => PlainCodec("StringCodec"),
+      SpecialType.System_String => PlainCodec("StringCodec", hasText: true),
       var specialType when IsNumberSpecialType(specialType) =>
           PlainCodec(GetNumberCodecExpression(typeSymbol)),
       SpecialType.System_Object when IsObjectType(typeSymbol) => OrdinaryCodec("FreeFormValueCodec"),

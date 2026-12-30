@@ -15,6 +15,9 @@ public readonly struct GuidCodec : IJavaScriptCodec<Guid>
 
   public static JavaScriptSlotKind SlotKind => JavaScriptSlotKind.String;
 
+  // The decode rejects an ID that is not valid, so it runs before the next field is read.
+  public static JavaScriptFieldKind FieldKind => JavaScriptSlotKind.Value;
+
   public static Guid DecodeArgument(
       JavaScriptArguments arguments, uint index, JavaScriptRuntime runtime, DotnetRuntimeContext context) =>
       Guid.Parse(arguments.GetString(index));

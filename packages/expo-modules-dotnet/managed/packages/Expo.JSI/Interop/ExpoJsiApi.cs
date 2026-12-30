@@ -346,6 +346,32 @@ internal readonly unsafe struct ExpoJsiApi
     ulong,
     ExpoJsiError> ObjectSetExternalMemoryPressure;
 
+  private readonly delegate* unmanaged[Cdecl]<ExpoJsiFieldDescription*, uint, uint*, byte> SchemaRegister;
+
+  private readonly delegate* unmanaged[Cdecl]<
+    ExpoJsiRuntimeHandle,
+    ExpoJsiValueHandle,
+    uint,
+    uint,
+    ExpoJsiSlot*,
+    uint,
+    byte*,
+    uint,
+    uint*,
+    ExpoJsiError*,
+    ExpoJsiFieldsStatus> ObjectReadFields;
+
+  private readonly delegate* unmanaged[Cdecl]<
+    ExpoJsiRuntimeHandle,
+    ExpoJsiValueHandle*,
+    uint,
+    uint,
+    ExpoJsiSlot*,
+    uint,
+    uint*,
+    ExpoJsiError*,
+    ExpoJsiFieldsStatus> ObjectWriteFields;
+
   private static readonly UTF8Encoding StrictUtf8 = new(
     encoderShouldEmitUTF8Identifier: false,
     throwOnInvalidBytes: true
@@ -429,6 +455,9 @@ internal readonly unsafe struct ExpoJsiApi
       || this.WeakObjectLock is null
       || this.WeakObjectRelease is null
       || this.ObjectSetExternalMemoryPressure is null
+      || this.SchemaRegister is null
+      || this.ObjectReadFields is null
+      || this.ObjectWriteFields is null
     )
     {
       throw new InvalidOperationException("Expo JSI API table is missing required functions.");
@@ -595,6 +624,12 @@ internal readonly unsafe struct ExpoJsiApi
 
   public static string DecodeUtf8(byte* data, uint length) =>
       StrictUtf8.GetString(new ReadOnlySpan<byte>(data, checked((int)length)));
+
+  // Gives false when the text does not fit. Throws for text that is not valid UTF-16, because native
+  // does not check the bytes of a slot.
+  // @ref docs/specs/runtime-and-abi.md "UTF-8 String Contract"
+  public static bool TryEncodeUtf8(string text, Span<byte> destination, out int length) =>
+      StrictUtf8.TryGetBytes(text, destination, out length);
 
   // @ref docs/specs/runtime-and-abi.md "UTF-8 String Contract"
   // Native does not check the bytes of a result, so text that is not valid UTF-16 throws here.
@@ -1036,6 +1071,60 @@ internal readonly unsafe struct ExpoJsiApi
 
   public void ReleaseMutableBuffer(ExpoJsiMutableBufferHandle handle) => MutableBufferRelease(handle);
 
+  // Gives 0 when the bridge rejects a field.
+  public uint RegisterSchema(ReadOnlySpan<ExpoJsiFieldDescription> fields)
+  {
+    uint schemaId = 0;
+    fixed (ExpoJsiFieldDescription* fieldsPtr = fields)
+    {
+      return SchemaRegister(fieldsPtr, (uint)fields.Length, &schemaId) != 0 ? schemaId : 0;
+    }
+  }
+
+  public ExpoJsiFieldsStatus ReadObjectFields(
+      ExpoJsiRuntimeHandle runtimeHandle,
+      ExpoJsiValueHandle objectHandle,
+      uint schemaId,
+      uint firstField,
+      Span<ExpoJsiSlot> slots,
+      Span<byte> text,
+      out uint nextField,
+      out ExpoJsiError error)
+  {
+    nextField = firstField;
+    error = default;
+    fixed (ExpoJsiSlot* slotsPtr = slots)
+    fixed (byte* textPtr = text)
+    fixed (uint* nextFieldPtr = &nextField)
+    fixed (ExpoJsiError* errorPtr = &error)
+    {
+      return ObjectReadFields(
+          runtimeHandle, objectHandle, schemaId, firstField, slotsPtr, (uint)slots.Length, textPtr, (uint)text.Length,
+          nextFieldPtr, errorPtr);
+    }
+  }
+
+  public ExpoJsiFieldsStatus WriteObjectFields(
+      ExpoJsiRuntimeHandle runtimeHandle,
+      ref ExpoJsiValueHandle objectHandle,
+      uint schemaId,
+      uint firstField,
+      ReadOnlySpan<ExpoJsiSlot> slots,
+      out uint nextField,
+      out ExpoJsiError error)
+  {
+    nextField = firstField;
+    error = default;
+    fixed (ExpoJsiValueHandle* objectPtr = &objectHandle)
+    fixed (ExpoJsiSlot* slotsPtr = slots)
+    fixed (uint* nextFieldPtr = &nextField)
+    fixed (ExpoJsiError* errorPtr = &error)
+    {
+      return ObjectWriteFields(
+          runtimeHandle, objectPtr, schemaId, firstField, slotsPtr, (uint)slots.Length, nextFieldPtr, errorPtr);
+    }
+  }
+
   public static uint ExpectedSize => (uint)sizeof(ExpoJsiApi);
-  public const uint ExpectedVersion = 28;
+  public const uint ExpectedVersion = 29;
 }

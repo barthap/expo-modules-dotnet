@@ -16,6 +16,9 @@ public readonly struct DateTimeOffsetCodec : IJavaScriptCodec<DateTimeOffset>
 
   public static JavaScriptSlotKind SlotKind => JavaScriptSlotKind.String;
 
+  // The decode rejects text that is not a date, so it runs before the next field is read.
+  public static JavaScriptFieldKind FieldKind => JavaScriptSlotKind.Value;
+
   public static DateTimeOffset DecodeArgument(
       JavaScriptArguments arguments, uint index, JavaScriptRuntime runtime, DotnetRuntimeContext context) =>
       DateTimeOffset.Parse(

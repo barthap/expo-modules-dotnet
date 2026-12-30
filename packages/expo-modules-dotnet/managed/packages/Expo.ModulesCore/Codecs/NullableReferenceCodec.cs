@@ -28,6 +28,9 @@ public readonly struct NullableReferenceCodec<T, TCodec> : IJavaScriptCodec<T?>
   public static JavaScriptSlotKind SlotKind =>
       TCodec.SlotKind | JavaScriptSlotKind.AcceptsUndefined | JavaScriptSlotKind.AcceptsNull;
 
+  public static JavaScriptFieldKind FieldKind =>
+      TCodec.FieldKind | JavaScriptSlotKind.AcceptsUndefined | JavaScriptSlotKind.AcceptsNull;
+
   public static T? DecodeArgument(
       JavaScriptArguments arguments, uint index, JavaScriptRuntime runtime, DotnetRuntimeContext context) =>
       arguments.IsNullish(index) ? null : CodecSlots.Decode<T, TCodec>(arguments, index, runtime, context);

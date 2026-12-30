@@ -25,7 +25,7 @@ public interface IJavaScriptCodec<T>
   /// </remarks>
   static virtual JavaScriptSlotKind SlotKind => JavaScriptSlotKind.Value;
 
-  /// <summary>Decodes one argument of a host function.</summary>
+  /// <summary>Decodes one argument of a host function, or one field of a record.</summary>
   /// <remarks>
   /// The result, and each error, is the same as that of <c>Decode</c> for the value of the argument.
   /// An argument that is not of <see cref="SlotKind"/> arrives as a JavaScript value.
@@ -34,13 +34,22 @@ public interface IJavaScriptCodec<T>
       JavaScriptArguments arguments, uint index, JavaScriptRuntime runtime, DotnetRuntimeContext context) =>
       throw new NotSupportedException($"A codec of {typeof(T)} with a plain slot kind must implement DecodeArgument.");
 
-  /// <summary>Encodes the result of a host function.</summary>
+  /// <summary>Encodes the result of a host function, or one field of a record.</summary>
   /// <remarks>
   /// Only a codec whose encoding runs no JavaScript can return a plain result, because the bridge
   /// makes the JavaScript value after the call.
   /// </remarks>
   static virtual JavaScriptResult EncodeResult(T value, JavaScriptRuntime runtime, DotnetRuntimeContext context) =>
       throw new NotSupportedException($"A codec of {typeof(T)} with a plain slot kind must implement EncodeResult.");
+
+  // @ref docs/specs/modules-core-codecs.md "Codecs For Plain Values Use Slots"
+  /// <summary>How a record field of this codec crosses the native boundary.</summary>
+  /// <remarks>
+  /// The kind promises that <see cref="DecodeArgument"/> accepts each value that the kind permits,
+  /// because the getter of the next field can run before the decode. A codec that rejects some values
+  /// of its <see cref="SlotKind"/> keeps the default, or gives the range of the numbers that it accepts.
+  /// </remarks>
+  static virtual JavaScriptFieldKind FieldKind => JavaScriptSlotKind.Value;
 
   /// <summary>Releases every JavaScript-backed leaf that <paramref name="value"/> owns.</summary>
   /// <remarks>

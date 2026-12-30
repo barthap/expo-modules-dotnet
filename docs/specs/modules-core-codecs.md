@@ -45,6 +45,15 @@ The slot of a result becomes a JavaScript value after the module code and the
 release of the leaves, so JavaScript that ran in the encoding would run at another
 time.
 
+`FieldKind` is a static virtual member too, with the default `Value`. It is the kind
+of a record field with this codec. It SHALL have a plain kind only for the values
+that the codec always accepts, for the reason in "Record Fields Cross In One Call".
+So `bool`, `string`, and `double` have the kind of their slot, an integer type has a
+number range, and `float`, `Guid`, `Uri`, `DateTimeOffset`, `TimeSpan`, and enums
+have the kind `Value`. A nullable codec SHALL use the `FieldKind` of its child and
+add both flags. A codec SHALL have a plain `FieldKind` only when it overrides
+`DecodeArgument`.
+
 #### Scenario: Numbers that the type cannot hold
 - **GIVEN** a `byte` parameter
 - **WHEN** JavaScript passes `NaN`, `-0.5`, `255.5`, `256`, or `2 ** 63`

@@ -238,7 +238,7 @@ public sealed partial class ExpoModulesGenerator
     var existing = codecs.Enums.FirstOrDefault(model => model.EnumTypeName == enumTypeName);
     if (existing is not null)
     {
-      return PlainCodec(existing.CodecTypeName);
+      return PlainCodec(existing.CodecTypeName, hasText: true);
     }
 
     var errors = ValidateStringEnum(enumType, members, codecs);
@@ -256,6 +256,6 @@ public sealed partial class ExpoModulesGenerator
         new EquatableArray<ExpoGeneratedEnumMemberModel>(members.Select(member =>
             new ExpoGeneratedEnumMemberModel(member.Field.Name, member.JavaScriptName!))));
     codecs.Enums.Add(codec);
-    return PlainCodec(codec.CodecTypeName);
+    return PlainCodec(codec.CodecTypeName, hasText: true);
   }
 }

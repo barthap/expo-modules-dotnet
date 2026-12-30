@@ -17,6 +17,54 @@ public readonly struct NumberCodec<T> : IJavaScriptCodec<T>
 
   public static JavaScriptSlotKind SlotKind => JavaScriptSlotKind.Number;
 
+  // The numbers that CreateChecked accepts for T. It drops the fraction and throws outside of T.
+  // @ref docs/specs/modules-core-records-and-enums.md "Record Fields Cross In One Call"
+  public static JavaScriptFieldKind FieldKind
+  {
+    get
+    {
+      if (typeof(T) == typeof(double))
+      {
+        return JavaScriptSlotKind.Number;
+      }
+      if (typeof(T) == typeof(sbyte))
+      {
+        return JavaScriptFieldKind.NumberInRange(sbyte.MinValue, sbyte.MaxValue + 1.0);
+      }
+      if (typeof(T) == typeof(byte))
+      {
+        return JavaScriptFieldKind.NumberInRange(byte.MinValue, byte.MaxValue + 1.0);
+      }
+      if (typeof(T) == typeof(short))
+      {
+        return JavaScriptFieldKind.NumberInRange(short.MinValue, short.MaxValue + 1.0);
+      }
+      if (typeof(T) == typeof(ushort))
+      {
+        return JavaScriptFieldKind.NumberInRange(ushort.MinValue, ushort.MaxValue + 1.0);
+      }
+      if (typeof(T) == typeof(int))
+      {
+        return JavaScriptFieldKind.NumberInRange(int.MinValue, int.MaxValue + 1.0);
+      }
+      if (typeof(T) == typeof(uint))
+      {
+        return JavaScriptFieldKind.NumberInRange(uint.MinValue, uint.MaxValue + 1.0);
+      }
+      // A double has no exact long.MaxValue and ulong.MaxValue, so the ends are 2^63 and 2^64.
+      if (typeof(T) == typeof(long))
+      {
+        return JavaScriptFieldKind.NumberInRange(long.MinValue, 9223372036854775808.0);
+      }
+      if (typeof(T) == typeof(ulong))
+      {
+        return JavaScriptFieldKind.NumberInRange(ulong.MinValue, 18446744073709551616.0);
+      }
+      // Each other number type checks its value itself, before the next field is read.
+      return JavaScriptSlotKind.Value;
+    }
+  }
+
   public static T DecodeArgument(
       JavaScriptArguments arguments, uint index, JavaScriptRuntime runtime, DotnetRuntimeContext context) =>
       T.CreateChecked(arguments.GetDouble(index));

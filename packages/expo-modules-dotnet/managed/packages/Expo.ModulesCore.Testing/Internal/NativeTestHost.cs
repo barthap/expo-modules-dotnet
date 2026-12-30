@@ -81,6 +81,10 @@ internal static unsafe class NativeTestHost
     public readonly uint AbiCalls;
     public readonly uint LockedRuntimeAccesses;
     public readonly uint ReleaseDrainVisits;
+    public readonly uint PropertyNamesCreated;
+    public readonly uint PropertyNamesDestroyed;
+    public readonly uint PropertyNameTablesReleased;
+    public readonly uint PropertyNameTablesAbandoned;
   }
 
   internal static CreateResult CreateRuntime()

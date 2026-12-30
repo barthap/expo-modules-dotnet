@@ -10,6 +10,8 @@ param(
   [string[]]$Project = @(),
   # Each argument and each result of the modules in the test projects crosses as a JavaScript value.
   [switch]$AllValueSlots,
+  # The bridge cannot read or write several record fields in one call.
+  [switch]$NoBatchEntries,
   [Parameter(ValueFromRemainingArguments = $true)]
   [string[]]$DotNetTestArgs = @()
 )
@@ -197,6 +199,8 @@ if (!(Test-Path -LiteralPath $testhostDll)) {
 }
 
 $env:EXPO_JSI_TESTHOST_LIBRARY = $testhostDll
+# Set in both cases, because the variable stays in the session after the script.
+$env:EXPO_JSI_TESTHOST_NO_BATCH_ENTRIES = if ($NoBatchEntries) { '1' } else { '0' }
 
 foreach ($testProject in $testProjects) {
   Write-Host
