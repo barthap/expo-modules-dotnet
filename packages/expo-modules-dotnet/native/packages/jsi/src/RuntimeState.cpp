@@ -6,6 +6,23 @@
 
 namespace expo::dotnet {
 
+namespace {
+
+constinit thread_local ActiveRuntimeFrame *activeFrame = nullptr;
+
+} // namespace
+
+ActiveRuntimeScope::ActiveRuntimeScope(const RuntimeState &state, jsi::Runtime &runtime) noexcept
+  : frame_{&state, &runtime, activeFrame}
+{
+  activeFrame = &frame_;
+}
+
+ActiveRuntimeScope::~ActiveRuntimeScope()
+{
+  activeFrame = frame_.previous;
+}
+
 std::shared_ptr<RuntimeState> RuntimeState::create(JsiRuntimeConnector &connector)
 {
   // The constructor is private so callers must establish the collection's
@@ -16,12 +33,38 @@ std::shared_ptr<RuntimeState> RuntimeState::create(JsiRuntimeConnector &connecto
 }
 
 RuntimeState::RuntimeState(JsiRuntimeConnector &connector)
-  : connector_(&connector)
+  : connector_(&connector),
+    connectorValid_(connector.runtimeValidFlag())
 {
+  if (connectorValid_ == nullptr) {
+    throw std::invalid_argument("Runtime connector has no validity flag.");
+  }
+}
+
+jsi::Runtime *RuntimeState::activeRuntimeOnThisThread() const noexcept
+{
+  for (auto *frame = activeFrame; frame != nullptr; frame = frame->previous) {
+    if (frame->state == this) {
+      return frame->runtime;
+    }
+  }
+  return nullptr;
 }
 
 jsi::Runtime &RuntimeState::runtime()
 {
+  // The frame proves the thread and that a callback of this runtime runs on it.
+  // That callback is the reason that the runtime still exists; the frame does not
+  // keep it alive. It also does not prove that the host still permits an access: a
+  // teardown can start during the call.
+  // The locks below give no more, because they end before the caller uses JSI.
+  // @ref docs/specs/runtime-and-abi.md "Runtime Access Inside A Callback Takes No Lock"
+  if (auto *runtime = activeRuntimeOnThisThread();
+      runtime != nullptr && state_.load(std::memory_order_acquire) == State::Active &&
+      connectorValid_->load(std::memory_order_acquire)) {
+    return *runtime;
+  }
+  lockedAccesses_.fetch_add(1, std::memory_order_relaxed);
   std::lock_guard<std::mutex> lock(mutex_);
   if (state_.load(std::memory_order_acquire) != State::Active || connector_ == nullptr ||
       !connector_->isRuntimeValid()) {
@@ -42,6 +85,10 @@ std::shared_ptr<JsiRuntimeExecutor> RuntimeState::executor()
 
 void RuntimeState::drainDeferredReleases(jsi::Runtime &runtime) noexcept
 {
+  if (!longLivedObjects_.hasPendingReleases()) {
+    return;
+  }
+  lockedAccesses_.fetch_add(1, std::memory_order_relaxed);
   longLivedObjects_.drainDeferredReleases(runtime);
 }
 
@@ -154,8 +201,16 @@ OwnedValueList &RuntimeState::ownedValues() noexcept
 // runtime only after preparation returns. The React Native adapters invalidate
 // the connector first, so their preparation never reaches Closing with a valid
 // connector.
+//
+// Inside a callback of this state it takes no lock and gives the same answer:
+// connector_ is null only after state_ became Invalid.
 bool RuntimeState::canReleaseOwnedValue() noexcept
 {
+  if (activeRuntimeOnThisThread() != nullptr) {
+    return state_.load(std::memory_order_acquire) != State::Invalid &&
+           connectorValid_->load(std::memory_order_acquire);
+  }
+  lockedAccesses_.fetch_add(1, std::memory_order_relaxed);
   try {
     std::lock_guard<std::mutex> lock(mutex_);
     return state_.load(std::memory_order_acquire) != State::Invalid && connector_ != nullptr &&
@@ -253,6 +308,16 @@ void RuntimeState::resetPromiseCounters() noexcept
   promiseAbandoned_.store(0, std::memory_order_relaxed);
 }
 
+uint32_t RuntimeState::lockedAccesses() const noexcept
+{
+  return lockedAccesses_.load(std::memory_order_relaxed);
+}
+
+void RuntimeState::resetLockedAccesses() noexcept
+{
+  lockedAccesses_.store(0, std::memory_order_relaxed);
+}
+
 uint32_t RuntimeState::longLivedObjectCount() const noexcept
 {
   return longLivedObjects_.size();
@@ -321,12 +386,21 @@ void OwnedValueList::unlinkOnDestroy(ValueHandle &handle) noexcept
   list->unlinkLocked(handle);
   if (list->state_.canReleaseOwnedValue()) {
     // Destroy under the link mutex, so a release never overlaps a sweep.
-    handle.ownedValue_.reset();
+    handle.takeOwnedValue().reset();
   } else {
     // JSI is no longer valid, so the value's destructor must never run.
-    (void)handle.ownedValue_.release();
+    (void)handle.takeOwnedValue().release();
     ++list->abandoned_;
   }
+}
+
+std::unique_ptr<jsi::Value> OwnedValueList::unlinkAndTake(ValueHandle &handle) noexcept
+{
+  std::lock_guard<std::mutex> lock(ownedValueLinkMutex());
+  if (handle.list_ != nullptr) {
+    handle.list_->unlinkLocked(handle);
+  }
+  return handle.takeOwnedValue();
 }
 
 void OwnedValueList::sweep() noexcept
@@ -336,7 +410,7 @@ void OwnedValueList::sweep() noexcept
   while (head_ != nullptr) {
     auto &handle = *head_;
     // Runs on the runtime thread while JSI is still valid.
-    handle.ownedValue_.reset();
+    handle.takeOwnedValue().reset();
     unlinkLocked(handle);
     ++swept_;
   }
@@ -349,7 +423,7 @@ void OwnedValueList::abandonAll() noexcept
   while (head_ != nullptr) {
     auto &handle = *head_;
     // JSI is no longer valid, so the value's destructor must never run.
-    (void)handle.ownedValue_.release();
+    (void)handle.takeOwnedValue().release();
     unlinkLocked(handle);
     ++abandoned_;
   }
@@ -395,10 +469,26 @@ std::unique_ptr<ValueHandle> ValueHandle::owned(RuntimeState &state, jsi::Value 
   return handle;
 }
 
+jsi::Value ValueHandle::take(std::unique_ptr<ValueHandle> handle) noexcept
+{
+  std::unique_ptr<jsi::Value> value;
+  if (handle->linkedAtCreation_) {
+    value = OwnedValueList::unlinkAndTake(*handle);
+    // The destructor has nothing left to unlink.
+    handle->linkedAtCreation_ = false;
+  } else {
+    value = handle->takeOwnedValue();
+  }
+  return value == nullptr ? jsi::Value::undefined() : std::move(*value);
+}
+
 ValueHandle::~ValueHandle()
 {
   if (linkedAtCreation_) {
     OwnedValueList::unlinkOnDestroy(*this);
+  } else {
+    // No list can empty this handle, so it needs no exchange.
+    delete ownedValue_.load(std::memory_order_relaxed);
   }
 }
 

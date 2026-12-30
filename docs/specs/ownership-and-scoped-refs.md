@@ -60,6 +60,39 @@ invoke JSI.
   without queuing work on the runtime executor
 - **AND** the release SHALL NOT overlap a concurrent preparation sweep
 
+### Requirement: An Entry Reads An Owned Handle Once
+
+A teardown on another thread can take the value of an owned handle while an ABI
+entry runs. An entry SHALL read the value of each handle once and SHALL use that
+value until it returns. When the value is already gone at that read, the entry
+SHALL fail with "Runtime connector is invalid.". It SHALL NOT report a wrong
+type, and SHALL NOT use `undefined` for the missing value.
+
+The pointer to the value SHALL be atomic. A teardown that does not run on the
+runtime thread SHALL abandon the value and SHALL NOT free it, so an entry that
+already read the pointer can still use it. A sweep frees the value on the runtime
+thread. An entry that runs JavaScript SHALL therefore take its own reference to
+each value that it uses after that JavaScript. The checks for a `Promise` and an
+`Error` SHALL take the object before they read the global constructor, because a
+getter of that property can end the runtime.
+
+#### Scenario: The runtime ends before the read
+- **GIVEN** an entry got its runtime access
+- **WHEN** another thread ends the runtime before the entry reads its handle
+- **THEN** the entry SHALL fail with "Runtime connector is invalid."
+
+#### Scenario: The runtime ends after the read
+- **GIVEN** an entry read its handle
+- **WHEN** another thread ends the runtime before the entry returns
+- **THEN** the entry SHALL work with the value that it read, or fail because the
+  runtime ended
+
+#### Scenario: A constructor getter ends the runtime
+- **GIVEN** a getter for the global `Error` that ends the runtime and returns the
+  constructor
+- **WHEN** managed code checks if an error object is an `Error`
+- **THEN** the check SHALL answer `true`
+
 ### Requirement: Scoped Refs Are Temporary
 
 Scoped refs SHALL be valid only during an active runtime access frame, such as

@@ -53,6 +53,8 @@ typedef struct expo_jsi_testhost_counters {
   uint64_t external_memory_pressure_last_amount;
   // Calls of API table entries while ABI call counting was on.
   uint32_t abi_calls;
+  uint32_t locked_runtime_accesses;
+  uint32_t release_drain_visits;
 } expo_jsi_testhost_counters;
 
 typedef struct expo_jsi_testhost_react_native_report {
@@ -163,6 +165,9 @@ EXPO_JSI_TESTHOST_EXPORT void expo_jsi_testhost_invalidate_runtime(
 // running can return. Controls that need the connector then fail or do nothing.
 EXPO_JSI_TESTHOST_EXPORT void expo_jsi_testhost_destroy_connector(
   expo_jsi_testhost_runtime_handle testhost_runtime);
+// Runs `hook` before and after each read of a value from a handle, in each runtime of the
+// process. Null stops it.
+EXPO_JSI_TESTHOST_EXPORT void expo_jsi_testhost_set_value_read_hook(void (*hook)(void));
 EXPO_JSI_TESTHOST_EXPORT void expo_jsi_testhost_prepare_runtime_for_invalidation(
   expo_jsi_testhost_runtime_handle testhost_runtime);
 EXPO_JSI_TESTHOST_EXPORT void expo_jsi_testhost_fail_next_promise_handle_allocation(

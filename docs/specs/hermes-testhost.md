@@ -587,6 +587,38 @@ that the entry reaches Hermes.
   idle
 - **THEN** the external byte count SHALL be `B`
 
+### Requirement: Runtime Access Counters
+
+The testhost counters SHALL report how many times the runtime state took its
+locks to give an access, to check the release of an owned value, or to drain the
+pending releases. They SHALL also report how many pending releases those drains
+looked at. The bridge counts both, because a test must see a callback that opens
+no access frame: such a callback works, but it takes locks. The lock of the
+owned-value lists SHALL NOT be counted.
+
+The testhost SHALL offer a hook that runs before and after each read of a value
+from a value handle, so a test can end the runtime at a chosen read. The hook
+SHALL NOT be compiled into apps.
+
+A worker thread can call an entry after the test released its runtime, also while
+the process exits. So the testhost SHALL NOT free the API table of a runtime, and
+SHALL NOT destroy the lock and the map that its counting entries use.
+
+#### Scenario: A callback opens no access frame
+
+- **GIVEN** a callback site of the bridge that enters managed code without an
+  access frame
+- **WHEN** the runtime access tests run
+- **THEN** the lock count of that callback SHALL be above zero, and the test
+  SHALL fail
+
+#### Scenario: The runtime ends at each read of an entry
+
+- **GIVEN** an entry that reads owned value handles
+- **WHEN** a test ends the runtime at each of its reads in turn
+- **THEN** the entry SHALL succeed, or fail with an error that says that the
+  runtime ended
+
 ### Requirement: ABI Call Counter
 
 The testhost SHALL report how many times managed code called an entry of the API

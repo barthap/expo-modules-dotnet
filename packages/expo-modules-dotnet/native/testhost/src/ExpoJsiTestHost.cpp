@@ -55,7 +55,9 @@ struct expo_jsi_testhost_runtime_t {
   // continues only when the testhost is released, and the release must wait for it.
   std::mutex reactNativeEndMutex;
   expo_jsi_runtime_handle runtime = nullptr;
-  expo_jsi_api countedApi{};
+  // Never freed, as the table of the bridge: a worker thread can call an entry after the test
+  // released the runtime.
+  expo_jsi_api &countedApi = *new expo_jsi_api{};
   const expo_jsi_api *innerApi = nullptr;
   expo_jsi_testhost_counters counters{};
   // Task calls update these from the calling thread, the runtime thread, and the
@@ -185,8 +187,11 @@ expo_jsi_error countErrorRelease(expo_jsi_testhost_runtime_t *testhost, expo_jsi
   return error;
 }
 
-std::mutex counterRuntimesMutex;
-std::unordered_map<expo_jsi_runtime_handle, expo_jsi_testhost_runtime_t *> counterRuntimes;
+// Never destroyed: a worker thread can call a counted entry while static destructors run at process
+// exit. A lock of a destroyed mutex throws, and .NET aborts when the exception reaches it.
+auto &counterRuntimesMutex = *new std::mutex();
+auto &counterRuntimes =
+  *new std::unordered_map<expo_jsi_runtime_handle, expo_jsi_testhost_runtime_t *>();
 
 void registerRuntimeForCounters(expo_jsi_testhost_runtime_t &runtime)
 {
@@ -226,7 +231,13 @@ void countCreatedValue(expo_jsi_testhost_runtime_t *testhost, const expo_jsi_val
     testhost->counters.borrowed_values_created++;
     return;
   }
-  const auto &value = result.value->value();
+  const auto *source = result.value->tryValue();
+  if (source == nullptr) {
+    // A teardown on another thread took a linked value.
+    testhost->counters.owned_values_created_linked++;
+    return;
+  }
+  const auto &value = *source;
   if (value.isUndefined() || value.isNull() || value.isBool() || value.isNumber()) {
     testhost->counters.owned_values_created_unlinked++;
   } else {
@@ -918,6 +929,8 @@ void forgetBridgeRuntimeHandle(expo_jsi_testhost_runtime_t &testhost,
   testhost.counters.owned_values_swept = longLived.ownedValuesSwept;
   testhost.counters.owned_values_abandoned = longLived.ownedValuesAbandoned;
   testhost.counters.owned_values_tracked = longLived.ownedValuesTracked;
+  testhost.counters.locked_runtime_accesses = longLived.lockedAccesses;
+  testhost.counters.release_drain_visits = longLived.drainVisits;
   testhost.runtime = nullptr;
 }
 
@@ -1168,6 +1181,8 @@ extern "C" expo_jsi_testhost_counters expo_jsi_testhost_get_counters(
     counters.owned_values_swept = longLived.ownedValuesSwept;
     counters.owned_values_abandoned = longLived.ownedValuesAbandoned;
     counters.owned_values_tracked = longLived.ownedValuesTracked;
+    counters.locked_runtime_accesses = longLived.lockedAccesses;
+    counters.release_drain_visits = longLived.drainVisits;
   }
   return counters;
 }
@@ -1417,6 +1432,11 @@ extern "C" void expo_jsi_testhost_destroy_connector(
   } else {
     testhost->reactNativeConnector.reset();
   }
+}
+
+extern "C" void expo_jsi_testhost_set_value_read_hook(void (*hook)(void))
+{
+  expo::dotnet::valueReadHookForTesting.store(hook, std::memory_order_release);
 }
 
 extern "C" void expo_jsi_testhost_prepare_runtime_for_invalidation(

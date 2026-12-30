@@ -1,5 +1,6 @@
 #pragma once
 
+#include <atomic>
 #include <functional>
 #include <memory>
 #include <mutex>
@@ -23,6 +24,7 @@ public:
   // because invokeAsync and invokeSync are host code.
   std::shared_ptr<facebook::react::CallInvoker> callInvoker() const noexcept;
   bool isRuntimeValid() const noexcept;
+  std::shared_ptr<const std::atomic<bool>> runtimeValidFlag() const noexcept;
   void invalidate() noexcept;
 
 private:
@@ -33,6 +35,8 @@ private:
   // invalidation, not by shared ownership of facebook::jsi::Runtime.
   facebook::jsi::Runtime *runtime_;
   std::shared_ptr<facebook::react::CallInvoker> callInvoker_;
+  // Written with mutex_ held. It is false exactly when runtime_ is null.
+  const std::shared_ptr<std::atomic<bool>> valid_;
 };
 
 class ReactNativeRuntimeExecutor final : public JsiRuntimeExecutor {
@@ -58,6 +62,7 @@ public:
   facebook::jsi::Runtime &runtime() override;
   std::shared_ptr<JsiRuntimeExecutor> runtimeExecutor() override;
   bool isRuntimeValid() const override;
+  std::shared_ptr<const std::atomic<bool>> runtimeValidFlag() const override;
   void invalidate() override;
 
 private:

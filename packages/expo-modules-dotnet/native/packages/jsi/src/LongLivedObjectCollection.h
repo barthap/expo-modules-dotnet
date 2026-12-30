@@ -6,6 +6,7 @@
 #include <mutex>
 #include <optional>
 #include <unordered_map>
+#include <vector>
 
 #include "JsiRuntimeConnector.h"
 
@@ -44,11 +45,15 @@ public:
   void requestRelease(uint64_t id, JsiRuntimeExecutor &executor) noexcept;
   void completeRelease(uint64_t id, jsi::Runtime &runtime) noexcept;
   void deferRelease(uint64_t id) noexcept;
+  // Reads no lock, so an access can skip the drain when nothing waits for it.
+  bool hasPendingReleases() const noexcept;
   void drainDeferredReleases(jsi::Runtime &runtime) noexcept;
   void sweep(jsi::Runtime &runtime) noexcept;
   void invalidateWithoutRuntime() noexcept;
   bool empty() const noexcept;
   uint32_t size() const noexcept;
+  uint32_t drainVisits() const noexcept;
+  void resetDrainVisits() noexcept;
 
 private:
   struct Entry {
@@ -57,10 +62,20 @@ private:
   };
 
   std::shared_ptr<RuntimeState> runtimeState() const noexcept;
+  void clearPendingReleasesLocked() noexcept;
 
   mutable std::mutex mutex_;
   std::weak_ptr<RuntimeState> state_;
   std::unordered_map<uint64_t, Entry> entries_;
+  // The ids that requestRelease() put into the state ReleaseQueued since the last
+  // drain. Every entry in the state ReleaseQueued or ReleaseDeferred is here, so a
+  // drain does not search all entries. An entry that its task released in the
+  // meantime leaves its id behind. Ids are never reused, so such an id finds
+  // nothing. tryAdd() reserves the room for the id of every entry.
+  std::vector<uint64_t> pendingIds_;
+  // Whether pendingIds_ is not empty. Written with mutex_ held.
+  std::atomic<bool> hasPendingReleases_{false};
+  uint32_t drainVisits_ = 0;
   uint64_t nextId_ = 1;
   bool terminal_ = false;
 };

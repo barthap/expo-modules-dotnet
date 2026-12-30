@@ -64,6 +64,8 @@ internal static unsafe class NativeTestHost
       validateArrayBufferLength;
   private static delegate* unmanaged[Cdecl]<nint, void> invalidateRuntime;
   private static delegate* unmanaged[Cdecl]<nint, void> destroyConnector;
+  private static delegate* unmanaged[Cdecl]<delegate* unmanaged[Cdecl]<void>, void>
+      setValueReadHook;
   private static delegate* unmanaged[Cdecl]<nint, void> releaseRuntime;
 
   private static bool initialized;
@@ -107,6 +109,9 @@ internal static unsafe class NativeTestHost
     public readonly uint BorrowedValuesCreated;
     public readonly uint ExternalMemoryPressureCalls;
     public readonly ulong ExternalMemoryPressureLastAmount;
+    public readonly uint AbiCalls;
+    public readonly uint LockedRuntimeAccesses;
+    public readonly uint ReleaseDrainVisits;
   }
 
   [StructLayout(LayoutKind.Sequential)]
@@ -468,6 +473,12 @@ internal static unsafe class NativeTestHost
     destroyConnector(testHostRuntime);
   }
 
+  internal static void SetValueReadHook(delegate* unmanaged[Cdecl]<void> hook)
+  {
+    EnsureLoaded();
+    setValueReadHook(hook);
+  }
+
   internal static void ReleaseRuntime(nint testHostRuntime)
   {
     EnsureLoaded();
@@ -664,6 +675,11 @@ internal static unsafe class NativeTestHost
       (delegate* unmanaged[Cdecl]<nint, void>)LoadExport(
           library,
           "expo_jsi_testhost_destroy_connector"
+      );
+    setValueReadHook =
+      (delegate* unmanaged[Cdecl]<delegate* unmanaged[Cdecl]<void>, void>)LoadExport(
+          library,
+          "expo_jsi_testhost_set_value_read_hook"
       );
     releaseRuntime =
       (delegate* unmanaged[Cdecl]<nint, void>)LoadExport(

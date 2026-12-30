@@ -79,6 +79,8 @@ internal static unsafe class NativeTestHost
     public readonly uint ExternalMemoryPressureCalls;
     public readonly ulong ExternalMemoryPressureLastAmount;
     public readonly uint AbiCalls;
+    public readonly uint LockedRuntimeAccesses;
+    public readonly uint ReleaseDrainVisits;
   }
 
   internal static CreateResult CreateRuntime()

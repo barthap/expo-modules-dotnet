@@ -9,7 +9,8 @@ namespace expo::dotnet {
 ReactNativeRuntimeState::ReactNativeRuntimeState(
   facebook::jsi::Runtime &runtime, std::shared_ptr<facebook::react::CallInvoker> callInvoker)
   : runtime_(&runtime),
-    callInvoker_(std::move(callInvoker))
+    callInvoker_(std::move(callInvoker)),
+    valid_(std::make_shared<std::atomic<bool>>(true))
 {
 }
 
@@ -34,12 +35,18 @@ bool ReactNativeRuntimeState::isRuntimeValid() const noexcept
   return runtime_ != nullptr;
 }
 
+std::shared_ptr<const std::atomic<bool>> ReactNativeRuntimeState::runtimeValidFlag() const noexcept
+{
+  return valid_;
+}
+
 void ReactNativeRuntimeState::invalidate() noexcept
 {
   // Declared before the lock, so it is destroyed after the unlock: its destructor is host code.
   std::shared_ptr<facebook::react::CallInvoker> callInvoker;
   std::lock_guard<std::mutex> lock(mutex_);
   runtime_ = nullptr;
+  valid_->store(false, std::memory_order_release);
   callInvoker = std::move(callInvoker_);
 }
 
@@ -182,6 +189,11 @@ std::shared_ptr<JsiRuntimeExecutor> ReactNativeRuntimeConnector::runtimeExecutor
 bool ReactNativeRuntimeConnector::isRuntimeValid() const
 {
   return state_ != nullptr && state_->isRuntimeValid();
+}
+
+std::shared_ptr<const std::atomic<bool>> ReactNativeRuntimeConnector::runtimeValidFlag() const
+{
+  return state_->runtimeValidFlag();
 }
 
 void ReactNativeRuntimeConnector::invalidate()

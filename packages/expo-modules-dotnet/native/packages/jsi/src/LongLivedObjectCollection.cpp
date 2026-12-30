@@ -1,5 +1,7 @@
 #include "LongLivedObjectCollection.h"
 
+#include <algorithm>
+#include <cassert>
 #include <stdexcept>
 
 #include "RuntimeState.h"
@@ -21,6 +23,13 @@ std::optional<uint64_t> LongLivedObjectCollection::tryAdd(std::shared_ptr<LongLi
   if (terminal_) {
     return std::nullopt;
   }
+  // Every entry adds its id to pendingIds_ once at most. The room for all of them
+  // is made here, because requestRelease() is noexcept and must not lose an id.
+  // Doubling keeps many additions linear.
+  const auto room = pendingIds_.size() + entries_.size() + 1;
+  if (pendingIds_.capacity() < room) {
+    pendingIds_.reserve(std::max(room, 2 * pendingIds_.capacity()));
+  }
   const auto id = nextId_++;
   entries_.emplace(id, Entry{std::move(object), LongLivedEntryState::Active});
   return id;
@@ -36,6 +45,10 @@ void LongLivedObjectCollection::requestRelease(uint64_t id, JsiRuntimeExecutor &
       return;
     }
     it->second.state = LongLivedEntryState::ReleaseQueued;
+    // tryAdd() reserved the room, so this does not allocate.
+    assert(pendingIds_.size() < pendingIds_.capacity());
+    pendingIds_.push_back(id);
+    hasPendingReleases_.store(true, std::memory_order_release);
     state = state_.lock();
   }
   if (state == nullptr) {
@@ -79,21 +92,28 @@ void LongLivedObjectCollection::deferRelease(uint64_t id) noexcept
   }
 }
 
+bool LongLivedObjectCollection::hasPendingReleases() const noexcept
+{
+  return hasPendingReleases_.load(std::memory_order_acquire);
+}
+
 void LongLivedObjectCollection::drainDeferredReleases(jsi::Runtime &runtime) noexcept
 {
   std::lock_guard<std::mutex> lock(mutex_);
-  for (auto it = entries_.begin(); it != entries_.end();) {
-    if (it->second.state == LongLivedEntryState::ReleaseQueued ||
-        it->second.state == LongLivedEntryState::ReleaseDeferred) {
-      it->second.state = LongLivedEntryState::Released;
-      if (it->second.object != nullptr) {
-        it->second.object->release(runtime);
-      }
-      it = entries_.erase(it);
-    } else {
-      ++it;
+  for (const auto id : pendingIds_) {
+    ++drainVisits_;
+    auto it = entries_.find(id);
+    if (it == entries_.end()) {
+      continue;
     }
+    it->second.state = LongLivedEntryState::Released;
+    if (it->second.object != nullptr) {
+      it->second.object->release(runtime);
+    }
+    entries_.erase(it);
   }
+  pendingIds_.clear();
+  hasPendingReleases_.store(false, std::memory_order_release);
 }
 
 void LongLivedObjectCollection::sweep(jsi::Runtime &runtime) noexcept
@@ -112,6 +132,7 @@ void LongLivedObjectCollection::sweep(jsi::Runtime &runtime) noexcept
       ++it;
     }
   }
+  clearPendingReleasesLocked();
 }
 
 void LongLivedObjectCollection::invalidateWithoutRuntime() noexcept
@@ -135,6 +156,26 @@ void LongLivedObjectCollection::invalidateWithoutRuntime() noexcept
     decltype(entries_)().swap(entries_);
   } catch (...) {
   }
+  clearPendingReleasesLocked();
+}
+
+void LongLivedObjectCollection::clearPendingReleasesLocked() noexcept
+{
+  // The swap also frees the memory, for the same reason as the swap of entries_.
+  std::vector<uint64_t>().swap(pendingIds_);
+  hasPendingReleases_.store(false, std::memory_order_release);
+}
+
+uint32_t LongLivedObjectCollection::drainVisits() const noexcept
+{
+  std::lock_guard<std::mutex> lock(mutex_);
+  return drainVisits_;
+}
+
+void LongLivedObjectCollection::resetDrainVisits() noexcept
+{
+  std::lock_guard<std::mutex> lock(mutex_);
+  drainVisits_ = 0;
 }
 
 bool LongLivedObjectCollection::empty() const noexcept

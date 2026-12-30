@@ -16,6 +16,7 @@
 #include <string>
 #include <string_view>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 #include "ArrayBufferCapabilities.h"
@@ -757,10 +758,11 @@ jsi::Object checkedObject(jsi::Runtime &runtime, expo_jsi_value_handle value)
   if (value == nullptr) {
     throw std::invalid_argument("Value handle is null.");
   }
-  if (!value->value().isObject()) {
+  const auto &source = value->value();
+  if (!source.isObject()) {
     throw std::invalid_argument("Value is not an object.");
   }
-  return value->value().asObject(runtime);
+  return source.asObject(runtime);
 }
 
 jsi::Array checkedArray(jsi::Runtime &runtime, expo_jsi_value_handle value)
@@ -768,10 +770,11 @@ jsi::Array checkedArray(jsi::Runtime &runtime, expo_jsi_value_handle value)
   if (value == nullptr) {
     throw std::invalid_argument("Value handle is null.");
   }
-  if (!value->value().isObject()) {
+  const auto &source = value->value();
+  if (!source.isObject()) {
     throw std::invalid_argument("Value is not an array.");
   }
-  auto object = value->value().asObject(runtime);
+  auto object = source.asObject(runtime);
   if (!object.isArray(runtime)) {
     throw std::invalid_argument("Value is not an array.");
   }
@@ -783,10 +786,11 @@ jsi::Function checkedFunction(jsi::Runtime &runtime, expo_jsi_value_handle value
   if (value == nullptr) {
     throw std::invalid_argument("Value handle is null.");
   }
-  if (!value->value().isObject()) {
+  const auto &source = value->value();
+  if (!source.isObject()) {
     throw std::invalid_argument("Value is not a function.");
   }
-  auto object = value->value().asObject(runtime);
+  auto object = source.asObject(runtime);
   if (!object.isFunction(runtime)) {
     throw std::invalid_argument("Value is not a function.");
   }
@@ -798,10 +802,11 @@ jsi::ArrayBuffer checkedArrayBuffer(jsi::Runtime &runtime, expo_jsi_value_handle
   if (value == nullptr) {
     throw std::invalid_argument("Value handle is null.");
   }
-  if (!value->value().isObject()) {
+  const auto &source = value->value();
+  if (!source.isObject()) {
     throw std::invalid_argument("Value is not an ArrayBuffer.");
   }
-  auto object = value->value().asObject(runtime);
+  auto object = source.asObject(runtime);
   if (!object.isArrayBuffer(runtime)) {
     throw std::invalid_argument("Value is not an ArrayBuffer.");
   }
@@ -1109,12 +1114,13 @@ uint8_t getBool(expo_jsi_runtime_handle runtime, expo_jsi_value_handle value, ex
   }
 
   try {
-    if (!valueHandle->value().isBool()) {
+    const auto &source = valueHandle->value();
+    if (!source.isBool()) {
       writeError(error, 9, "Value is not a boolean.");
       return 0;
     }
     clearError(error);
-    return valueHandle->value().asBool() ? 1 : 0;
+    return source.asBool() ? 1 : 0;
   } catch (const jsi::JSError &ex) {
     writeError(error,
                EXPO_JSI_ERROR_JAVASCRIPT_EXCEPTION,
@@ -1144,12 +1150,13 @@ double getDouble(expo_jsi_runtime_handle runtime,
   }
 
   try {
-    if (!valueHandle->value().isNumber()) {
+    const auto &source = valueHandle->value();
+    if (!source.isNumber()) {
       writeError(error, 9, "Value is not a number.");
       return 0.0;
     }
     clearError(error);
-    return valueHandle->value().asNumber();
+    return source.asNumber();
   } catch (const jsi::JSError &ex) {
     writeError(error,
                EXPO_JSI_ERROR_JAVASCRIPT_EXCEPTION,
@@ -1178,10 +1185,11 @@ expo_jsi_string_result getString(expo_jsi_runtime_handle runtime, expo_jsi_value
 
   try {
     auto &jsRuntime = runtimeHandle->runtime();
-    if (!valueHandle->value().isString()) {
+    const auto &source = valueHandle->value();
+    if (!source.isString()) {
       return makeStringErrorResult(46, "Value is not a string.");
     }
-    return makeStringResult(valueHandle->value().getString(jsRuntime).utf8(jsRuntime));
+    return makeStringResult(source.getString(jsRuntime).utf8(jsRuntime));
   } catch (const jsi::JSError &ex) {
     return makeStringErrorResult(EXPO_JSI_ERROR_JAVASCRIPT_EXCEPTION,
                                  javaScriptExceptionMessage(runtimeHandle, ex).c_str());
@@ -1743,22 +1751,23 @@ expo_jsi_value_result valueRetainAs(expo_jsi_runtime_handle runtime,
 
   try {
     auto &jsRuntime = runtimeHandle->runtime();
+    jsi::Value retained;
     switch (expectation) {
     case EXPO_JSI_EXPECT_OBJECT:
-      (void)checkedObject(jsRuntime, value);
+      retained = checkedObject(jsRuntime, value);
       break;
     case EXPO_JSI_EXPECT_ARRAY:
-      (void)checkedArray(jsRuntime, value);
+      retained = checkedArray(jsRuntime, value);
       break;
     case EXPO_JSI_EXPECT_FUNCTION:
-      (void)checkedFunction(jsRuntime, value);
+      retained = checkedFunction(jsRuntime, value);
       break;
     default:
       return makeErrorResult(39, "Unknown value expectation.");
     }
 
-    return makeValueResult(expo::dotnet::ValueHandle::owned(runtimeHandle->stateRef(),
-                                                            jsi::Value(jsRuntime, value->value())));
+    return makeValueResult(
+      expo::dotnet::ValueHandle::owned(runtimeHandle->stateRef(), std::move(retained)));
   } catch (const jsi::JSError &ex) {
     return makeErrorResult(EXPO_JSI_ERROR_JAVASCRIPT_EXCEPTION,
                            javaScriptExceptionMessage(runtimeHandle, ex).c_str());
@@ -1999,9 +2008,12 @@ uint8_t isInstanceOfGlobalConstructor(expo_jsi_runtime_handle runtime,
   try {
     auto &jsRuntime = runtimeHandle->runtime();
     clearError(error);
-    if (!value->value().isObject()) {
+    const auto &source = value->value();
+    if (!source.isObject()) {
       return 0;
     }
+    // Before the property read, because a getter can end the runtime, which frees the value.
+    auto object = source.asObject(jsRuntime);
 
     auto constructorValue = jsRuntime.global().getProperty(jsRuntime, constructorName);
     if (!constructorValue.isObject()) {
@@ -2013,7 +2025,6 @@ uint8_t isInstanceOfGlobalConstructor(expo_jsi_runtime_handle runtime,
       return 0;
     }
 
-    auto object = value->value().asObject(jsRuntime);
     auto constructor = constructorObject.asFunction(jsRuntime);
     return object.instanceOf(jsRuntime, constructor) ? 1 : 0;
   } catch (const jsi::JSError &ex) {
@@ -2503,6 +2514,11 @@ public:
     return callback_(callbackContext_, runtimeHandle_, thisValue, arguments);
   }
 
+  expo::dotnet::RuntimeState &runtimeState() const noexcept
+  {
+    return runtimeHandle_->stateRef();
+  }
+
 private:
   expo_jsi_host_function_callback_fn callback_;
   void *callbackContext_;
@@ -2520,6 +2536,26 @@ std::string copyAndReleaseErrorMessage(expo_jsi_error error, const char *fallbac
     error.release(error.release_context);
   }
   return message.empty() ? std::string(fallback) : message;
+}
+
+// Makes a callback result with a borrowed handle a result without a value. The
+// bridge owns borrowed handles, and one can be on the stack of a call that still
+// runs, so nothing may delete it through the result.
+// @ref docs/specs/runtime-and-abi.md "Callback Results Own Their Value Handle"
+expo_jsi_value_result withoutBorrowedValue(expo_jsi_value_result result) noexcept
+{
+  if (result.value != nullptr && !result.value->isOwned()) {
+    result.value = nullptr;
+  }
+  return result;
+}
+
+// Moves the value out of a result and frees its handle. It clears the pointer
+// first, so a catch block that deletes the handle does not delete it twice.
+jsi::Value takeValue(expo_jsi_value_result &result) noexcept
+{
+  return expo::dotnet::ValueHandle::take(
+    std::unique_ptr<expo::dotnet::ValueHandle>(std::exchange(result.value, nullptr)));
 }
 
 class ManagedHostObject final : public jsi::HostObject {
@@ -2548,27 +2584,22 @@ public:
 
   jsi::Value get(jsi::Runtime &runtime, const jsi::PropNameID &name) override
   {
+    expo::dotnet::ActiveRuntimeScope scope(runtime_->stateRef(), runtime);
     auto propertyName = name.utf8(runtime);
-    auto result = get_(
-      callbackContext_, runtime_, propertyName.data(), static_cast<int32_t>(propertyName.size()));
+    auto result = withoutBorrowedValue(get_(
+      callbackContext_, runtime_, propertyName.data(), static_cast<int32_t>(propertyName.size())));
     if (result.ok == 0 || result.value == nullptr) {
       delete result.value;
       throw jsi::JSError(
         runtime, copyAndReleaseErrorMessage(result.error, "Managed host object getter failed."));
     }
 
-    try {
-      auto value = jsi::Value(runtime, result.value->value());
-      delete result.value;
-      return value;
-    } catch (...) {
-      delete result.value;
-      throw;
-    }
+    return takeValue(result);
   }
 
   void set(jsi::Runtime &runtime, const jsi::PropNameID &name, const jsi::Value &value) override
   {
+    expo::dotnet::ActiveRuntimeScope scope(runtime_->stateRef(), runtime);
     auto propertyName = name.utf8(runtime);
     if (set_ == nullptr) {
       throw jsi::JSError(runtime,
@@ -2589,6 +2620,7 @@ public:
 
   std::vector<jsi::PropNameID> getPropertyNames(jsi::Runtime &runtime) override
   {
+    expo::dotnet::ActiveRuntimeScope scope(runtime_->stateRef(), runtime);
     if (getPropertyNames_ == nullptr) {
       return {};
     }
@@ -2656,10 +2688,12 @@ private:
 
 class ScheduledTaskContext final {
 public:
-  ScheduledTaskContext(expo_jsi_task_callback_fn callback,
+  ScheduledTaskContext(expo_jsi_runtime_handle runtime,
+                       expo_jsi_task_callback_fn callback,
                        void *taskContext,
                        expo_jsi_release_task_context_fn releaseTaskContext)
-    : callback_(callback),
+    : runtime_(runtime),
+      callback_(callback),
       taskContext_(taskContext),
       releaseTaskContext_(releaseTaskContext)
   {
@@ -2670,8 +2704,9 @@ public:
     releaseOnce();
   }
 
-  void invoke()
+  void invoke(jsi::Runtime &runtime)
   {
+    expo::dotnet::ActiveRuntimeScope scope(runtime_->stateRef(), runtime);
     try {
       callback_(taskContext_);
       releaseOnce();
@@ -2693,6 +2728,8 @@ private:
     }
   }
 
+  // Null only in a task that fails its handle check, which never runs.
+  expo_jsi_runtime_handle runtime_;
   expo_jsi_task_callback_fn callback_;
   void *taskContext_;
   expo_jsi_release_task_context_fn releaseTaskContext_;
@@ -2700,12 +2737,14 @@ private:
 };
 
 std::shared_ptr<ScheduledTaskContext> makeScheduledTaskContext(
+  expo_jsi_runtime_handle runtime,
   expo_jsi_task_callback_fn callback,
   void *taskContext,
   expo_jsi_release_task_context_fn releaseTaskContext)
 {
   try {
-    return std::make_shared<ScheduledTaskContext>(callback, taskContext, releaseTaskContext);
+    return std::make_shared<ScheduledTaskContext>(
+      runtime, callback, taskContext, releaseTaskContext);
   } catch (...) {
     if (releaseTaskContext != nullptr) {
       releaseTaskContext(taskContext);
@@ -2749,11 +2788,12 @@ expo_jsi_value_result createHostFunction(
                 const jsi::Value &thisValue,
                 const jsi::Value *arguments,
                 size_t count) -> jsi::Value {
-        auto thisHandle = expo::dotnet::ValueHandle::borrowed(thisValue);
+        expo::dotnet::ActiveRuntimeScope scope(context->runtimeState(), jsRuntime);
+        auto thisHandle = expo::dotnet::ValueHandle::borrowedInPlace(thisValue);
         auto argumentsHandle = expo::dotnet::ArgumentsHandle(arguments, count);
         expo_jsi_value_result result{};
         try {
-          result = context->call(thisHandle.get(), &argumentsHandle);
+          result = withoutBorrowedValue(context->call(&thisHandle, &argumentsHandle));
           // @ref docs/specs/runtime-and-abi.md "Host-Function Results Can Carry A Thrown Value"
           if (result.ok == 0 && result.value != nullptr) {
             // ABI 24: a failed host-function result with a value throws that value as is.
@@ -2761,20 +2801,14 @@ expo_jsi_value_result createHostFunction(
               result.error.release(result.error.release_context);
               result.error.release = nullptr;
             }
-            auto thrown = jsi::Value(jsRuntime, result.value->value());
-            delete result.value;
-            // The catch blocks below delete only a non-null handle; never delete it twice.
-            result.value = nullptr;
-            throw jsi::JSError(jsRuntime, std::move(thrown));
+            throw jsi::JSError(jsRuntime, takeValue(result));
           }
           if (result.ok == 0 || result.value == nullptr) {
             // The managed message is length-delimited and not NUL-terminated.
             throw jsi::JSError(
               jsRuntime, copyAndReleaseErrorMessage(result.error, "Managed host function failed."));
           }
-          auto jsResult = jsi::Value(jsRuntime, result.value->value());
-          delete result.value;
-          return jsResult;
+          return takeValue(result);
         } catch (const jsi::JSError &) {
           if (result.value != nullptr) {
             delete result.value;
@@ -2933,7 +2967,7 @@ expo_jsi_error scheduleTask(expo_jsi_runtime_handle runtime,
   try {
     // From this point native owns taskContext. If validation fails, the local
     // RAII wrapper releases it before returning the error to managed code.
-    auto task = makeScheduledTaskContext(callback, taskContext, releaseTaskContext);
+    auto task = makeScheduledTaskContext(runtime, callback, taskContext, releaseTaskContext);
 
     expo_jsi_error error{};
     auto *runtimeHandle = tryRuntimeHandleWithoutAccess(runtime, &error);
@@ -2943,7 +2977,7 @@ expo_jsi_error scheduleTask(expo_jsi_runtime_handle runtime,
 
     auto executor = takeExecutor(*runtimeHandle);
     executor->executeAsync(toRuntimeTaskPriority(priority),
-                           [task](jsi::Runtime &) { task->invoke(); });
+                           [task](jsi::Runtime &jsRuntime) { task->invoke(jsRuntime); });
     return makeOk();
   } catch (const std::exception &ex) {
     return makeError(55, ex.what());
@@ -2982,7 +3016,7 @@ expo_jsi_error executeSync(expo_jsi_runtime_handle runtime,
   try {
     // From this point native owns taskContext. This avoids a double-release
     // when shutdown clears queued sync work and executeSync returns an error.
-    auto task = makeScheduledTaskContext(callback, taskContext, releaseTaskContext);
+    auto task = makeScheduledTaskContext(runtime, callback, taskContext, releaseTaskContext);
 
     expo_jsi_error error{};
     auto *runtimeHandle = tryRuntimeHandleWithoutAccess(runtime, &error);
@@ -2994,7 +3028,7 @@ expo_jsi_error executeSync(expo_jsi_runtime_handle runtime,
       return makeError(58, "Synchronous runtime execution is not supported.");
     }
 
-    executor->executeSync([task](jsi::Runtime &) { task->invoke(); });
+    executor->executeSync([task](jsi::Runtime &jsRuntime) { task->invoke(jsRuntime); });
     return makeOk();
   } catch (const std::exception &ex) {
     return makeError(59, ex.what());
@@ -3102,6 +3136,8 @@ RuntimeLongLivedCounters getRuntimeLongLivedCounters(expo_jsi_runtime_handle run
     state->ownedValues().swept(),
     state->ownedValues().abandoned(),
     state->ownedValues().tracked(),
+    state->lockedAccesses(),
+    state->longLivedObjects().drainVisits(),
   };
 }
 
@@ -3113,6 +3149,8 @@ void resetRuntimeLongLivedCounters(expo_jsi_runtime_handle runtime) noexcept
     state->resetWeakObjectCounters();
     state->resetPromiseCounters();
     state->ownedValues().resetCounters();
+    state->resetLockedAccesses();
+    state->longLivedObjects().resetDrainVisits();
   }
 }
 

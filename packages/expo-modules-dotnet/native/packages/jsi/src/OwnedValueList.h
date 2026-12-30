@@ -1,9 +1,14 @@
 #pragma once
 
 #include <cstdint>
+#include <memory>
 #include <mutex>
 
+#include <jsi/jsi.h>
+
 namespace expo::dotnet {
+
+namespace jsi = facebook::jsi;
 
 class RuntimeState;
 class ValueHandle;
@@ -35,6 +40,9 @@ public:
 
   void link(ValueHandle &handle);
   static void unlinkOnDestroy(ValueHandle &handle) noexcept;
+  // Unlinks a handle whose value moves to a caller. A teardown on another thread
+  // can empty the handle until then, so the value is read with the lock held.
+  static std::unique_ptr<jsi::Value> unlinkAndTake(ValueHandle &handle) noexcept;
   void sweep() noexcept;
   void abandonAll() noexcept;
   uint32_t tracked() const noexcept;

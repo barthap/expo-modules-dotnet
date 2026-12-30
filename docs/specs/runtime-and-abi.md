@@ -349,6 +349,40 @@ A change to this meaning SHALL increase `kApiVersion` and
 - **WHEN** native handles the result
 - **THEN** it SHALL delete the value handle and throw from the message
 
+### Requirement: Callback Results Own Their Value Handle
+
+A result of a host-function callback or of a HostObject getter SHALL carry an
+owned value handle. The bridge SHALL move the JSI value out of that handle into
+JavaScript and SHALL free the handle. It SHALL NOT copy the value, because a copy
+leaves a second reference in the handle, and the bridge must abandon that one
+when the connector became invalid during the call.
+
+When a teardown took the value during the call, the result SHALL be `undefined`.
+
+The bridge owns borrowed handles, such as the `this` handle and the argument
+handles. A result with a borrowed handle SHALL count as a result without a value,
+and the bridge SHALL NOT delete that handle.
+
+#### Scenario: A callback returns a borrowed handle
+- **GIVEN** a callback result carries the `this` handle or an argument handle,
+  with `ok = 1` or `ok = 0`
+- **WHEN** native handles the result
+- **THEN** JavaScript SHALL get an `Error` with the message of the result, or with
+  the fallback message when the result has none
+- **AND** the borrowed handle SHALL stay usable until its call returns
+
+#### Scenario: The connector becomes invalid before the result returns
+- **GIVEN** a callback created its result and the connector became invalid after
+  that, while the runtime state is still active
+- **WHEN** the callback returns the result
+- **THEN** JavaScript SHALL get the value
+- **AND** the counter of abandoned owned values SHALL NOT change
+
+#### Scenario: The runtime ends before the result returns
+- **GIVEN** a callback created an object or string result
+- **WHEN** the runtime is prepared for invalidation before the callback returns
+- **THEN** JavaScript SHALL get `undefined`
+
 ### Requirement: UTF-8 String Contract
 
 The ABI SHALL represent strings as UTF-8 pointer plus byte length and SHALL
@@ -992,6 +1026,72 @@ order of
 - **THEN** the call SHALL complete, fail with an error, or be canceled
 - **AND** it SHALL NOT use a destroyed executor
 - **AND** the managed task context SHALL be released exactly once
+
+### Requirement: Runtime Access Inside A Callback Takes No Lock
+
+An ABI entry that runs inside a callback of its runtime, on the thread of that
+callback, SHALL get and check its runtime access with atomic reads only. It
+SHALL NOT take a lock of the runtime state, of the long-lived collection, or of
+the connector while no release is pending. This applies to these callbacks, which
+are all the callbacks in which JSI or the runtime executor enters managed code
+with a runtime:
+
+- a host function;
+- the property getter, the property setter, and the property-names callback of a
+  HostObject;
+- a scheduled task and a synchronous task.
+
+Each of these callbacks SHALL open an access frame for its runtime state on its
+thread before it does anything else. The frames of a thread nest, also across
+runtimes. An entry SHALL use only a frame of its own runtime state. An entry
+without such a frame SHALL take the locks of the state and the connector.
+
+Both forms SHALL give the same answer. An entry SHALL fail with an error that is
+not a JavaScript exception, and SHALL NOT call JSI, when it starts after the
+runtime state stopped being active or after the connector became invalid. Neither
+form waits for an entry that already runs.
+
+Each connector SHALL give out one shared validity flag, and SHALL write it in the
+critical section that changes the answer of `isRuntimeValid()`. A connector
+without a flag SHALL be rejected when the runtime handle is created.
+
+A release that waits for the runtime SHALL be in a list of pending releases with
+one atomic flag. The next entry with runtime access SHALL drain that list, and
+SHALL look only at the entries that wait.
+
+The creation and the release of an owned non-primitive handle still take the
+process-wide lock of the owned-value lists.
+
+#### Scenario: A host function reads two numbers
+- **GIVEN** no release is pending
+- **WHEN** JavaScript calls a host function that reads two numbers and returns a
+  number
+- **THEN** no ABI entry of the call SHALL take a lock
+
+#### Scenario: Calls nest across two runtimes
+- **GIVEN** a callback of a second runtime runs inside a callback of a first
+  runtime, on one thread
+- **WHEN** managed code calls entries with the handle of each runtime
+- **THEN** each entry SHALL reach the runtime of its own handle
+
+#### Scenario: Another thread calls during a callback
+- **GIVEN** a callback runs on the runtime thread
+- **WHEN** another thread calls an entry of the same runtime
+- **THEN** the entry SHALL use the locked form, and the connector SHALL decide
+  whether that thread has access
+
+#### Scenario: The runtime ends during a callback
+- **GIVEN** a callback runs
+- **WHEN** a teardown starts on the same thread or on another thread
+- **THEN** each entry that the callback starts after that SHALL fail with
+  "Runtime connector is invalid." or "Runtime handle is invalid."
+- **AND** the callback SHALL still return to JavaScript
+
+#### Scenario: A pending release waits during a callback
+- **GIVEN** another thread disposes a promise while a callback runs
+- **WHEN** the callback calls its next entry
+- **THEN** that entry SHALL release the promise once
+- **AND** other long-lived entries SHALL stay
 
 ### Requirement: React Native Adapter Teardown Does Not Enter The Runtime
 
