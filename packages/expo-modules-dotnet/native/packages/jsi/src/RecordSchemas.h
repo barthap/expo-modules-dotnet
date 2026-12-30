@@ -125,8 +125,7 @@ public:
     auto names = std::make_shared<RecordNames>(counters_);
     names->fields.reserve(schema.size());
     for (const auto &field : schema) {
-      names->fields.push_back(
-        {jsi::PropNameID::forUtf8(runtime, field.name), field});
+      names->fields.push_back({jsi::PropNameID::forUtf8(runtime, field.name), field});
       counters_.created.fetch_add(1, std::memory_order_relaxed);
     }
     if (rows_->size() <= schemaId) {
