@@ -23,6 +23,34 @@ public sealed class FieldKindTests
     AssertRange<ulong>();
   }
 
+  // A list of numbers uses these two instead of Decode and Encode, for the numbers that the kind permits.
+  [Fact]
+  public void ACodecOfNumbersConvertsSeveralAsOne()
+  {
+    AssertNumbers<sbyte>(-128, -0.5, 127.9);
+    AssertNumbers<byte>(0, -0.5, 255.9);
+    AssertNumbers<short>(short.MinValue, 1.5, short.MaxValue);
+    AssertNumbers<ushort>(0, 1.5, ushort.MaxValue);
+    AssertNumbers<int>(int.MinValue, 1.5, int.MaxValue);
+    AssertNumbers<uint>(0, 1.5, uint.MaxValue);
+    AssertNumbers<long>(long.MinValue, 1.5, Math.BitDecrement(9223372036854775808.0));
+    AssertNumbers<ulong>(0, 1.5, Math.BitDecrement(18446744073709551616.0));
+    AssertNumbers<double>(double.NaN, -0.0, double.PositiveInfinity, 1e300, 0.1);
+  }
+
+  private static void AssertNumbers<T>(params double[] numbers)
+      where T : struct, INumber<T>
+  {
+    var values = new T[numbers.Length];
+    NumberCodec<T>.DecodeNumbers(numbers, values);
+    Assert.Equal(numbers.Select(T.CreateChecked), values);
+    var back = new double[numbers.Length];
+    NumberCodec<T>.EncodeNumbers(values, back);
+    Assert.Equal(
+        values.Select(static value => BitConverter.DoubleToInt64Bits(double.CreateChecked(value))),
+        back.Select(BitConverter.DoubleToInt64Bits));
+  }
+
   private static void AssertRange<T>()
       where T : struct, INumber<T>, IMinMaxValue<T>
   {

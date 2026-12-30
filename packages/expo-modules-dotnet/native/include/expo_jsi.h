@@ -622,6 +622,39 @@ typedef uint32_t (*expo_jsi_object_write_fields_fn)(expo_jsi_runtime_handle runt
                                                     uint32_t *out_next_field,
                                                     expo_jsi_error *error);
 
+// Arrays of numbers (since ABI version 30). The status is an expo_jsi_fields_status. It is
+// UNAVAILABLE without a callback of this runtime on the stack of this thread, and after the end of
+// the runtime. The caller then uses the entries for one element, and these report what is wrong.
+
+// Reads the elements from `first_index`, in their order, into values[0], values[1] and so on, at
+// most `count`. `out_count` is the number of values.
+//
+// The entry stops after the first element that is not a number in `range`, or not a number when
+// `range` is null. It gives this element in `out_value` as an owned handle, which the caller
+// releases. So the caller can check it before the next element is read. The entry also stops, with
+// a handle, when the runtime ended during the read. Otherwise `out_value` is null and `out_count`
+// is `count`.
+//
+// A failed entry gives no handle. The status is also UNAVAILABLE when `array` is not an object.
+typedef uint32_t (*expo_jsi_array_read_numbers_fn)(expo_jsi_runtime_handle runtime,
+                                                   expo_jsi_value_handle array,
+                                                   uint32_t first_index,
+                                                   const expo_jsi_number_range *range,
+                                                   double *values,
+                                                   uint32_t count,
+                                                   uint32_t *out_count,
+                                                   expo_jsi_value_handle *out_value,
+                                                   expo_jsi_error *error);
+
+// Makes an array of `count` numbers. The caller gets its owned handle. An index setter of a
+// prototype runs once for each element that it is for, in the order of the elements. `out_array` is
+// null with the status OK when such a setter ended the runtime.
+typedef uint32_t (*expo_jsi_array_create_from_numbers_fn)(expo_jsi_runtime_handle runtime,
+                                                          const double *values,
+                                                          uint32_t count,
+                                                          expo_jsi_value_handle *out_array,
+                                                          expo_jsi_error *error);
+
 typedef struct expo_jsi_api {
   uint32_t size;
   uint32_t version;
@@ -688,6 +721,8 @@ typedef struct expo_jsi_api {
   expo_jsi_schema_register_fn schema_register;
   expo_jsi_object_read_fields_fn object_read_fields;
   expo_jsi_object_write_fields_fn object_write_fields;
+  expo_jsi_array_read_numbers_fn array_read_numbers;
+  expo_jsi_array_create_from_numbers_fn array_create_from_numbers;
 } expo_jsi_api;
 
 #ifdef __cplusplus

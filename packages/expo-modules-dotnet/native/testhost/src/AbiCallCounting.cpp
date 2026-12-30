@@ -71,7 +71,9 @@
   X(object_set_external_memory_pressure)                                                           \
   X(schema_register)                                                                               \
   X(object_read_fields)                                                                            \
-  X(object_write_fields)
+  X(object_write_fields)                                                                           \
+  X(array_read_numbers)                                                                            \
+  X(array_create_from_numbers)
 
 namespace expo::dotnet::testhost {
 namespace {

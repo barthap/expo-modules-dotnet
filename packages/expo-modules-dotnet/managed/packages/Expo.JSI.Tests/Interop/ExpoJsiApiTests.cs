@@ -7,9 +7,9 @@ namespace Expo.JSI.Tests.Interop;
 public sealed class ExpoJsiApiTests
 {
   [Fact]
-  public unsafe void AbiVersionAndSizeIncludeTheRecordFieldEntries()
+  public unsafe void AbiVersionAndSizeIncludeTheNumberArrayEntries()
   {
-    Assert.Equal(29u, ExpoJsiApi.ExpectedVersion);
+    Assert.Equal(30u, ExpoJsiApi.ExpectedVersion);
     Assert.Equal((uint)sizeof(ExpoJsiApi), ExpoJsiApi.ExpectedSize);
 
     var truncated = new FakeExpoJsiApi

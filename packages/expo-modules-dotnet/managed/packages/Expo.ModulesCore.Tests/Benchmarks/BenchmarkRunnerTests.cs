@@ -62,15 +62,20 @@ public sealed class BenchmarkRunnerTests
   }
 
   [Fact]
-  public async Task Run_NumbersVersusStrings_DifferOnlyInLinking()
+  public async Task Run_CountsLinkedAndUnlinkedHandlesApart()
   {
     using var host = BenchmarkCases.CreateHost();
 
     var numbers = await BenchmarkRunner.RunAsync(host, Case("array: 100 numbers", BenchmarkDirection.Argument), Small);
     var strings = await BenchmarkRunner.RunAsync(host, Case("array: 100 strings", BenchmarkDirection.Argument), Small);
+    var freeForm = await BenchmarkRunner.RunAsync(
+        host, Case("free-form: list, 100 numbers", BenchmarkDirection.Argument), Small);
 
+    // Each string has a linked handle. The numbers of a typed list have none when one entry reads them,
+    // and the numbers of a free-form list each have an unlinked one.
     Assert.Equal(100, strings.OwnedLinkedPerCall - numbers.OwnedLinkedPerCall);
-    Assert.Equal(100, numbers.OwnedUnlinkedPerCall - strings.OwnedUnlinkedPerCall);
+    Assert.Equal(BoundaryMode.BatchEntries ? 0 : 100, numbers.OwnedUnlinkedPerCall - strings.OwnedUnlinkedPerCall);
+    Assert.InRange(freeForm.OwnedUnlinkedPerCall - strings.OwnedUnlinkedPerCall, 100, 105);
   }
 
   [Fact]

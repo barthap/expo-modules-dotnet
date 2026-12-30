@@ -372,6 +372,26 @@ internal readonly unsafe struct ExpoJsiApi
     ExpoJsiError*,
     ExpoJsiFieldsStatus> ObjectWriteFields;
 
+  private readonly delegate* unmanaged[Cdecl]<
+    ExpoJsiRuntimeHandle,
+    ExpoJsiValueHandle,
+    uint,
+    ExpoJsiNumberRange*,
+    double*,
+    uint,
+    uint*,
+    ExpoJsiValueHandle*,
+    ExpoJsiError*,
+    ExpoJsiFieldsStatus> ArrayReadNumbers;
+
+  private readonly delegate* unmanaged[Cdecl]<
+    ExpoJsiRuntimeHandle,
+    double*,
+    uint,
+    ExpoJsiValueHandle*,
+    ExpoJsiError*,
+    ExpoJsiFieldsStatus> ArrayCreateFromNumbers;
+
   private static readonly UTF8Encoding StrictUtf8 = new(
     encoderShouldEmitUTF8Identifier: false,
     throwOnInvalidBytes: true
@@ -458,6 +478,8 @@ internal readonly unsafe struct ExpoJsiApi
       || this.SchemaRegister is null
       || this.ObjectReadFields is null
       || this.ObjectWriteFields is null
+      || this.ArrayReadNumbers is null
+      || this.ArrayCreateFromNumbers is null
     )
     {
       throw new InvalidOperationException("Expo JSI API table is missing required functions.");
@@ -1125,6 +1147,47 @@ internal readonly unsafe struct ExpoJsiApi
     }
   }
 
+  // A null range accepts each number. `stopped` is the element that ended the read, or 0.
+  public ExpoJsiFieldsStatus ReadArrayNumbers(
+      ExpoJsiRuntimeHandle runtimeHandle,
+      ExpoJsiValueHandle arrayHandle,
+      uint firstIndex,
+      ExpoJsiNumberRange* range,
+      Span<double> values,
+      out uint count,
+      out ExpoJsiValueHandle stopped,
+      out ExpoJsiError error)
+  {
+    count = 0;
+    stopped = 0;
+    error = default;
+    fixed (double* valuesPtr = values)
+    fixed (uint* countPtr = &count)
+    fixed (ExpoJsiValueHandle* stoppedPtr = &stopped)
+    fixed (ExpoJsiError* errorPtr = &error)
+    {
+      return ArrayReadNumbers(
+          runtimeHandle, arrayHandle, firstIndex, range, valuesPtr, (uint)values.Length, countPtr, stoppedPtr, errorPtr);
+    }
+  }
+
+  // The array is 0 with the status OK when a setter ended the runtime.
+  public ExpoJsiFieldsStatus CreateArrayFromNumbers(
+      ExpoJsiRuntimeHandle runtimeHandle,
+      ReadOnlySpan<double> values,
+      out ExpoJsiValueHandle array,
+      out ExpoJsiError error)
+  {
+    array = 0;
+    error = default;
+    fixed (double* valuesPtr = values)
+    fixed (ExpoJsiValueHandle* arrayPtr = &array)
+    fixed (ExpoJsiError* errorPtr = &error)
+    {
+      return ArrayCreateFromNumbers(runtimeHandle, valuesPtr, (uint)values.Length, arrayPtr, errorPtr);
+    }
+  }
+
   public static uint ExpectedSize => (uint)sizeof(ExpoJsiApi);
-  public const uint ExpectedVersion = 29;
+  public const uint ExpectedVersion = 30;
 }

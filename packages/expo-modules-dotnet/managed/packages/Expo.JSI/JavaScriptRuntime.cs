@@ -343,6 +343,43 @@ public sealed unsafe class JavaScriptRuntime
     return new JavaScriptArray(context, result.Value);
   }
 
+  // @ref docs/specs/runtime-and-abi.md "Number Arrays Cross In One Entry"
+  /// <summary>
+  /// Creates an owned JavaScript array of numbers.
+  /// </summary>
+  /// <remarks>
+  /// One native call sets all elements. The array is the same as after
+  /// <see cref="JavaScriptArray.SetValue" /> for one element after the other, which this method uses
+  /// itself when the bridge cannot set several elements. An index setter of <c>Array.prototype</c> or
+  /// <c>Object.prototype</c> runs once for its element, in the order of the elements, but the
+  /// <c>length</c> that it sees is not specified. The returned <see cref="JavaScriptValue" /> must be
+  /// disposed by the caller.
+  /// </remarks>
+  public JavaScriptValue CreateNumberArray(ReadOnlySpan<double> values)
+  {
+    unsafe
+    {
+      JavaScriptBorrowGuard.ThrowIfBorrowed(context);
+      var status = context.Api->CreateArrayFromNumbers(context.RuntimeHandle, values, out var handle, out var error);
+      if (status == ExpoJsiFieldsStatus.Failed)
+      {
+        JsiContext.ThrowNativeError(error, "Failed to create JavaScript array.");
+      }
+      if (handle != 0)
+      {
+        return JavaScriptValue.FromOwnedHandle(context, handle);
+      }
+    }
+    // After a setter that ended the runtime, the first call here reports it.
+    using var array = CreateArray((uint)values.Length);
+    for (var index = 0; index < values.Length; index++)
+    {
+      using var element = CreateNumber(values[index]);
+      array.SetValue((uint)index, element);
+    }
+    return array.AsValue();
+  }
+
   /// <summary>
   /// Creates an owned JavaScript promise capability.
   /// </summary>

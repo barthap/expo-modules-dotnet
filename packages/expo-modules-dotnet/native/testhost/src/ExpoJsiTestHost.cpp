@@ -916,6 +916,43 @@ uint32_t countedWriteFields(expo_jsi_runtime_handle runtime,
   return status;
 }
 
+uint32_t countedReadNumbers(expo_jsi_runtime_handle runtime,
+                            expo_jsi_value_handle array,
+                            uint32_t firstIndex,
+                            const expo_jsi_number_range *range,
+                            double *values,
+                            uint32_t count,
+                            uint32_t *outCount,
+                            expo_jsi_value_handle *outValue,
+                            expo_jsi_error *error)
+{
+  auto *testhost = runtimeFor(runtime);
+  const auto *api = testhost != nullptr ? testhost->innerApi : expo::dotnet::api();
+  const auto status = api->array_read_numbers(
+    runtime, array, firstIndex, range, values, count, outCount, outValue, error);
+  countFieldsError(testhost, error);
+  if (status == EXPO_JSI_FIELDS_OK) {
+    countCreatedValue(testhost, expo_jsi_value_result{1, *outValue, makeOk()});
+  }
+  return status;
+}
+
+uint32_t countedCreateArrayFromNumbers(expo_jsi_runtime_handle runtime,
+                                       const double *values,
+                                       uint32_t count,
+                                       expo_jsi_value_handle *outArray,
+                                       expo_jsi_error *error)
+{
+  auto *testhost = runtimeFor(runtime);
+  const auto *api = testhost != nullptr ? testhost->innerApi : expo::dotnet::api();
+  const auto status = api->array_create_from_numbers(runtime, values, count, outArray, error);
+  countFieldsError(testhost, error);
+  if (status == EXPO_JSI_FIELDS_OK) {
+    countCreatedValue(testhost, expo_jsi_value_result{1, *outArray, makeOk()});
+  }
+  return status;
+}
+
 // @ref docs/specs/hermes-testhost.md "No-Batch Entries Test Switch"
 uint32_t unavailableReadFields(expo_jsi_runtime_handle,
                                expo_jsi_value_handle,
@@ -943,6 +980,25 @@ uint32_t unavailableWriteFields(expo_jsi_runtime_handle,
   return EXPO_JSI_FIELDS_UNAVAILABLE;
 }
 
+uint32_t unavailableReadNumbers(expo_jsi_runtime_handle,
+                                expo_jsi_value_handle,
+                                uint32_t,
+                                const expo_jsi_number_range *,
+                                double *,
+                                uint32_t,
+                                uint32_t *,
+                                expo_jsi_value_handle *,
+                                expo_jsi_error *)
+{
+  return EXPO_JSI_FIELDS_UNAVAILABLE;
+}
+
+uint32_t unavailableCreateArrayFromNumbers(
+  expo_jsi_runtime_handle, const double *, uint32_t, expo_jsi_value_handle *, expo_jsi_error *)
+{
+  return EXPO_JSI_FIELDS_UNAVAILABLE;
+}
+
 bool batchEntriesAreOff()
 {
   const auto *value = std::getenv("EXPO_JSI_TESTHOST_NO_BATCH_ENTRIES");
@@ -953,6 +1009,9 @@ void setBatchEntries(expo_jsi_testhost_runtime_t &runtime, bool available)
 {
   runtime.countedApi.object_read_fields = available ? countedReadFields : unavailableReadFields;
   runtime.countedApi.object_write_fields = available ? countedWriteFields : unavailableWriteFields;
+  runtime.countedApi.array_read_numbers = available ? countedReadNumbers : unavailableReadNumbers;
+  runtime.countedApi.array_create_from_numbers =
+    available ? countedCreateArrayFromNumbers : unavailableCreateArrayFromNumbers;
 }
 
 const expo_jsi_api *makeCountedApi(expo_jsi_testhost_runtime_t &runtime)

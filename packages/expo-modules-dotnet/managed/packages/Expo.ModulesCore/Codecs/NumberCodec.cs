@@ -1,4 +1,5 @@
 using System.Numerics;
+using System.Runtime.InteropServices;
 using Expo.JSI;
 
 namespace Expo.ModulesCore.Codecs;
@@ -71,4 +72,30 @@ public readonly struct NumberCodec<T> : IJavaScriptCodec<T>
 
   public static JavaScriptResult EncodeResult(T value, JavaScriptRuntime runtime, DotnetRuntimeContext context) =>
       JavaScriptResult.FromNumber(double.CreateChecked(value));
+
+  public static void DecodeNumbers(ReadOnlySpan<double> numbers, Span<T> values)
+  {
+    if (typeof(T) == typeof(double))
+    {
+      numbers.CopyTo(MemoryMarshal.Cast<T, double>(values));
+      return;
+    }
+    for (var index = 0; index < numbers.Length; index++)
+    {
+      values[index] = T.CreateChecked(numbers[index]);
+    }
+  }
+
+  public static void EncodeNumbers(ReadOnlySpan<T> values, Span<double> numbers)
+  {
+    if (typeof(T) == typeof(double))
+    {
+      MemoryMarshal.Cast<T, double>(values).CopyTo(numbers);
+      return;
+    }
+    for (var index = 0; index < values.Length; index++)
+    {
+      numbers[index] = double.CreateChecked(values[index]);
+    }
+  }
 }

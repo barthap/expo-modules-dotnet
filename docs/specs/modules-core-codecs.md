@@ -54,6 +54,10 @@ have the kind `Value`. A nullable codec SHALL use the `FieldKind` of its child a
 add both flags. A codec SHALL have a plain `FieldKind` only when it overrides
 `DecodeArgument`.
 
+`JavaScriptArrayCodec` uses the `FieldKind` of its element codec too. A codec whose
+`FieldKind` permits numbers and nothing else SHALL also override `DecodeNumbers` and
+`EncodeNumbers`. They convert several numbers with the results of `Decode` and `Encode`.
+
 #### Scenario: Numbers that the type cannot hold
 - **GIVEN** a `byte` parameter
 - **WHEN** JavaScript passes `NaN`, `-0.5`, `255.5`, `256`, or `2 ** 63`

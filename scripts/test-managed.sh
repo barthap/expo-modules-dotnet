@@ -33,8 +33,9 @@ Builds the Hermes-backed native JSI testhost and runs managed test projects.
 --all-value-slots builds the modules of the test projects so that each argument and each result
 crosses as a JavaScript value, which runs the code for values without a plain form.
 
---no-batch-entries runs the tests with a bridge that cannot read or write several record fields in
-one call, which runs the code that reads and writes each property. Both switches can be combined.
+--no-batch-entries runs the tests with a bridge that cannot read or write several record fields or
+numbers of an array in one call, which runs the code that reads and writes each property and element.
+Both switches can be combined.
 
 Environment:
   CONFIGURATION           .NET configuration. Default: Debug

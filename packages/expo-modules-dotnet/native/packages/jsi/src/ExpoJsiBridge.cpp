@@ -200,7 +200,7 @@ std::optional<uint64_t> registerLongLivedObject(
   return runtime->stateRef().longLivedObjects().tryAdd(std::move(object));
 }
 
-constexpr uint32_t kApiVersion = 29;
+constexpr uint32_t kApiVersion = 30;
 
 struct ErrorResultBuffer {
   explicit ErrorResultBuffer(std::string value)
@@ -3457,6 +3457,178 @@ uint32_t writeFields(expo_jsi_runtime_handle runtime,
   return EXPO_JSI_FIELDS_FAILED;
 }
 
+// @ref docs/specs/runtime-and-abi.md "Number Arrays Cross In One Entry"
+uint32_t readNumbers(expo_jsi_runtime_handle runtime,
+                     expo_jsi_value_handle array,
+                     uint32_t first_index,
+                     const expo_jsi_number_range *range,
+                     double *values,
+                     uint32_t count,
+                     uint32_t *out_count,
+                     expo_jsi_value_handle *out_value,
+                     expo_jsi_error *error)
+{
+  if (runtime == nullptr || array == nullptr) {
+    return EXPO_JSI_FIELDS_UNAVAILABLE;
+  }
+  auto &state = runtime->stateRef();
+  auto *active = state.tryRuntimeInCallback();
+  if (active == nullptr) {
+    return EXPO_JSI_FIELDS_UNAVAILABLE;
+  }
+  if (values == nullptr || out_count == nullptr || out_value == nullptr) {
+    writeError(error, 201, "Number array output is null.");
+    return EXPO_JSI_FIELDS_FAILED;
+  }
+  if (count > std::numeric_limits<uint32_t>::max() - first_index) {
+    writeError(error, 202, "Number array range is invalid.");
+    return EXPO_JSI_FIELDS_FAILED;
+  }
+
+  try {
+    auto &jsRuntime = *active;
+    const auto &source = array->value();
+    if (!source.isObject()) {
+      return EXPO_JSI_FIELDS_UNAVAILABLE;
+    }
+    // A getter can release the handle of the caller, but not this reference.
+    auto jsObject = source.getObject(jsRuntime);
+    if (!jsObject.isArray(jsRuntime)) {
+      throw std::invalid_argument("Value is not an array.");
+    }
+    const auto jsArray = std::move(jsObject).getArray(jsRuntime);
+    for (uint32_t index = 0; index < count; ++index) {
+      // Again for each element, as arrayGetValueAtIndex() does, because a getter can revoke a
+      // proxy.
+      if (index > 0 && !jsArray.isArray(jsRuntime)) {
+        throw std::invalid_argument("Value is not an array.");
+      }
+      auto value = jsArray.getValueAtIndex(jsRuntime, first_index + index);
+      // Managed code must check each other element before the next one is read. After the end of
+      // the runtime it must check each element, because its check then fails.
+      // @ref docs/specs/modules-core-nullable-and-collection-codecs.md "Number Lists Cross In One Call"
+      if (!state.tryAccessInCallback(jsRuntime) || !value.isNumber() ||
+          (range != nullptr && !isInRange(value.getNumber(), *range))) {
+        *out_value = expo::dotnet::ValueHandle::owned(state, std::move(value)).release();
+        *out_count = index;
+        return EXPO_JSI_FIELDS_OK;
+      }
+      values[index] = value.getNumber();
+    }
+    *out_value = nullptr;
+    *out_count = count;
+    return EXPO_JSI_FIELDS_OK;
+  } catch (const jsi::JSError &ex) {
+    writeError(
+      error, EXPO_JSI_ERROR_JAVASCRIPT_EXCEPTION, javaScriptExceptionMessage(runtime, ex).c_str());
+  } catch (const std::exception &ex) {
+    // The codes of arrayGetValueAtIndex().
+    writeError(error, 80, ex.what());
+  } catch (...) {
+    writeError(error, 81, "Unknown native exception while reading array value.");
+  }
+  return EXPO_JSI_FIELDS_FAILED;
+}
+
+// Array::push takes several elements in one engine call. The JSI of React Native 0.81 does not have
+// it.
+template <typename Array>
+concept HasPush = requires(Array array, jsi::Runtime &runtime, const jsi::Value *elements) {
+  array.push(runtime, elements, size_t{1});
+};
+
+// Adds the numbers to an empty array. Gives false when the runtime ended.
+template <HasPush Array>
+bool addNumbers(expo::dotnet::RuntimeState &state,
+                jsi::Runtime &runtime,
+                Array &array,
+                const double *values,
+                uint32_t count)
+{
+  constexpr uint32_t kPartSize = 64;
+  std::array<jsi::Value, kPartSize> part;
+  // Only these exact types select the `push` of several elements. Others are elements themselves.
+  const jsi::Value *elements = part.data();
+  for (uint32_t done = 0; done < count;) {
+    const size_t size = std::min(kPartSize, count - done);
+    for (size_t index = 0; index < size; ++index) {
+      part[index] = jsi::Value(values[done + index]);
+    }
+    array.push(runtime, elements, size);
+    // JavaScript runs in a `push` only in an index setter of a prototype. It can end the runtime.
+    if (!state.tryAccessInCallback(runtime)) {
+      return false;
+    }
+    done += static_cast<uint32_t>(size);
+    // Such a setter can also leave out the last element, and the next `push` starts at `length`.
+    if (array.length(runtime) != done) {
+      array.setProperty(runtime, "length", jsi::Value(static_cast<double>(done)));
+    }
+  }
+  return true;
+}
+
+template <typename Array>
+bool addNumbers(expo::dotnet::RuntimeState &state,
+                jsi::Runtime &runtime,
+                Array &array,
+                const double *values,
+                uint32_t count)
+{
+  // setValueAtIndex() accepts only an index below the length.
+  array.setProperty(runtime, "length", jsi::Value(static_cast<double>(count)));
+  for (uint32_t index = 0; index < count; ++index) {
+    array.setValueAtIndex(runtime, index, jsi::Value(values[index]));
+    if (!state.tryAccessInCallback(runtime)) {
+      return false;
+    }
+  }
+  return true;
+}
+
+// @ref docs/specs/runtime-and-abi.md "Number Arrays Cross In One Entry"
+uint32_t createArrayFromNumbers(expo_jsi_runtime_handle runtime,
+                                const double *values,
+                                uint32_t count,
+                                expo_jsi_value_handle *out_array,
+                                expo_jsi_error *error)
+{
+  if (runtime == nullptr) {
+    return EXPO_JSI_FIELDS_UNAVAILABLE;
+  }
+  auto &state = runtime->stateRef();
+  auto *active = state.tryRuntimeInCallback();
+  if (active == nullptr) {
+    return EXPO_JSI_FIELDS_UNAVAILABLE;
+  }
+  if (out_array == nullptr || (values == nullptr && count > 0)) {
+    writeError(error, 201, "Number array output is null.");
+    return EXPO_JSI_FIELDS_FAILED;
+  }
+
+  // The codes of createArray(), then of arraySetValueAtIndex().
+  int32_t exceptionCode = 63;
+  int32_t unknownCode = 64;
+  try {
+    auto &jsRuntime = *active;
+    auto array = jsi::Array(jsRuntime, 0);
+    // Before the first element, because no handle can be made after a setter ended the runtime.
+    auto handle = expo::dotnet::ValueHandle::owned(state, jsi::Value(jsRuntime, array));
+    exceptionCode = 85;
+    unknownCode = 86;
+    *out_array = addNumbers(state, jsRuntime, array, values, count) ? handle.release() : nullptr;
+    return EXPO_JSI_FIELDS_OK;
+  } catch (const jsi::JSError &ex) {
+    writeError(
+      error, EXPO_JSI_ERROR_JAVASCRIPT_EXCEPTION, javaScriptExceptionMessage(runtime, ex).c_str());
+  } catch (const std::exception &ex) {
+    writeError(error, exceptionCode, ex.what());
+  } catch (...) {
+    writeError(error, unknownCode, "Unknown native exception while creating a number array.");
+  }
+  return EXPO_JSI_FIELDS_FAILED;
+}
+
 void releaseValue(expo_jsi_runtime_handle, expo_jsi_value_handle value)
 {
   auto *valueHandle = value;
@@ -3640,6 +3812,8 @@ const expo_jsi_api kApi{
   registerSchema,
   readFields,
   writeFields,
+  readNumbers,
+  createArrayFromNumbers,
 };
 
 } // namespace

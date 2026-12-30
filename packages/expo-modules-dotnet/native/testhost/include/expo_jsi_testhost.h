@@ -174,9 +174,9 @@ EXPO_JSI_TESTHOST_EXPORT void expo_jsi_testhost_destroy_connector(
 // Runs `hook` before and after each read of a value from a handle, in each runtime of the
 // process. Null stops it.
 EXPO_JSI_TESTHOST_EXPORT void expo_jsi_testhost_set_value_read_hook(void (*hook)(void));
-// Makes the entries that read and write several record fields available, or makes them return
-// EXPO_JSI_FIELDS_UNAVAILABLE. A new runtime has them, unless the environment variable
-// EXPO_JSI_TESTHOST_NO_BATCH_ENTRIES is "1".
+// Makes the entries that read and write several record fields or numbers of an array available, or
+// makes them return EXPO_JSI_FIELDS_UNAVAILABLE. A new runtime has them, unless the environment
+// variable EXPO_JSI_TESTHOST_NO_BATCH_ENTRIES is "1".
 EXPO_JSI_TESTHOST_EXPORT void expo_jsi_testhost_set_batch_entries(
   expo_jsi_testhost_runtime_handle testhost_runtime, uint8_t available);
 // Makes the property names of a schema, ends and destroys the runtime and then the bridge state,

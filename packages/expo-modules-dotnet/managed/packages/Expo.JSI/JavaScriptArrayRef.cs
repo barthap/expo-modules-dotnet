@@ -68,7 +68,7 @@ public readonly ref struct JavaScriptArrayRef
   public JavaScriptValue RetainAsValue() =>
     JavaScriptValue.FromOwnedHandle(Inner.Context, Inner.AsValue());
 
-  private JavaScriptArrayInner Inner
+  internal JavaScriptArrayInner Inner
   {
     get
     {

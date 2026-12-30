@@ -502,6 +502,77 @@ API tables.
 - **THEN** the second getter SHALL NOT run
 - **AND** the read SHALL fail with "Runtime connector is invalid."
 
+### Requirement: Number Arrays Cross In One Entry
+
+`array_read_numbers` SHALL read the elements of an array from a given index, in
+their order, into a buffer of `double`s of the caller. It SHALL stop after the first
+element that is not a number in the given `expo_jsi_number_range`, or not a number
+when there is no range. It gives this element as an owned handle, so managed code
+checks it before the next element is read. When the runtime ended during a read, the
+entry SHALL stop too, and SHALL give also a number as a handle. Its check in managed
+code then fails. The bridge SHALL make no type error for an element.
+
+`array_create_from_numbers` SHALL make an array of the given numbers and give its
+owned handle. An index setter of `Array.prototype` or `Object.prototype` SHALL run
+once for its element, in the order of the elements, with the value of the element.
+The array SHALL have its full length also when such a setter leaves its element out.
+When a setter ended the runtime, the handle is null and the status is
+`EXPO_JSI_FIELDS_OK`. No element after the current part is then set.
+
+The entry adds the elements with `Array.prototype.push` of the engine, in parts of 64
+elements, because one engine call for 64 elements is much faster than 64 calls. This
+has one accepted difference from an assignment to each index of an array that already
+has its length: a setter can see another `length`. When a setter changes the length or
+ends the runtime, the outcome is not specified, but it SHALL be safe.
+
+Both entries are host-owned handle surface: only the engine can read or make a
+JavaScript array. They need a callback of the runtime on the stack of the thread. They
+SHALL do nothing and give the status `EXPO_JSI_FIELDS_UNAVAILABLE` without such a
+callback, after the end of the runtime, and for a read of a value that is not an
+object. Managed code SHALL then use the entries for one element.
+
+`JavaScriptNumberReader` reads with the first entry. It SHALL accept only a
+`JavaScriptFieldKind` that permits numbers and nothing else.
+`JavaScriptRuntime.CreateNumberArray` uses the second entry. Without it, it SHALL set
+one element after the other.
+
+A failed entry SHALL give no handle. An exception of a getter or a setter SHALL have
+the code `EXPO_JSI_ERROR_JAVASCRIPT_EXCEPTION`.
+
+**Implementation note**: the JSI of React Native 0.81 has no `jsi::Array::push`. The
+bridge then sets each index of an array that has its length. The other failures have the
+codes of the entries for one element: 80 and 81 for a read, 63 and 64 for the new array,
+85 and 86 for a set. The codes 201 and 202 are a null output and a wrong range of
+elements.
+
+#### Scenario: An array of numbers
+- **GIVEN** an array of 100 numbers
+- **WHEN** managed code reads it inside a host function
+- **THEN** one entry SHALL give all numbers and create no value handle
+
+#### Scenario: An element is not a number
+- **GIVEN** the array `[1, 'x', 3]`
+- **WHEN** managed code reads it
+- **THEN** the entry SHALL give one number and a handle of the string
+- **AND** the element at index 2 SHALL NOT be read
+
+#### Scenario: An element is outside of the range
+- **GIVEN** a read with the range from `0` to `256`
+- **WHEN** an element is `-1`, `256`, or `NaN`
+- **THEN** the entry SHALL give a handle of it and read no later element
+- **AND** `-0.5` and `255.9` SHALL arrive in the buffer
+
+#### Scenario: A prototype has an index setter
+- **GIVEN** a setter for index 64 on `Array.prototype`
+- **WHEN** managed code makes an array of 100 numbers
+- **THEN** the setter SHALL run once, with the element of index 64
+- **AND** the array SHALL have the length 100
+
+#### Scenario: No callback runs
+- **GIVEN** no callback of the runtime on the stack of the thread
+- **WHEN** managed code calls one of the entries
+- **THEN** the entry SHALL do nothing and give `EXPO_JSI_FIELDS_UNAVAILABLE`
+
 ### Requirement: Host-Function Results Can Carry A Thrown Value
 
 A host-function callback (`expo_jsi_host_function_callback_fn`) that returns

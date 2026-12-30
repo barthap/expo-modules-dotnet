@@ -138,10 +138,11 @@ app or on an authored module package.
 
 `scripts/test-managed.sh --no-batch-entries` and `scripts/test-managed.ps1
 -NoBatchEntries` SHALL set the environment variable
-`EXPO_JSI_TESTHOST_NO_BATCH_ENTRIES` to `1`. With it, `object_read_fields` and
-`object_write_fields` of the testhost SHALL do nothing and give the status
-`EXPO_JSI_FIELDS_UNAVAILABLE`. So managed code uses its production path for a bridge
-that cannot read or set several properties. The testhost SHALL also offer a control
+`EXPO_JSI_TESTHOST_NO_BATCH_ENTRIES` to `1`. With it, `object_read_fields`,
+`object_write_fields`, `array_read_numbers`, and `array_create_from_numbers` of the
+testhost SHALL do nothing and give the status `EXPO_JSI_FIELDS_UNAVAILABLE`. So managed
+code uses its production path for a bridge that cannot read or set several properties
+or elements. The testhost SHALL also offer a control
 that selects this for one runtime, so a test can compare both paths.
 
 The suite SHALL pass with and without the switch, with the same JavaScript results

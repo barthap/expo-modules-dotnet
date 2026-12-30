@@ -20,7 +20,7 @@ public sealed class JavaScriptArray : IJavaScriptValueRepresentable, IDisposable
     this.handle = handle;
   }
 
-  private JavaScriptArrayInner Inner
+  internal JavaScriptArrayInner Inner
   {
     get
     {

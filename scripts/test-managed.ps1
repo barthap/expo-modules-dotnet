@@ -10,7 +10,7 @@ param(
   [string[]]$Project = @(),
   # Each argument and each result of the modules in the test projects crosses as a JavaScript value.
   [switch]$AllValueSlots,
-  # The bridge cannot read or write several record fields in one call.
+  # The bridge cannot read or write several record fields or numbers of an array in one call.
   [switch]$NoBatchEntries,
   [Parameter(ValueFromRemainingArguments = $true)]
   [string[]]$DotNetTestArgs = @()

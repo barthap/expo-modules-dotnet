@@ -43,13 +43,25 @@ public interface IJavaScriptCodec<T>
       throw new NotSupportedException($"A codec of {typeof(T)} with a plain slot kind must implement EncodeResult.");
 
   // @ref docs/specs/modules-core-codecs.md "Codecs For Plain Values Use Slots"
-  /// <summary>How a record field of this codec crosses the native boundary.</summary>
+  /// <summary>How a record field or a list element of this codec crosses the native boundary.</summary>
   /// <remarks>
   /// The kind promises that <see cref="DecodeArgument"/> accepts each value that the kind permits,
   /// because the getter of the next field can run before the decode. A codec that rejects some values
   /// of its <see cref="SlotKind"/> keeps the default, or gives the range of the numbers that it accepts.
+  /// A codec whose kind permits only numbers also implements <see cref="DecodeNumbers"/> and
+  /// <see cref="EncodeNumbers"/>, because a list of its values crosses in one native call.
   /// </remarks>
   static virtual JavaScriptFieldKind FieldKind => JavaScriptSlotKind.Value;
+
+  /// <summary>Decodes numbers that <see cref="FieldKind"/> permits, as <c>Decode</c> does for each.</summary>
+  /// <remarks><paramref name="values"/> has the length of <paramref name="numbers"/>.</remarks>
+  static virtual void DecodeNumbers(ReadOnlySpan<double> numbers, Span<T> values) =>
+      throw new NotSupportedException($"A codec of {typeof(T)} with the field kind Number must implement DecodeNumbers.");
+
+  /// <summary>Gives the JavaScript number of each value, as <c>Encode</c> does.</summary>
+  /// <remarks><paramref name="numbers"/> has the length of <paramref name="values"/>.</remarks>
+  static virtual void EncodeNumbers(ReadOnlySpan<T> values, Span<double> numbers) =>
+      throw new NotSupportedException($"A codec of {typeof(T)} with the field kind Number must implement EncodeNumbers.");
 
   /// <summary>Releases every JavaScript-backed leaf that <paramref name="value"/> owns.</summary>
   /// <remarks>
