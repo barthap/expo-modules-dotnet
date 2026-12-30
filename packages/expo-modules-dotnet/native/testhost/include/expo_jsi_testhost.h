@@ -51,6 +51,8 @@ typedef struct expo_jsi_testhost_counters {
   uint32_t borrowed_values_created;
   uint32_t external_memory_pressure_calls;
   uint64_t external_memory_pressure_last_amount;
+  // Calls of API table entries while ABI call counting was on.
+  uint32_t abi_calls;
 } expo_jsi_testhost_counters;
 
 typedef struct expo_jsi_testhost_react_native_report {
@@ -104,6 +106,11 @@ expo_jsi_testhost_get_counters(expo_jsi_testhost_runtime_handle testhost_runtime
 
 EXPO_JSI_TESTHOST_EXPORT void expo_jsi_testhost_reset_counters(
   expo_jsi_testhost_runtime_handle testhost_runtime);
+
+// Turns the counting of API table calls on or off for this runtime. Call it only while the runtime
+// is idle. Resetting the counters clears the count.
+EXPO_JSI_TESTHOST_EXPORT void expo_jsi_testhost_set_abi_call_counting(
+  expo_jsi_testhost_runtime_handle testhost_runtime, uint8_t enabled);
 
 EXPO_JSI_TESTHOST_EXPORT void expo_jsi_testhost_drain_tasks(
   expo_jsi_testhost_runtime_handle testhost_runtime);

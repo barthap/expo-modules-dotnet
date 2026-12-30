@@ -12,6 +12,7 @@
 #include <string>
 #include <unordered_map>
 
+#include "AbiCallCounting.h"
 #include "BenchmarkControls.h"
 #include "ExpoJsiBridge.h"
 #include "ExpoJsiBridgeTestHooks.h"
@@ -891,6 +892,7 @@ const expo_jsi_api *makeCountedApi(expo_jsi_testhost_runtime_t &runtime)
   runtime.countedApi.mutable_buffer_as_value = countedMutableBufferAsValue;
   runtime.countedApi.weak_object_lock = countedWeakObjectLock;
   runtime.countedApi.object_set_external_memory_pressure = countedSetExternalMemoryPressure;
+  expo::dotnet::testhost::wrapCopiedAbiEntries(runtime.countedApi);
   return &runtime.countedApi;
 }
 
@@ -1153,6 +1155,7 @@ extern "C" expo_jsi_testhost_counters expo_jsi_testhost_get_counters(
   auto counters = testhost->counters;
   counters.released_task_contexts = testhost->releasedTaskContexts;
   counters.sync_execute_calls = testhost->syncExecuteCalls;
+  counters.abi_calls = expo::dotnet::testhost::abiCallCount();
   if (testhost->runtime != nullptr) {
     auto longLived = expo::dotnet::getRuntimeLongLivedCounters(testhost->runtime);
     counters.long_lived_array_buffers_released = longLived.arrayBuffersReleased;
@@ -1176,7 +1179,22 @@ extern "C" void expo_jsi_testhost_reset_counters(expo_jsi_testhost_runtime_handl
     testhost->counters = expo_jsi_testhost_counters{};
     testhost->releasedTaskContexts = 0;
     testhost->syncExecuteCalls = 0;
+    expo::dotnet::testhost::resetAbiCallCount();
     expo::dotnet::resetRuntimeLongLivedCounters(testhost->runtime);
+  }
+}
+
+extern "C" void expo_jsi_testhost_set_abi_call_counting(
+  expo_jsi_testhost_runtime_handle testhostRuntime, uint8_t enabled)
+{
+  auto *testhost = static_cast<expo_jsi_testhost_runtime_t *>(testhostRuntime);
+  if (testhost == nullptr) {
+    return;
+  }
+  if (enabled != 0) {
+    expo::dotnet::testhost::startAbiCallCounting(testhost->countedApi);
+  } else {
+    expo::dotnet::testhost::stopAbiCallCounting(testhost->countedApi);
   }
 }
 

@@ -125,6 +125,15 @@ machine. The benchmark project SHALL run with tiered compilation off, so every
 sample runs fully optimized code. The test runners SHALL build the benchmark
 project, because `Expo.ModulesCore.Tests` references it, and SHALL NOT run it.
 
+Each runner SHALL also offer a NativeAOT lane, `--aot` in the sh script and
+`-Aot` in the PowerShell script. That lane SHALL publish the benchmark program
+itself as NativeAOT and run the binary against the same testhost, so both lanes
+run the same cases. A case that cannot run in one lane SHALL be listed with its
+reason. The NativeAOT setting SHALL belong to the benchmark project, not to a
+global `PublishAot` property. The header SHALL name the code generator, `RyuJIT`
+or `NativeAOT`, and a NativeAOT header SHALL say that the JIT settings do not
+apply.
+
 Before each timed sample the benchmark SHALL collect garbage in .NET and in
 Hermes and wait until the testhost executor is idle, so deferred work of one
 sample does not land in the next sample or in a control row. A set of samples
@@ -168,7 +177,14 @@ Reasons to keep these as they are:
 - **GIVEN** a developer runs a benchmark runner
 - **WHEN** the run completes
 - **THEN** it SHALL print one row per case with time, managed bytes, handle
-  counts, the native control, and the bridge cost
+  counts, ABI calls, the native control, and the bridge cost
+
+#### Scenario: A developer runs the NativeAOT lane
+
+- **GIVEN** a developer runs a benchmark runner with its NativeAOT option
+- **WHEN** the run completes
+- **THEN** the header SHALL name NativeAOT
+- **AND** the table SHALL have the same cases as the JIT lane
 
 #### Scenario: A sample set is noisy
 
@@ -570,6 +586,31 @@ that the entry reaches Hermes.
 - **WHEN** the test requests collection and waits for the executor to become
   idle
 - **THEN** the external byte count SHALL be `B`
+
+### Requirement: ABI Call Counter
+
+The testhost SHALL report how many times managed code called an entry of the API
+table while counting was on. It SHALL offer a test-only export that turns the
+counting on and off for one runtime while that runtime is idle, and resetting the
+counters SHALL clear the count. The counter SHALL cover every entry of
+`expo_jsi_api`, and the testhost SHALL fail to compile when an entry is missing.
+While counting is off, the entries that managed code calls through the live table
+SHALL be the ones without the counting wrapper. An entry that managed code calls
+through its own copy of the table MAY keep a wrapper that counts only while
+counting is on. The benchmark SHALL turn counting on only for its count passes,
+never for a timed sample. The production bridge SHALL NOT count calls.
+
+Reason to keep next to the requirement: a change to the call path is often a
+change of the number of ABI calls, and the time alone does not show it. One
+typed wrapper per entry is needed, which C++ templates generate and managed code
+cannot without a hand-written function per signature.
+
+#### Scenario: A record argument is counted
+
+- **GIVEN** a benchmark case passes a record with four fields
+- **WHEN** the benchmark counts it
+- **THEN** its ABI call count SHALL be at least four above the count of a call
+  with no argument
 
 ### Requirement: Native Benchmark Controls
 

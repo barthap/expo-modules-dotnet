@@ -54,6 +54,15 @@ public sealed class HermesTestRuntime : IDisposable
     NativeTestHost.ResetCounters(GetTestHostRuntime());
   }
 
+  /// <summary>
+  /// Counts the calls of API table entries into <see cref="Counters" /> while on. Change it only while
+  /// the runtime is idle.
+  /// </summary>
+  internal void SetAbiCallCounting(bool enabled)
+  {
+    NativeTestHost.SetAbiCallCounting(GetTestHostRuntime(), enabled);
+  }
+
   internal void CollectGarbageForTesting()
   {
     NativeTestHost.CollectGarbageForTesting(GetTestHostRuntime());

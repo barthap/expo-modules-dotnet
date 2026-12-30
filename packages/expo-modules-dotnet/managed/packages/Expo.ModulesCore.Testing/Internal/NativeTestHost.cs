@@ -15,6 +15,7 @@ internal static unsafe class NativeTestHost
     evaluateScript;
   private static delegate* unmanaged[Cdecl]<nint, Counters> getCounters;
   private static delegate* unmanaged[Cdecl]<nint, void> resetCounters;
+  private static delegate* unmanaged[Cdecl]<nint, byte, void> setAbiCallCounting;
   private static delegate* unmanaged[Cdecl]<nint, void> drainTasks;
   private static delegate* unmanaged[Cdecl]<nint, ExpoJsiError> waitUntilIdle;
   private static delegate* unmanaged[Cdecl]<nint, ExpoJsiError> collectGarbage;
@@ -77,6 +78,7 @@ internal static unsafe class NativeTestHost
     public readonly uint BorrowedValuesCreated;
     public readonly uint ExternalMemoryPressureCalls;
     public readonly ulong ExternalMemoryPressureLastAmount;
+    public readonly uint AbiCalls;
   }
 
   internal static CreateResult CreateRuntime()
@@ -128,6 +130,12 @@ internal static unsafe class NativeTestHost
   {
     EnsureLoaded();
     resetCounters(testHostRuntime);
+  }
+
+  internal static void SetAbiCallCounting(nint testHostRuntime, bool enabled)
+  {
+    EnsureLoaded();
+    setAbiCallCounting(testHostRuntime, enabled ? (byte)1 : (byte)0);
   }
 
   internal static void DrainTasks(nint testHostRuntime)
@@ -282,6 +290,11 @@ internal static unsafe class NativeTestHost
       (delegate* unmanaged[Cdecl]<nint, void>)LoadExport(
           library,
           "expo_jsi_testhost_reset_counters"
+      );
+    setAbiCallCounting =
+      (delegate* unmanaged[Cdecl]<nint, byte, void>)LoadExport(
+          library,
+          "expo_jsi_testhost_set_abi_call_counting"
       );
     drainTasks =
       (delegate* unmanaged[Cdecl]<nint, void>)LoadExport(

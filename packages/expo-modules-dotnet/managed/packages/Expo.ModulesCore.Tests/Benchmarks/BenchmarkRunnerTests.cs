@@ -136,6 +136,58 @@ public sealed class BenchmarkRunnerTests
     Assert.Equal(0, row.OwnedLinkedPerCall);
     Assert.Equal(0, row.OwnedUnlinkedPerCall);
     Assert.Equal(0, row.BorrowedPerCall);
+    Assert.Equal(0, row.AbiCallsPerCall);
+  }
+
+  // A record argument reads each field through the ABI, so it makes at least one call per field more
+  // than a call with no argument. A count that misses entries of the table would hide this.
+  [Fact]
+  public async Task Run_RecordArgument_CountsAtLeastOneAbiCallPerField()
+  {
+    using var host = BenchmarkCases.CreateHost();
+
+    var empty = await BenchmarkRunner.RunAsync(host, Case("function: no arguments", BenchmarkDirection.None), Small);
+    var record = await BenchmarkRunner.RunAsync(host, Case("record: 4 fields", BenchmarkDirection.Argument), Small);
+
+    Assert.Equal(Math.Round(record.AbiCallsPerCall), record.AbiCallsPerCall);
+    Assert.True(
+        record.AbiCallsPerCall - empty.AbiCallsPerCall >= 4,
+        $"abi calls: {empty.AbiCallsPerCall} with no argument, {record.AbiCallsPerCall} with a record");
+  }
+
+  // The managed side calls the buffer entries through its own copy of the table. A count that swaps
+  // only the live table would miss every allocation of native buffer memory.
+  [Fact]
+  public void AbiCallCounting_CountsTheEntriesThatManagedCodeCopies()
+  {
+    using var host = BenchmarkCases.CreateHost();
+    host.TestRuntime.ResetCounters();
+    host.TestRuntime.SetAbiCallCounting(true);
+    try
+    {
+      using (ArrayBuffer.Allocate(8))
+      {
+      }
+
+      Assert.True(host.TestRuntime.Counters.AbiCalls >= 2, $"abi calls: {host.TestRuntime.Counters.AbiCalls}");
+    }
+    finally
+    {
+      host.TestRuntime.SetAbiCallCounting(false);
+    }
+  }
+
+  // The counting wrappers cost time on every ABI call, so no timed sample may run with them.
+  [Fact]
+  public async Task Run_LeavesAbiCallCountingOff()
+  {
+    using var host = BenchmarkCases.CreateHost();
+    await BenchmarkRunner.RunAsync(host, Case("record: 4 fields", BenchmarkDirection.Argument), Small);
+    host.TestRuntime.ResetCounters();
+
+    Assert.Equal(1, EvaluateNumber(host, "m.addDoubles(0, 1)"));
+
+    Assert.Equal(0u, host.TestRuntime.Counters.AbiCalls);
   }
 
   // A slow call calibrates to one call per sample, so any harness allocation that the runner does not

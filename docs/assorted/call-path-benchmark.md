@@ -5,24 +5,29 @@ what each column means, what the numbers do and do not represent, and one
 results snapshot.
 
 The benchmark prints, for each call shape, the time per call, the managed bytes
-per call, and the native value handles per call. A native-only control row for
+per call, the native value handles per call, and the ABI calls per call. It runs
+on the .NET JIT, or as a NativeAOT build like a shipped app. A native-only control row for
 each shape shows how much of the time the bridge adds. A change to the call path
 pastes the table before and after the change.
 
 The requirements are in `### Requirement: Canonical Benchmark Runners`,
-`### Requirement: Value Handle Creation Counters`, and
+`### Requirement: Value Handle Creation Counters`,
+`### Requirement: ABI Call Counter`, and
 `### Requirement: Native Benchmark Controls` (`hermes-testhost.md`).
 
 ## How To Run
 
-| Platform | Command |
-| --- | --- |
-| macOS, Linux | `scripts/bench-managed.sh` |
-| Windows | `scripts\bench-managed.ps1` |
+| Platform | .NET JIT (RyuJIT) | NativeAOT |
+| --- | --- | --- |
+| macOS, Linux | `scripts/bench-managed.sh` | `scripts/bench-managed.sh --aot` |
+| Windows | `scripts\bench-managed.ps1` | `scripts\bench-managed.ps1 -Aot` |
 
 Each script builds the managed projects in Release and the native testhost with
 an optimized build type. It then runs `Expo.ModulesCore.Benchmarks` against that
-testhost. The Hermes prebuilt must exist first, as for the test runners.
+testhost. The Hermes prebuilt must exist first, as for the test runners. The
+NativeAOT lane publishes the same program to `build/benchmark-aot` (Windows:
+`build\benchmark-aot-windows`) and runs that binary, so both lanes run the same
+cases. Every case runs in both lanes. `--aot` comes before `--`.
 
 The testhost build directory is `build/jsi-testhost-bench` (Windows:
 `build\jsi-testhost-bench-windows`). It is not the directory the test runners
@@ -69,8 +74,8 @@ as noisy and exits with 1. Run the benchmark again on a quiet machine.
 | Line | Meaning |
 | --- | --- |
 | configuration | The build configuration of the benchmark project |
-| runtime, jit | The .NET runtime, and whether it compiles code at run time |
-| tiered compilation, tiered PGO, quick JIT for loops | The setting that is in effect, and where it came from |
+| runtime, jit | The .NET runtime, and `RyuJIT (dynamic code compiled)` or `NativeAOT (no JIT)` |
+| tiered compilation, tiered PGO, quick JIT for loops | The setting that is in effect, and where it came from. A NativeAOT build prints `not applicable (NativeAOT)` |
 | native testhost | `optimized` when the library was built with `NDEBUG`, otherwise `not optimized` |
 | platform, logical processors, hermes ref | The machine class and the Hermes revision |
 
@@ -97,6 +102,7 @@ the scripts prints `optimized`.
 | owned linked | Owned handles created per call and linked into the runtime's owned-value list |
 | owned unlinked | Owned handles created per call and not linked |
 | borrowed | Borrowed handles created per call |
+| abi calls | Calls from managed code into ABI table entries per call |
 | native ns/call | Median time of the native-only control |
 | bridge ns/call | Median time minus native ns/call |
 
@@ -128,6 +134,12 @@ Details for each column:
   counter values by 1,000. It subtracts the same counters of an `n = 0` pass,
   which removes the handle that the harness call creates. These numbers are
   exact, and the separate pass keeps the 32-bit counters far from overflow.
+- The abi calls column comes from the same pass as the handle columns. During
+  that pass the testhost swaps the entries of its API table for counting
+  wrappers. The five `mutable_buffer_*` entries that managed code calls through
+  its own copy of the table have a wrapper for the whole run, which counts only
+  during that pass. Calls from native code into managed code, and calls of
+  release callbacks that a result carries, are not ABI table calls.
 - Owned handles are linked when they hold a value that is not undefined, null, a
   boolean, or a number. The split matters because the cost of linking is
   separate from the cost of allocating a handle.
@@ -151,8 +163,8 @@ Details for each column:
   `Object.keys`) and one property read per key. The list row adds one
   `Array.isArray` call, one `Array.prototype.slice` call that copies the array,
   and one indexed read per element of the copy.
-- The empty driver loop row has no control, and its handle columns show `-`. The
-  async row has no control.
+- The empty driver loop row has no control, and its handle and abi calls columns
+  show `-`. The async row has no control.
 
 ## What The Numbers Represent
 
@@ -166,8 +178,10 @@ Details for each column:
   executor`. The row compares one bridge revision with another. It does not
   predict latency in an app. It also includes the driver's own promise
   bookkeeping, because the driver awaits every promise of a sample.
-- The benchmark runs on the .NET JIT, not on NativeAOT. Tiered compilation is
-  off for the benchmark project, so the repo's own assemblies are compiled one
+- Apps ship NativeAOT code, so judge a call-path change on the NativeAOT lane.
+  The NativeAOT build uses the default ILC settings, as the autolinking build of
+  an app does. It is an executable and not the shared library of an app.
+- In the JIT lane, tiered compilation is off for the benchmark project, so the repo's own assemblies are compiled one
   time at full optimization. With tiering on, the first samples after the
   warm-up run unoptimized code until a background compile batch completes. The
   median then depends on which sample that step lands in, and one measured run
@@ -230,8 +244,84 @@ through the counted table.
 
 ## Results Snapshot
 
-The header and table below come from one clean run of `scripts/bench-managed.sh`.
+Each header and table below comes from one clean run: the first from
+`scripts/bench-managed.sh --aot`, the second from `scripts/bench-managed.sh`.
 Another machine gives other numbers.
+
+### NativeAOT
+
+```
+call-path benchmark
+configuration: Release
+runtime: .NET 10.0.5
+jit: NativeAOT (no JIT)
+tiered compilation: not applicable (NativeAOT)
+tiered PGO: not applicable (NativeAOT)
+quick JIT for loops: not applicable (NativeAOT)
+native testhost: optimized
+platform: osx-arm64
+logical processors: 12
+hermes ref: 3477757eb2475555cf8d8df24bfb1deb0613880d
+
+| case | direction | median ns/call | min ns/call | spread | bytes/call | owned linked | owned unlinked | borrowed | abi calls | native ns/call | bridge ns/call |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| JS: empty driver loop | - | 6.7 | 6.5 | 1.01 | 0.0 | - | - | - | - | - | - |
+| function: no arguments | - | 199.8 | 197.0 | 1.01 | 152.0 | 0 | 1 | 0 | 3 | 21.9 | 177.9 |
+| function: two doubles, double result | round trip | 407.2 | 403.9 | 1.01 | 152.0 | 0 | 1 | 2 | 7 | 32.9 | 374.4 |
+| function: async, no arguments (testhost executor) | - | 50795.5 | 48718.7 | 1.03 | 1224.1 | 2 | 1 | 0 | 11 | - | - |
+| primitive: boolean | round trip | 309.4 | 306.6 | 1.01 | 152.0 | 0 | 1 | 1 | 5 | 25.7 | 283.8 |
+| primitive: int | round trip | 308.3 | 301.0 | 1.02 | 152.0 | 0 | 1 | 1 | 5 | 26.6 | 281.8 |
+| primitive: double | round trip | 302.3 | 299.3 | 1.01 | 152.0 | 0 | 1 | 1 | 5 | 26.5 | 275.8 |
+| string: 16 characters | argument | 372.0 | 370.6 | 1.01 | 208.0 | 0 | 1 | 1 | 5 | 39.0 | 333.0 |
+| string: 16 characters | return | 292.6 | 292.2 | 1.01 | 192.0 | 1 | 0 | 0 | 3 | 33.0 | 259.6 |
+| record: 4 fields | argument | 1296.5 | 1280.2 | 1.02 | 504.0 | 1 | 5 | 1 | 22 | 137.3 | 1159.2 |
+| record: 4 fields | return | 1132.5 | 1082.1 | 1.02 | 568.0 | 2 | 4 | 0 | 17 | 273.0 | 859.6 |
+| record: 12 fields | argument | 3739.0 | 3721.1 | 1.03 | 1168.0 | 7 | 7 | 1 | 54 | 544.6 | 3194.4 |
+| record: 12 fields | return | 3227.8 | 3214.7 | 1.00 | 1464.0 | 8 | 6 | 0 | 41 | 1021.1 | 2206.7 |
+| record: nested, 48 values | argument | 14959.4 | 14908.7 | 1.04 | 4224.0 | 33 | 25 | 1 | 218 | 2098.9 | 12860.5 |
+| record: nested, 48 values | return | 13025.1 | 12984.6 | 1.01 | 5816.0 | 34 | 24 | 0 | 169 | 4122.1 | 8903.0 |
+| dictionary: 4 numbers | argument | 1757.6 | 1713.5 | 1.02 | 1136.0 | 1 | 5 | 1 | 19 | 300.0 | 1457.6 |
+| dictionary: 4 numbers | return | 1349.9 | 1340.4 | 1.00 | 1032.0 | 2 | 4 | 1 | 19 | 359.7 | 990.2 |
+| dictionary: 12 numbers | argument | 3658.1 | 3649.0 | 1.01 | 2392.0 | 1 | 13 | 1 | 43 | 791.9 | 2866.2 |
+| dictionary: 12 numbers | return | 3137.5 | 3116.2 | 1.04 | 2208.0 | 2 | 12 | 1 | 43 | 1140.9 | 1996.7 |
+| array: 100 numbers | argument | 13723.7 | 13681.0 | 1.00 | 3168.0 | 1 | 101 | 1 | 307 | 711.4 | 13012.3 |
+| array: 100 numbers | return | 15513.0 | 15320.3 | 1.00 | 5824.0 | 2 | 100 | 1 | 307 | 2593.0 | 12920.0 |
+| array: 1,000 numbers | argument | 132640.8 | 132344.5 | 1.00 | 24776.0 | 1 | 1001 | 1 | 3007 | 6748.7 | 125892.1 |
+| array: 1,000 numbers | return | 150053.8 | 148574.1 | 1.00 | 56224.0 | 2 | 1000 | 1 | 3007 | 25476.4 | 124577.4 |
+| array: 100 strings | argument | 22396.1 | 22316.5 | 1.00 | 6368.0 | 101 | 1 | 1 | 307 | 1647.5 | 20748.6 |
+| array: 100 strings | return | 25905.1 | 24996.0 | 1.01 | 12224.0 | 102 | 0 | 1 | 307 | 5171.5 | 20733.6 |
+| array: 100 records, 4 fields | argument | 110472.0 | 110046.0 | 1.01 | 35176.0 | 201 | 401 | 1 | 2007 | 11304.6 | 99167.4 |
+| array: 100 records, 4 fields | return | 104065.9 | 102235.6 | 1.04 | 47424.0 | 202 | 400 | 1 | 1707 | 26714.9 | 77351.1 |
+| array: 100 mixed values | argument | 23193.6 | 23011.5 | 1.00 | 6624.0 | 34 | 68 | 1 | 407 | 1141.8 | 22051.8 |
+| array: 100 mixed values | return | 20093.4 | 19933.7 | 1.04 | 10336.0 | 35 | 67 | 1 | 307 | 3558.6 | 16534.8 |
+| binary: ArrayBuffer, 1,024 bytes | argument | 490.5 | 488.7 | 1.01 | 736.0 | 0 | 1 | 1 | 8 | 36.7 | 453.8 |
+| binary: ArrayBuffer, 1,024 bytes | return | 498.6 | 495.6 | 1.04 | 224.0 | 1 | 0 | 1 | 7 | 143.2 | 355.4 |
+| binary: Uint8Array, 1,024 bytes | argument | 2095.6 | 2085.4 | 1.00 | 1296.0 | 5 | 4 | 1 | 32 | 193.7 | 1901.9 |
+| binary: Uint8Array, 1,024 bytes | return | 1624.5 | 1609.3 | 1.01 | 912.0 | 6 | 4 | 1 | 26 | 253.5 | 1371.0 |
+| binary: Float32Array, 1,024 bytes | argument | 2093.8 | 2070.5 | 1.01 | 1296.0 | 5 | 4 | 1 | 32 | 192.2 | 1901.6 |
+| binary: TypedArray receives a Uint8Array, 1,024 bytes | argument | 3046.3 | 3035.6 | 1.00 | 1840.0 | 9 | 6 | 1 | 48 | 193.2 | 2853.0 |
+| binary: TypedArray receives a BigUint64Array, 1,024 bytes | argument | 7134.7 | 7105.4 | 1.01 | 4288.0 | 27 | 15 | 1 | 120 | 193.4 | 6941.3 |
+| free-form: dictionary, 20 numbers | argument | 15421.2 | 15386.2 | 1.00 | 7368.0 | 49 | 23 | 1 | 227 | 1316.5 | 14104.8 |
+| free-form: list, 100 numbers | argument | 23731.2 | 23426.8 | 1.02 | 10248.0 | 26 | 102 | 1 | 475 | 716.2 | 23015.0 |
+| parameter: int | argument | 305.6 | 302.6 | 1.01 | 152.0 | 0 | 1 | 1 | 5 | 27.9 | 277.7 |
+| union: first case, int before double | argument | 390.2 | 378.1 | 1.02 | 176.0 | 0 | 1 | 1 | 7 | 27.7 | 362.4 |
+| parameter: double | argument | 298.2 | 297.5 | 1.01 | 152.0 | 0 | 1 | 1 | 5 | 27.5 | 270.7 |
+| union: later case, double after int | argument | 376.6 | 375.9 | 1.00 | 176.0 | 0 | 1 | 1 | 7 | 27.4 | 349.2 |
+| parameter: record, 2 fields | argument | 866.8 | 861.4 | 1.03 | 336.0 | 1 | 3 | 1 | 14 | 102.1 | 764.8 |
+| union: record picked by fields, second of two | argument | 1264.9 | 1259.1 | 1.01 | 480.0 | 2 | 4 | 1 | 20 | 102.3 | 1162.6 |
+| parameter: string, 16 characters | argument | 370.5 | 367.6 | 1.03 | 208.0 | 0 | 1 | 1 | 5 | 38.1 | 332.3 |
+| union: string refused by Uri case, taken by string case | argument | 524.2 | 522.9 | 1.00 | 288.0 | 0 | 1 | 1 | 7 | 38.1 | 486.1 |
+| parameter: list, 100 numbers | argument | 13874.3 | 13798.8 | 1.04 | 3168.0 | 1 | 101 | 1 | 307 | 710.4 | 13163.9 |
+| union: list case next to record case, 100 numbers | argument | 14292.9 | 14232.8 | 1.00 | 3464.0 | 3 | 102 | 1 | 316 | 707.6 | 13585.2 |
+| union: list of 100, same-kind cases | argument | 22381.1 | 22332.8 | 1.01 | 5568.0 | 1 | 101 | 1 | 507 | 707.2 | 21673.9 |
+| parameter: record, 4 fields | argument | 1276.8 | 1272.3 | 1.01 | 504.0 | 1 | 5 | 1 | 22 | 131.9 | 1144.9 |
+| union: TypedArray case before a record case, record argument | argument | 1957.8 | 1951.1 | 1.01 | 848.0 | 4 | 6 | 1 | 33 | 134.4 | 1823.4 |
+| union: list case before a record case, record argument | argument | 1820.2 | 1810.9 | 1.01 | 800.0 | 3 | 6 | 1 | 31 | 132.9 | 1687.4 |
+
+async rows use the testhost executor
+```
+
+### RyuJIT
 
 ```
 call-path benchmark
@@ -246,82 +336,110 @@ platform: osx-arm64
 logical processors: 12
 hermes ref: 3477757eb2475555cf8d8df24bfb1deb0613880d
 
-| case | direction | median ns/call | min ns/call | spread | bytes/call | owned linked | owned unlinked | borrowed | native ns/call | bridge ns/call |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| JS: empty driver loop | - | 7.0 | 6.7 | 1.01 | 0.0 | - | - | - | - | - |
-| function: no arguments | - | 200.2 | 197.9 | 1.02 | 152.0 | 0 | 1 | 0 | 22.0 | 178.1 |
-| function: two doubles, double result | round trip | 398.1 | 394.1 | 1.03 | 152.0 | 0 | 1 | 2 | 32.3 | 365.9 |
-| function: async, no arguments (testhost executor) | - | 49916.0 | 49392.9 | 1.05 | 1272.0 | 2 | 1 | 0 | - | - |
-| primitive: boolean | round trip | 302.8 | 300.1 | 1.02 | 152.0 | 0 | 1 | 1 | 25.8 | 277.1 |
-| primitive: int | round trip | 296.0 | 294.2 | 1.01 | 152.0 | 0 | 1 | 1 | 26.7 | 269.3 |
-| primitive: double | round trip | 294.3 | 292.4 | 1.00 | 152.0 | 0 | 1 | 1 | 26.6 | 267.7 |
-| string: 16 characters | argument | 371.9 | 367.2 | 1.03 | 208.0 | 0 | 1 | 1 | 38.9 | 333.0 |
-| string: 16 characters | return | 294.3 | 290.9 | 1.19 | 192.0 | 1 | 0 | 0 | 33.4 | 260.9 |
-| record: 4 fields | argument | 1240.9 | 1231.5 | 1.01 | 504.0 | 1 | 5 | 1 | 140.1 | 1100.9 |
-| record: 4 fields | return | 1095.6 | 1084.3 | 1.03 | 568.0 | 2 | 4 | 0 | 270.5 | 825.1 |
-| record: 12 fields | argument | 3691.4 | 3661.3 | 1.01 | 1168.0 | 7 | 7 | 1 | 550.1 | 3141.3 |
-| record: 12 fields | return | 3242.9 | 3226.3 | 1.01 | 1464.0 | 8 | 6 | 0 | 1031.6 | 2211.3 |
-| record: nested, 48 values | argument | 14896.9 | 14785.7 | 1.07 | 4224.0 | 33 | 25 | 1 | 2100.8 | 12796.1 |
-| record: nested, 48 values | return | 13173.6 | 13125.0 | 1.01 | 5816.0 | 34 | 24 | 0 | 4141.6 | 9032.0 |
-| dictionary: 4 numbers | argument | 1809.5 | 1788.4 | 1.01 | 1136.0 | 1 | 5 | 1 | 302.1 | 1507.4 |
-| dictionary: 4 numbers | return | 1495.5 | 1484.8 | 1.01 | 1032.0 | 2 | 4 | 1 | 366.5 | 1128.9 |
-| dictionary: 12 numbers | argument | 3781.8 | 3662.2 | 1.02 | 2392.0 | 1 | 13 | 1 | 793.3 | 2988.4 |
-| dictionary: 12 numbers | return | 3330.1 | 3313.2 | 1.02 | 2208.0 | 2 | 12 | 1 | 1152.5 | 2177.6 |
-| array: 100 numbers | argument | 12985.9 | 12852.7 | 1.03 | 3168.0 | 1 | 101 | 1 | 712.0 | 12273.8 |
-| array: 100 numbers | return | 15595.3 | 15525.7 | 1.01 | 5824.0 | 2 | 100 | 1 | 2634.3 | 12961.0 |
-| array: 1,000 numbers | argument | 128018.0 | 126784.7 | 1.03 | 24776.0 | 1 | 1001 | 1 | 6769.8 | 121248.2 |
-| array: 1,000 numbers | return | 151647.8 | 148842.0 | 1.02 | 56224.0 | 2 | 1000 | 1 | 25955.6 | 125692.1 |
-| array: 100 strings | argument | 21523.7 | 21358.1 | 1.01 | 6368.0 | 101 | 1 | 1 | 1656.2 | 19867.5 |
-| array: 100 strings | return | 26074.4 | 25860.7 | 1.01 | 12224.0 | 102 | 0 | 1 | 5279.2 | 20795.2 |
-| array: 100 records, 4 fields | argument | 106450.1 | 105570.6 | 1.01 | 35176.0 | 201 | 401 | 1 | 11694.4 | 94755.7 |
-| array: 100 records, 4 fields | return | 102296.2 | 101483.6 | 1.01 | 47424.0 | 202 | 400 | 1 | 26341.7 | 75954.5 |
-| array: 100 mixed values | argument | 22845.2 | 22745.3 | 1.04 | 6624.0 | 34 | 68 | 1 | 1141.6 | 21703.6 |
-| array: 100 mixed values | return | 20381.2 | 20348.2 | 1.01 | 10336.0 | 35 | 67 | 1 | 3610.9 | 16770.3 |
-| binary: ArrayBuffer, 1,024 bytes | argument | 485.8 | 481.3 | 1.03 | 728.0 | 0 | 1 | 1 | 36.5 | 449.3 |
-| binary: ArrayBuffer, 1,024 bytes | return | 492.4 | 490.1 | 1.02 | 224.0 | 1 | 0 | 1 | 143.1 | 349.4 |
-| binary: Uint8Array, 1,024 bytes | argument | 3060.0 | 3013.5 | 1.01 | 1736.0 | 12 | 4 | 1 | 194.5 | 2865.5 |
-| binary: Uint8Array, 1,024 bytes | return | 1588.9 | 1575.9 | 1.02 | 904.0 | 6 | 4 | 1 | 241.6 | 1347.3 |
+| case | direction | median ns/call | min ns/call | spread | bytes/call | owned linked | owned unlinked | borrowed | abi calls | native ns/call | bridge ns/call |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| JS: empty driver loop | - | 7.3 | 6.9 | 1.11 | 0.0 | - | - | - | - | - | - |
+| function: no arguments | - | 202.9 | 199.7 | 1.02 | 152.0 | 0 | 1 | 0 | 3 | 21.9 | 181.1 |
+| function: two doubles, double result | round trip | 393.7 | 389.0 | 1.04 | 152.0 | 0 | 1 | 2 | 7 | 32.0 | 361.7 |
+| function: async, no arguments (testhost executor) | - | 50652.7 | 50138.5 | 1.05 | 1272.1 | 2 | 1 | 0 | 11 | - | - |
+| primitive: boolean | round trip | 299.2 | 296.9 | 1.01 | 152.0 | 0 | 1 | 1 | 5 | 25.6 | 273.6 |
+| primitive: int | round trip | 294.6 | 292.2 | 1.02 | 152.0 | 0 | 1 | 1 | 5 | 26.5 | 268.2 |
+| primitive: double | round trip | 292.6 | 289.7 | 1.01 | 152.0 | 0 | 1 | 1 | 5 | 26.5 | 266.1 |
+| string: 16 characters | argument | 379.4 | 367.6 | 1.03 | 208.0 | 0 | 1 | 1 | 5 | 38.7 | 340.7 |
+| string: 16 characters | return | 293.5 | 290.0 | 1.01 | 192.0 | 1 | 0 | 0 | 3 | 33.0 | 260.5 |
+| record: 4 fields | argument | 1231.2 | 1226.3 | 1.01 | 504.0 | 1 | 5 | 1 | 22 | 142.3 | 1088.9 |
+| record: 4 fields | return | 1111.5 | 1087.3 | 1.03 | 568.0 | 2 | 4 | 0 | 17 | 275.5 | 836.0 |
+| record: 12 fields | argument | 3683.7 | 3649.1 | 1.01 | 1168.0 | 7 | 7 | 1 | 54 | 540.1 | 3143.6 |
+| record: 12 fields | return | 3226.7 | 3204.6 | 1.00 | 1464.0 | 8 | 6 | 0 | 41 | 1036.5 | 2190.2 |
+| record: nested, 48 values | argument | 14772.7 | 14657.2 | 1.01 | 4224.0 | 33 | 25 | 1 | 218 | 2100.6 | 12672.1 |
+| record: nested, 48 values | return | 13018.9 | 12990.1 | 1.01 | 5816.0 | 34 | 24 | 0 | 169 | 4076.0 | 8942.9 |
+| dictionary: 4 numbers | argument | 1763.1 | 1750.8 | 1.01 | 1136.0 | 1 | 5 | 1 | 19 | 302.1 | 1461.0 |
+| dictionary: 4 numbers | return | 1482.2 | 1464.7 | 1.04 | 1032.0 | 2 | 4 | 1 | 19 | 369.4 | 1112.9 |
+| dictionary: 12 numbers | argument | 3651.1 | 3629.8 | 1.01 | 2392.0 | 1 | 13 | 1 | 43 | 797.8 | 2853.3 |
+| dictionary: 12 numbers | return | 3343.7 | 3311.5 | 1.00 | 2208.0 | 2 | 12 | 1 | 43 | 1153.3 | 2190.4 |
+| array: 100 numbers | argument | 12741.1 | 12637.0 | 1.01 | 3168.0 | 1 | 101 | 1 | 307 | 709.0 | 12032.2 |
+| array: 100 numbers | return | 15425.6 | 15278.3 | 1.02 | 5824.0 | 2 | 100 | 1 | 307 | 2593.1 | 12832.6 |
+| array: 1,000 numbers | argument | 123865.0 | 123505.7 | 1.01 | 24776.0 | 1 | 1001 | 1 | 3007 | 6751.7 | 117113.3 |
+| array: 1,000 numbers | return | 151470.1 | 149398.1 | 1.05 | 56224.0 | 2 | 1000 | 1 | 3007 | 25441.4 | 126028.7 |
+| array: 100 strings | argument | 22666.9 | 21549.0 | 1.01 | 6368.0 | 101 | 1 | 1 | 307 | 1664.4 | 21002.4 |
+| array: 100 strings | return | 26118.5 | 25937.1 | 1.04 | 12224.0 | 102 | 0 | 1 | 307 | 5231.5 | 20887.0 |
+| array: 100 records, 4 fields | argument | 106347.0 | 105596.6 | 1.04 | 35176.0 | 201 | 401 | 1 | 2007 | 11517.3 | 94829.7 |
+| array: 100 records, 4 fields | return | 104513.6 | 101531.9 | 1.10 | 47424.0 | 202 | 400 | 1 | 1707 | 27674.8 | 76838.8 |
+| array: 100 mixed values | argument | 28307.1 | 26031.6 | 1.05 | 6624.0 | 34 | 68 | 1 | 407 | 1289.7 | 27017.5 |
+| array: 100 mixed values | return | 22679.4 | 22313.1 | 1.00 | 10336.0 | 35 | 67 | 1 | 307 | 4005.0 | 18674.4 |
+| binary: ArrayBuffer, 1,024 bytes | argument | 487.5 | 481.3 | 1.11 | 736.0 | 0 | 1 | 1 | 8 | 36.2 | 451.3 |
+| binary: ArrayBuffer, 1,024 bytes | return | 494.3 | 483.6 | 1.04 | 224.0 | 1 | 0 | 1 | 7 | 142.7 | 351.7 |
+| binary: Uint8Array, 1,024 bytes | argument | 2003.3 | 1997.3 | 1.04 | 1296.0 | 5 | 4 | 1 | 32 | 193.8 | 1809.5 |
+| binary: Uint8Array, 1,024 bytes | return | 1646.3 | 1636.7 | 1.01 | 912.0 | 6 | 4 | 1 | 26 | 246.5 | 1399.8 |
+| binary: Float32Array, 1,024 bytes | argument | 2000.2 | 1992.0 | 1.01 | 1296.0 | 5 | 4 | 1 | 32 | 196.6 | 1803.6 |
+| binary: TypedArray receives a Uint8Array, 1,024 bytes | argument | 2940.7 | 2929.7 | 1.04 | 1840.0 | 9 | 6 | 1 | 48 | 194.1 | 2746.6 |
+| binary: TypedArray receives a BigUint64Array, 1,024 bytes | argument | 7017.1 | 6984.6 | 1.01 | 4288.0 | 27 | 15 | 1 | 120 | 192.5 | 6824.6 |
+| free-form: dictionary, 20 numbers | argument | 15500.4 | 15454.1 | 1.04 | 7368.0 | 49 | 23 | 1 | 227 | 1267.0 | 14233.4 |
+| free-form: list, 100 numbers | argument | 23452.6 | 23233.3 | 1.01 | 10248.0 | 26 | 102 | 1 | 475 | 708.4 | 22744.3 |
+| parameter: int | argument | 294.9 | 293.8 | 1.02 | 152.0 | 0 | 1 | 1 | 5 | 27.4 | 267.5 |
+| union: first case, int before double | argument | 373.6 | 370.0 | 1.04 | 176.0 | 0 | 1 | 1 | 7 | 27.4 | 346.2 |
+| parameter: double | argument | 292.5 | 291.5 | 1.02 | 152.0 | 0 | 1 | 1 | 5 | 27.5 | 265.1 |
+| union: later case, double after int | argument | 368.7 | 368.0 | 1.00 | 176.0 | 0 | 1 | 1 | 7 | 27.4 | 341.3 |
+| parameter: record, 2 fields | argument | 815.7 | 810.9 | 1.01 | 336.0 | 1 | 3 | 1 | 14 | 102.3 | 713.5 |
+| union: record picked by fields, second of two | argument | 1213.8 | 1201.6 | 1.04 | 480.0 | 2 | 4 | 1 | 20 | 102.9 | 1110.9 |
+| parameter: string, 16 characters | argument | 369.6 | 362.7 | 1.03 | 208.0 | 0 | 1 | 1 | 5 | 38.3 | 331.3 |
+| union: string refused by Uri case, taken by string case | argument | 523.6 | 521.2 | 1.01 | 288.0 | 0 | 1 | 1 | 7 | 39.0 | 484.7 |
+| parameter: list, 100 numbers | argument | 12660.7 | 12638.4 | 1.01 | 3168.0 | 1 | 101 | 1 | 307 | 709.6 | 11951.1 |
+| union: list case next to record case, 100 numbers | argument | 13291.3 | 13154.3 | 1.01 | 3464.0 | 3 | 102 | 1 | 316 | 708.9 | 12582.4 |
+| union: list of 100, same-kind cases | argument | 22198.8 | 22054.1 | 1.03 | 5568.0 | 1 | 101 | 1 | 507 | 710.0 | 21488.8 |
+| parameter: record, 4 fields | argument | 1223.8 | 1209.8 | 1.01 | 504.0 | 1 | 5 | 1 | 22 | 138.1 | 1085.7 |
+| union: TypedArray case before a record case, record argument | argument | 2200.7 | 1915.2 | 1.06 | 848.0 | 4 | 6 | 1 | 33 | 149.0 | 2051.7 |
+| union: list case before a record case, record argument | argument | 1746.7 | 1741.2 | 1.01 | 800.0 | 3 | 6 | 1 | 31 | 135.1 | 1611.7 |
 
 async rows use the testhost executor
 ```
 
 The async row includes the promise bookkeeping of the driver and has no control
 row. It creates 2 linked handles, the promise as a value and the retained return
-value, and 1 unlinked handle, the `undefined` that resolves the promise.
+value, and 1 unlinked handle, the `undefined` that resolves the promise. Its time
+varies more between runs than the sync rows do.
 
 ## What The Snapshot Shows
 
-- The empty driver loop costs 7.0 ns per iteration. A call with no arguments
-  and no result takes 200.2 ns, of which 178.1 ns is above the native control.
+All numbers in this list are from the NativeAOT table.
+
+- The empty driver loop costs 6.7 ns per iteration. A call with no
+  arguments and no result takes 199.8 ns, of which 177.9 ns is above the native
+  control.
 - The function rows with no arguments, two doubles, and a boolean, int, or
   double each allocate 152.0 bytes per call and create 1 owned unlinked handle.
-  They create 0, 2, and 1 borrowed handles.
-- The handle count of an array of numbers follows its length. An argument of 100
-  numbers creates 101 owned unlinked handles, and an argument of 1,000 numbers
-  creates 1,001.
-- An array of 100 strings creates 101 owned linked handles where an array of 100
-  numbers creates 101 unlinked ones. The argument takes 21,523.7 ns instead of
-  12,985.9 ns, and the return takes 26,074.4 ns instead of 15,595.3 ns.
-- A record argument with 12 fields creates 7 owned linked, 7 owned unlinked, and
-  1 borrowed handle, 15 in all, plus the uncounted `this` handle. A record
-  argument with 4 fields creates 1, 5, and 1.
-- `docs/assorted/architecture-review.md` Finding 1 estimates "3 argument
-  borrows + 3 argument value reads + 1 return value encode ≈ 7 allocations" for
-  a generated sync function with three parameters and a return value. The 7 is a
-  count of operations. The same page says each owned value is two heap
-  allocations, so do not divide the 7 by 2. The table has no row with
-  that shape. The nearest row, two doubles and a double result, creates 3
-  counted handles: 2 borrowed and 1 owned unlinked. A 12-field record argument
-  creates 15 counted handles in one call. The estimate counts allocations and
-  the table counts handles, so the two numbers do not compare one to one.
+  They make 3, 7, and 5 ABI calls.
+- An array of 100 numbers makes 307 ABI calls as an argument and as a return
+  value, and an array of 1,000 numbers makes 3,007.
+- A record argument makes 22 ABI calls with 4 fields and 54 with 12 fields.
 - In every row with a control, the bridge time is larger than the native control
-  time. For a 12-field record return the control takes 1,031.6 ns and the bridge
-  time is 2,211.3 ns. For the nested record return the numbers are 4,141.6 ns
-  and 9,032.0 ns.
-- An `ArrayBuffer` argument of 1,024 bytes takes 485.8 ns, and the same buffer
-  as a return value takes 492.4 ns. A `Uint8Array` argument of the same size
-  takes 3,060.0 ns and creates 16 owned handles, where the `ArrayBuffer`
-  argument creates 1.
+  time.
+- Of the sync rows, NativeAOT and RyuJIT differ by less than 10 percent on the
+  rows with no arguments, records, and arrays of numbers. The two tables are one
+  run each, so a smaller difference says nothing.
+
+## Cost Of An Empty Call
+
+The table splits the bridge time of `function: no arguments` into the managed
+parts that can be measured alone. Each part ran 20,000,000 times in a loop in a
+throwaway program, outside the benchmark, in both lanes on the machine of the
+snapshot. The values are the median of 7 samples. A part that runs alone in a
+loop can cost less or more than the same part inside a call, so read the split
+as an estimate.
+
+| Part | NativeAOT ns | RyuJIT ns | Managed bytes |
+| --- | --- | --- | --- |
+| `JavaScriptRuntime` object | 5.7 | 5.6 | 40 |
+| `JavaScriptHandleScope` object, enter and dispose | 14.0 | 10.2 | 64 |
+| `JavaScriptValue` object of the `undefined` result | 5.0 | 5.1 | 48 |
+| `CallbackContextRegistry` lookup among 100 entries | 4.0 | 3.3 | 0 |
+| Rest | 149.2 | 156.9 | 0 |
+| Bridge time of the row | 177.9 | 181.1 | 152 |
+
+The three objects are the 152.0 bytes per call. The rest is the native
+trampoline, the reverse call into managed code, the 3 ABI calls and the handles
+behind them, and the remaining managed code of the callback. The measurement does
+not split it.
 
 ### Binary Arguments On A Runtime Without The Detached Check
 
