@@ -109,6 +109,10 @@ public sealed partial class ExpoModulesGenerator
       ExpoResourceOwnership.Borrowed
   );
 
+  // The codecs of types that cross the boundary as a boolean, a number, or a string.
+  private static ExpoCodecDescriptor PlainCodec(string expression) =>
+      OrdinaryCodec(expression) with { HasPlainSlot = true };
+
   private static bool HoldsLeaves(ExpoCodecDescriptor? codec) =>
       codec?.ResourceOwnership == ExpoResourceOwnership.HoldsLeaves;
 
@@ -132,14 +136,14 @@ public sealed partial class ExpoModulesGenerator
   private static string GetNumberCodecExpression(ITypeSymbol typeSymbol) =>
       $"NumberCodec<{typeSymbol.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)}>";
 
-  private static string? TryGetConvertibleCodec(ITypeSymbol typeSymbol)
+  private static ExpoCodecDescriptor? TryGetConvertibleCodec(ITypeSymbol typeSymbol)
   {
     return typeSymbol.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat) switch
     {
-      "global::System.Guid" => "GuidCodec",
-      "global::System.Uri" => "UriCodec",
-      "global::System.DateTimeOffset" => "DateTimeOffsetCodec",
-      "global::System.TimeSpan" => "TimeSpanCodec",
+      "global::System.Guid" => PlainCodec("GuidCodec"),
+      "global::System.Uri" => PlainCodec("UriCodec"),
+      "global::System.DateTimeOffset" => PlainCodec("DateTimeOffsetCodec"),
+      "global::System.TimeSpan" => PlainCodec("TimeSpanCodec"),
       _ => null,
     };
   }
@@ -219,7 +223,10 @@ public sealed partial class ExpoModulesGenerator
     }
 
     return CompositeCodec(
-        OrdinaryCodec($"NullableCodec<{GetCodecTypeArgumentName(valueType)}, {valueCodec.Expression}>"),
+        OrdinaryCodec($"NullableCodec<{GetCodecTypeArgumentName(valueType)}, {valueCodec.Expression}>") with
+        {
+          HasPlainSlot = valueCodec.HasPlainSlot,
+        },
         valueCodec
     );
   }
@@ -349,7 +356,10 @@ public sealed partial class ExpoModulesGenerator
     if (AsCompositeChildCodec(GetCodec(valueType, diagnostics, codecs)) is { } valueCodec)
     {
       codec = CompositeCodec(
-          OrdinaryCodec($"NullableReferenceCodec<{GetCodecTypeArgumentName(valueType)}, {valueCodec.Expression}>"),
+          OrdinaryCodec($"NullableReferenceCodec<{GetCodecTypeArgumentName(valueType)}, {valueCodec.Expression}>") with
+          {
+            HasPlainSlot = valueCodec.HasPlainSlot,
+          },
           valueCodec
       );
     }
@@ -702,16 +712,23 @@ public sealed partial class ExpoModulesGenerator
       ExpoParameterModel parameter,
       int index,
       string runtimeParameterName,
-      string argumentCountMember = "Count")
+      ExpoSlotMode slotMode)
   {
     var decodeExpression = GetDecodeExpression(
         parameter.Codec!,
         index,
-        runtimeParameterName
+        runtimeParameterName,
+        slotMode
     );
+    // The arguments of a shared-object constructor are a JavaScript array.
+    var isArray = slotMode == ExpoSlotMode.JavaScriptArray;
+    var argumentCountMember = isArray ? "Length" : "Count";
     if (parameter.HasDefaultValue)
     {
-      return $"arguments.{argumentCountMember} <= {index} || arguments.GetValue({index}).Kind == global::Expo.JSI.JavaScriptValueKind.Undefined ? {parameter.DefaultValueExpression} : {decodeExpression}";
+      var isUndefined = isArray
+          ? $"arguments.GetValue({index}).Kind == global::Expo.JSI.JavaScriptValueKind.Undefined"
+          : $"arguments.IsUndefined({index})";
+      return $"arguments.{argumentCountMember} <= {index} || {isUndefined} ? {parameter.DefaultValueExpression} : {decodeExpression}";
     }
 
     // @ref docs/specs/modules-core-functions.md "Trailing Nullable Parameters Are Optional"
@@ -729,8 +746,14 @@ public sealed partial class ExpoModulesGenerator
   private static string GetDecodeExpression(
       ExpoCodecDescriptor codec,
       int index,
-      string runtimeParameterName)
+      string runtimeParameterName,
+      ExpoSlotMode slotMode)
   {
+    if (UsesPlainSlot(codec, slotMode))
+    {
+      return $"{codec.Expression}.DecodeArgument(arguments, {index}, {runtimeParameterName}, __expoRuntimeContext)";
+    }
+
     var methodName = codec.DecodeOperation switch
     {
       ExpoDecodeOperation.DecodeToArray => "DecodeToArray",
@@ -903,7 +926,7 @@ public sealed partial class ExpoModulesGenerator
 
     if (TryGetConvertibleCodec(typeSymbol) is { } convertibleCodec)
     {
-      return OrdinaryCodec(convertibleCodec);
+      return convertibleCodec;
     }
     if (typeSymbol is INamedTypeSymbol { TypeKind: TypeKind.Enum } enumType)
     {
@@ -916,10 +939,10 @@ public sealed partial class ExpoModulesGenerator
 
     return typeSymbol.SpecialType switch
     {
-      SpecialType.System_Boolean => OrdinaryCodec("BoolCodec"),
-      SpecialType.System_String => OrdinaryCodec("StringCodec"),
+      SpecialType.System_Boolean => PlainCodec("BoolCodec"),
+      SpecialType.System_String => PlainCodec("StringCodec"),
       var specialType when IsNumberSpecialType(specialType) =>
-          OrdinaryCodec(GetNumberCodecExpression(typeSymbol)),
+          PlainCodec(GetNumberCodecExpression(typeSymbol)),
       SpecialType.System_Object when IsObjectType(typeSymbol) => OrdinaryCodec("FreeFormValueCodec"),
       _ => TryGetReadOnlyListCodec(typeSymbol, diagnostics, codecs) ??
           TryGetDictionaryCodec(typeSymbol, diagnostics, codecs),

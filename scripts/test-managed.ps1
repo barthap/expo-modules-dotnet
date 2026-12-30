@@ -8,6 +8,8 @@ param(
   [ValidateSet('x64', 'x86', 'arm64', 'arm64ec')]
   [string]$Arch = 'x64',
   [string[]]$Project = @(),
+  # Each argument and each result of the modules in the test projects crosses as a JavaScript value.
+  [switch]$AllValueSlots,
   [Parameter(ValueFromRemainingArguments = $true)]
   [string[]]$DotNetTestArgs = @()
 )
@@ -37,6 +39,10 @@ function Invoke-Process {
   if ($LASTEXITCODE -ne 0) {
     throw "$FilePath exited with code $LASTEXITCODE"
   }
+}
+
+if ($AllValueSlots) {
+  $DotNetTestArgs += '-p:ExpoModulesTestAllValueSlots=true'
 }
 
 $testProjects = [System.Collections.Generic.List[string]]::new()

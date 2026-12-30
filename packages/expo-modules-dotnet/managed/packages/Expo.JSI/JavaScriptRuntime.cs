@@ -471,6 +471,56 @@ public sealed unsafe class JavaScriptRuntime
   {
     ArgumentNullException.ThrowIfNull(name);
     ArgumentNullException.ThrowIfNull(callback);
+    return CreateHostFunction(
+        name,
+        parameterCount,
+        signature: null,
+        (runtime, thisValue, arguments, state) =>
+            JavaScriptResult.FromValue(callback(runtime, thisValue, arguments, state)),
+        callbackState,
+        disposeCallbackState,
+        createError
+    );
+  }
+
+  // @ref docs/specs/host-functions-and-errors.md "One Host Function Entry With An Optional Signature"
+  /// <summary>
+  /// Creates an owned JavaScript host function whose signature declares plain arguments and whose
+  /// callback can return a plain result.
+  /// </summary>
+  /// <remarks>
+  /// The returned <see cref="JavaScriptFunction" /> must be disposed by the caller.
+  /// </remarks>
+  /// <param name="name">The name of the function.</param>
+  /// <param name="parameterCount">
+  /// The JavaScript <c>length</c> of the function. It can be smaller than the signature, because
+  /// optional parameters do not count.
+  /// </param>
+  /// <param name="signature">
+  /// One kind for each parameter. The callback can read at most that many arguments. With
+  /// <c>null</c>, the callback can read each argument that JavaScript passed, as a JavaScript value.
+  /// </param>
+  /// <param name="callback">The callback. It checks the argument count and the receiver.</param>
+  /// <param name="callbackState">The state that the callback gets.</param>
+  /// <param name="disposeCallbackState">
+  /// When provided, runs at most once on the thread that releases the callback context. It must not
+  /// call into JSI or require a runtime access frame.
+  /// </param>
+  /// <param name="createError">
+  /// When provided, makes the JavaScript value that the function throws when the callback throws.
+  /// </param>
+  public JavaScriptFunction CreateHostFunction(
+      string name,
+      uint parameterCount,
+      JavaScriptSlotKind[]? signature,
+      JavaScriptTypedHostFunction callback,
+      object callbackState,
+      Action<object>? disposeCallbackState,
+      JavaScriptErrorFactory? createError
+  )
+  {
+    ArgumentNullException.ThrowIfNull(name);
+    ArgumentNullException.ThrowIfNull(callback);
     ArgumentNullException.ThrowIfNull(callbackState);
 
     var nameBytes = Encoding.UTF8.GetBytes(name);
@@ -482,14 +532,24 @@ public sealed unsafe class JavaScriptRuntime
         createError
     ).ToIntPtr();
 
-    var result = context.Api->CreateHostFunctionValue(
-        context.RuntimeHandle,
-        nameBytes,
-        parameterCount,
-        &InvokeHostFunction,
-        callbackContext,
-        &ReleaseHostFunctionContext
-    );
+    ExpoJsiValueResult result;
+    fixed (JavaScriptSlotKind* parameters = signature)
+    {
+      var nativeSignature = new ExpoJsiSignature
+      {
+        Parameters = parameters,
+        ParameterCount = (uint)(signature?.Length ?? 0),
+      };
+      result = context.Api->CreateHostFunctionValue(
+          context.RuntimeHandle,
+          nameBytes,
+          parameterCount,
+          signature is null ? null : &nativeSignature,
+          &InvokeHostFunction,
+          callbackContext,
+          &ReleaseHostFunctionContext
+      );
+    }
 
     if (!result.IsOk)
     {
@@ -787,11 +847,14 @@ public sealed unsafe class JavaScriptRuntime
   }
 
   [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
-  private static ExpoJsiValueResult InvokeHostFunction(
+  private static ExpoJsiHostFunctionStatus InvokeHostFunction(
       nint callbackContext,
       ExpoJsiRuntimeHandle runtimeHandle,
       ExpoJsiValueHandle thisValueHandle,
-      ExpoJsiArgumentsHandle argumentsHandle
+      ExpoJsiSlot* slots,
+      uint slotCount,
+      uint argumentCount,
+      ExpoJsiHostFunctionResult* nativeResult
   )
   {
     HostFunctionContext? context = null;
@@ -805,26 +868,50 @@ public sealed unsafe class JavaScriptRuntime
           scope,
           new JavaScriptValueInner(jsiContext, thisValueHandle)
       );
-      var arguments = new JavaScriptArguments(jsiContext, argumentsHandle);
-      using var result = context.Callback(runtime, thisValue, arguments, context.Context);
-      return new ExpoJsiValueResult(1, result.Detach(), default);
+      var arguments = new JavaScriptArguments(jsiContext, slots, slotCount, argumentCount);
+      WriteResult(context.Callback(runtime, thisValue, arguments, context.Context), nativeResult);
+      return ExpoJsiHostFunctionStatus.Return;
     }
+    // The exception reaches JavaScript, so it is not reported here.
     catch (Exception ex)
     {
-      Console.Error.WriteLine(ex);
       if (context?.CreateError is { } createError)
       {
         try
         {
-          return new ExpoJsiValueResult(0, CreateThrownValue(context, createError, ex), default);
+          nativeResult->Slot.Value = CreateThrownValue(context, createError, ex);
+          nativeResult->Slot.Tag = ExpoJsiSlotTag.Value;
+          return ExpoJsiHostFunctionStatus.ThrowValue;
         }
         catch (Exception factoryException)
         {
           HostFunctionContext.ReportException(factoryException);
         }
       }
-      return new ExpoJsiValueResult(0, 0, context?.CaptureException(ex) ?? default);
+      nativeResult->Error = context?.CaptureException(ex) ?? default;
+      return ExpoJsiHostFunctionStatus.ThrowError;
     }
+  }
+
+  // Writes the tag last, so a result that throws leaves the slot undefined.
+  private static void WriteResult(JavaScriptResult result, ExpoJsiHostFunctionResult* nativeResult)
+  {
+    switch (result.Tag)
+    {
+      case ExpoJsiSlotTag.Bool:
+        nativeResult->Slot.Boolean = result.Number != 0 ? 1u : 0u;
+        break;
+      case ExpoJsiSlotTag.Number:
+        nativeResult->Slot.Number = result.Number;
+        break;
+      case ExpoJsiSlotTag.String:
+        ExpoJsiApi.WriteStringResult(result.Text, nativeResult);
+        return;
+      case ExpoJsiSlotTag.Value:
+        nativeResult->Slot.Value = result.Value.Detach();
+        break;
+    }
+    nativeResult->Slot.Tag = result.Tag;
   }
 
   // @ref docs/specs/host-functions-and-errors.md "Host-Function Error Factories Own No Pending Value"
@@ -879,7 +966,6 @@ public sealed unsafe class JavaScriptRuntime
     }
     catch (Exception ex)
     {
-      Console.Error.WriteLine(ex);
       return new ExpoJsiValueResult(0, 0, HostObjectContext.CaptureException(ex));
     }
   }
@@ -914,7 +1000,6 @@ public sealed unsafe class JavaScriptRuntime
     }
     catch (Exception ex)
     {
-      Console.Error.WriteLine(ex);
       return HostObjectContext.CaptureException(ex);
     }
   }
@@ -933,7 +1018,6 @@ public sealed unsafe class JavaScriptRuntime
     }
     catch (Exception ex)
     {
-      Console.Error.WriteLine(ex);
       return new ExpoJsiPropertyNamesResult(
           0,
           null,

@@ -12,4 +12,13 @@ public readonly struct BoolCodec : IJavaScriptCodec<bool>
 
   public static JavaScriptValue Encode(bool value, JavaScriptRuntime runtime, DotnetRuntimeContext context) =>
       runtime.CreateBool(value);
+
+  public static JavaScriptSlotKind SlotKind => JavaScriptSlotKind.Bool;
+
+  public static bool DecodeArgument(
+      JavaScriptArguments arguments, uint index, JavaScriptRuntime runtime, DotnetRuntimeContext context) =>
+      arguments.GetBool(index);
+
+  public static JavaScriptResult EncodeResult(bool value, JavaScriptRuntime runtime, DotnetRuntimeContext context) =>
+      JavaScriptResult.FromBool(value);
 }

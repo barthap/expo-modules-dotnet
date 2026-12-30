@@ -26,9 +26,12 @@ run_in_repo_env() {
 
 if [[ "${1:-}" == "--help" || "${1:-}" == "-h" ]]; then
 	cat <<'EOF'
-Usage: scripts/test-managed.sh [--project <repo-relative-test-csproj>] [dotnet test args...]
+Usage: scripts/test-managed.sh [--all-value-slots] [--project <repo-relative-test-csproj>] [dotnet test args...]
 
 Builds the Hermes-backed native JSI testhost and runs managed test projects.
+
+--all-value-slots builds the modules of the test projects so that each argument and each result
+crosses as a JavaScript value, which runs the code for values without a plain form.
 
 Environment:
   CONFIGURATION           .NET configuration. Default: Debug
@@ -46,6 +49,10 @@ while (($#)); do
 			fi
 			selected_projects+=("$2")
 			shift 2
+			;;
+		--all-value-slots)
+			dotnet_test_args+=("-p:ExpoModulesTestAllValueSlots=true")
+			shift
 			;;
 		*)
 			dotnet_test_args+=("$1")

@@ -217,10 +217,10 @@ expo_jsi_testhost_runtime_t *runtimeFor(expo_jsi_runtime_handle runtime)
 
 // Counts a value handle that a table entry or the testhost hands back. Mirrors
 // ValueHandle::owned: an owned handle that holds undefined, null, a boolean, or
-// a number is not linked into the runtime's owned-value list. Two borrowed handles that the bridge
+// a number is not linked into the runtime's owned-value list. The borrowed handles that the bridge
 // makes inside its own trampolines never reach this table, so they are not counted: the `this`
-// handle of a host-function call, and the value handle that the host-object property setter
-// passes to managed code.
+// handle and the argument handles of a host-function call, and the value handle that the
+// host-object property setter passes to managed code.
 // @ref docs/specs/hermes-testhost.md "Value Handle Creation Counters"
 void countCreatedValue(expo_jsi_testhost_runtime_t *testhost, const expo_jsi_value_result &result)
 {
@@ -736,15 +736,22 @@ expo_jsi_value_result countedCreateHostFunction(
   expo_jsi_runtime_handle runtime,
   const char *name,
   int32_t nameLength,
-  uint32_t parameterCount,
+  uint32_t length,
+  const expo_jsi_signature *signature,
   expo_jsi_host_function_callback_fn callback,
   void *callbackContext,
   expo_jsi_release_callback_context_fn releaseCallbackContext)
 {
   auto *testhost = runtimeFor(runtime);
   const auto *api = testhost != nullptr ? testhost->innerApi : expo::dotnet::api();
-  auto result = api->create_host_function(
-    runtime, name, nameLength, parameterCount, callback, callbackContext, releaseCallbackContext);
+  auto result = api->create_host_function(runtime,
+                                          name,
+                                          nameLength,
+                                          length,
+                                          signature,
+                                          callback,
+                                          callbackContext,
+                                          releaseCallbackContext);
   countCreatedValue(testhost, result);
   return result;
 }
@@ -761,17 +768,6 @@ expo_jsi_value_result countedCreateHostObject(
   const auto *api = testhost != nullptr ? testhost->innerApi : expo::dotnet::api();
   auto result = api->create_host_object(
     runtime, get, set, getPropertyNames, callbackContext, releaseCallbackContext);
-  countCreatedValue(testhost, result);
-  return result;
-}
-
-expo_jsi_value_result countedGetArgumentValue(expo_jsi_runtime_handle runtime,
-                                              expo_jsi_arguments_handle arguments,
-                                              uint32_t index)
-{
-  auto *testhost = runtimeFor(runtime);
-  const auto *api = testhost != nullptr ? testhost->innerApi : expo::dotnet::api();
-  auto result = api->get_argument_value(runtime, arguments, index);
   countCreatedValue(testhost, result);
   return result;
 }
@@ -895,7 +891,6 @@ const expo_jsi_api *makeCountedApi(expo_jsi_testhost_runtime_t &runtime)
   runtime.countedApi.function_call_as_constructor = countedFunctionCallAsConstructor;
   runtime.countedApi.create_host_function = countedCreateHostFunction;
   runtime.countedApi.create_host_object = countedCreateHostObject;
-  runtime.countedApi.get_argument_value = countedGetArgumentValue;
   runtime.countedApi.create_object_with_prototype = countedCreateObjectWithPrototype;
   runtime.countedApi.create_class = countedCreateClass;
   runtime.countedApi.create_class_with_superclass = countedCreateClassWithSuperclass;

@@ -5,13 +5,13 @@ namespace Expo.ModulesCore;
 public sealed class GeneratedHostFunctionRegistration : IDisposable
 {
   private readonly object gate = new();
-  private JavaScriptHostFunction? callback;
+  private JavaScriptTypedHostFunction? callback;
   private object? callbackState;
   private bool disposed;
 
   internal GeneratedHostFunctionRegistration(
       DotnetRuntimeContext runtimeContext,
-      JavaScriptHostFunction callback,
+      JavaScriptTypedHostFunction callback,
       object callbackState)
   {
     ArgumentNullException.ThrowIfNull(runtimeContext);
@@ -28,13 +28,13 @@ public sealed class GeneratedHostFunctionRegistration : IDisposable
   public object CallbackState =>
       callbackState ?? throw new ObjectDisposedException(typeof(DotnetRuntimeContext).FullName);
 
-  internal JavaScriptValue Invoke(
+  internal JavaScriptResult Invoke(
       JavaScriptRuntime runtime,
       JavaScriptValueRef thisValue,
       JavaScriptArguments arguments
   )
   {
-    JavaScriptHostFunction callbackSnapshot;
+    JavaScriptTypedHostFunction callbackSnapshot;
     object callbackStateSnapshot;
     lock (gate)
     {

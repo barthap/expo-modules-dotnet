@@ -12,4 +12,13 @@ public readonly struct StringCodec : IJavaScriptCodec<string>
 
   public static JavaScriptValue Encode(string value, JavaScriptRuntime runtime, DotnetRuntimeContext context) =>
       runtime.CreateString(value);
+
+  public static JavaScriptSlotKind SlotKind => JavaScriptSlotKind.String;
+
+  public static string DecodeArgument(
+      JavaScriptArguments arguments, uint index, JavaScriptRuntime runtime, DotnetRuntimeContext context) =>
+      arguments.GetString(index);
+
+  public static JavaScriptResult EncodeResult(string value, JavaScriptRuntime runtime, DotnetRuntimeContext context) =>
+      JavaScriptResult.FromString(value);
 }

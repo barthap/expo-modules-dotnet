@@ -9,34 +9,38 @@ namespace Expo.JSI;
 /// <remarks>
 /// Argument values are scoped to the callback invocation. Use <see cref="GetValue" /> to inspect an
 /// argument without creating an owned wrapper, and call <see cref="JavaScriptValueRef.Retain" /> if
-/// a value must escape the callback.
+/// a value must escape the callback. The other readers give the same result as
+/// <see cref="GetValue" /> followed by the reader of the value, and need no native call for an
+/// argument that arrived as a plain value.
 /// </remarks>
-public readonly struct JavaScriptArguments
+public readonly unsafe struct JavaScriptArguments
 {
   private readonly JsiContext context;
-  private readonly ExpoJsiArgumentsHandle handle;
+  private readonly ExpoJsiSlot* slots;
+  private readonly uint slotCount;
+  private readonly uint count;
 
-  internal JavaScriptArguments(JsiContext context, ExpoJsiArgumentsHandle handle)
+  internal JavaScriptArguments(JsiContext context, ExpoJsiSlot* slots, uint slotCount, uint count)
   {
     this.context = context;
-    this.handle = handle;
+    this.slots = slots;
+    this.slotCount = slotCount;
+    this.count = count;
   }
 
   /// <summary>
-  /// Gets the number of JavaScript arguments.
+  /// Gets the number of arguments that JavaScript passed.
   /// </summary>
+  /// <remarks>
+  /// It can be larger than the number of parameters in the signature of the host function. The
+  /// arguments after the last declared parameter cannot be read.
+  /// </remarks>
   public uint Count
   {
     get
     {
       ThrowIfNull();
-      unsafe
-      {
-        ExpoJsiError error;
-        var count = context.Api->GetArgumentCount(context.RuntimeHandle, handle, &error);
-        context.ThrowIfError(error, "Failed to read JavaScript argument count.");
-        return count;
-      }
+      return count;
     }
   }
 
@@ -49,25 +53,84 @@ public readonly struct JavaScriptArguments
   /// </remarks>
   public JavaScriptValueRef GetValue(uint index)
   {
-    ThrowIfNull();
-    unsafe
+    var slot = GetSlot(index);
+    var scope = JavaScriptHandleScope.CurrentFor(context);
+    if (slot->Tag == ExpoJsiSlotTag.Value)
     {
-      var result = context.Api->GetArgument(context.RuntimeHandle, handle, index);
-      if (!result.IsOk)
-      {
-        JsiContext.ThrowNativeError(result.Error, "Failed to read JavaScript argument.");
-      }
-      var scope = JavaScriptHandleScope.CurrentFor(context);
-      return JavaScriptValueRef.FromBorrowedRoot(
-          scope,
-          new JavaScriptValueInner(context, result.Value)
-      );
+      return JavaScriptValueRef.FromBorrowedRoot(scope, new JavaScriptValueInner(context, slot->Value));
     }
+    using var value = CreateValue(slot);
+    return JavaScriptValueRef.FromScopedHandle(scope, context, value.Detach());
+  }
+
+  /// <summary>Reads an argument as a boolean.</summary>
+  public bool GetBool(uint index)
+  {
+    var slot = GetSlot(index);
+    return slot->Tag == ExpoJsiSlotTag.Bool ? slot->Boolean != 0 : GetValue(index).AsBool();
+  }
+
+  /// <summary>Reads an argument as a double.</summary>
+  public double GetDouble(uint index)
+  {
+    var slot = GetSlot(index);
+    return slot->Tag == ExpoJsiSlotTag.Number ? slot->Number : GetValue(index).AsDouble();
+  }
+
+  /// <summary>Reads an argument as a string.</summary>
+  public string GetString(uint index)
+  {
+    var slot = GetSlot(index);
+    return slot->Tag == ExpoJsiSlotTag.String
+        ? ExpoJsiApi.DecodeUtf8(slot->Utf8, slot->Length)
+        : GetValue(index).AsString();
+  }
+
+  /// <summary>Gets whether an argument is JavaScript <c>undefined</c>.</summary>
+  public bool IsUndefined(uint index)
+  {
+    var slot = GetSlot(index);
+    return slot->Tag == ExpoJsiSlotTag.Value
+        ? GetValue(index).Kind == JavaScriptValueKind.Undefined
+        : slot->Tag == ExpoJsiSlotTag.Undefined;
+  }
+
+  /// <summary>Gets whether an argument is JavaScript <c>null</c> or <c>undefined</c>.</summary>
+  public bool IsNullish(uint index)
+  {
+    var slot = GetSlot(index);
+    return slot->Tag == ExpoJsiSlotTag.Value
+        ? GetValue(index).IsNullish
+        : slot->Tag is ExpoJsiSlotTag.Undefined or ExpoJsiSlotTag.Null;
+  }
+
+  private JavaScriptValue CreateValue(ExpoJsiSlot* slot)
+  {
+    var runtime = new JavaScriptRuntime(context);
+    return slot->Tag switch
+    {
+      ExpoJsiSlotTag.Undefined => runtime.CreateUndefined(),
+      ExpoJsiSlotTag.Null => runtime.CreateNull(),
+      ExpoJsiSlotTag.Bool => runtime.CreateBool(slot->Boolean != 0),
+      ExpoJsiSlotTag.Number => runtime.CreateNumber(slot->Number),
+      ExpoJsiSlotTag.String => runtime.CreateString(ExpoJsiApi.DecodeUtf8(slot->Utf8, slot->Length)),
+      _ => throw new InvalidOperationException($"Unknown argument slot tag: {(uint)slot->Tag}."),
+    };
+  }
+
+  private ExpoJsiSlot* GetSlot(uint index)
+  {
+    ThrowIfNull();
+    if (index >= slotCount)
+    {
+      throw new InvalidOperationException("Native JSI error 36: Argument index is out of range.");
+    }
+    return slots + index;
   }
 
   private void ThrowIfNull()
   {
-    if (handle == 0)
+    if (slots is null)
     {
       throw new ObjectDisposedException(nameof(JavaScriptArguments));
     }

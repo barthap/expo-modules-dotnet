@@ -25,6 +25,16 @@ public readonly struct NullableReferenceCodec<T, TCodec> : IJavaScriptCodec<T?>
   public static JavaScriptValue Encode(T? value, JavaScriptRuntime runtime, DotnetRuntimeContext context) =>
       value is null ? runtime.CreateNull() : TCodec.Encode(value, runtime, context);
 
+  public static JavaScriptSlotKind SlotKind =>
+      TCodec.SlotKind | JavaScriptSlotKind.AcceptsUndefined | JavaScriptSlotKind.AcceptsNull;
+
+  public static T? DecodeArgument(
+      JavaScriptArguments arguments, uint index, JavaScriptRuntime runtime, DotnetRuntimeContext context) =>
+      arguments.IsNullish(index) ? null : CodecSlots.Decode<T, TCodec>(arguments, index, runtime, context);
+
+  public static JavaScriptResult EncodeResult(T? value, JavaScriptRuntime runtime, DotnetRuntimeContext context) =>
+      value is null ? JavaScriptResult.Null : CodecSlots.Encode<T, TCodec>(value, runtime, context);
+
   /// <summary>Releases a non-null value through <typeparamref name="TCodec"/>.</summary>
   public static void Release(T? value)
   {

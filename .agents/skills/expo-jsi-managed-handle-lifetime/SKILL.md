@@ -146,11 +146,14 @@ proves all owned handles are released.
 ## Host Functions
 
 `thisValue`, `JavaScriptArguments`, and argument refs are callback-scoped. Do
-not capture them after the callback returns. Decode before leaving the callback;
-for async generated functions, validate and decode before `await`.
+not capture them after the callback returns. `JavaScriptArguments` points to
+memory of the native call, so a later read is a read of freed memory. Decode
+before leaving the callback; for async generated functions, validate and decode
+before `await`.
 
-Host functions return an owned `JavaScriptValue`. After return, native bridge
-code takes that handle. Do not dispose it after returning it.
+Host functions return an owned `JavaScriptValue`, or a `JavaScriptResult`, which
+can own one. After return, native bridge code takes that handle. Do not dispose
+it after returning it.
 
 ## Generated Module Ownership
 

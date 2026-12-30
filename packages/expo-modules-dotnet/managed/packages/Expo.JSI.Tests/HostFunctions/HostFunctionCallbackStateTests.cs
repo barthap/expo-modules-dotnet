@@ -43,7 +43,7 @@ public sealed class HostFunctionCallbackStateTests
     var disposeCount = 0;
     var context = new HostFunctionContext(
         default,
-        ReturnTrue,
+        (_, _, _, _) => JavaScriptResult.FromBool(true),
         new object(),
         _ => Interlocked.Increment(ref disposeCount)
     );
@@ -62,7 +62,7 @@ public sealed class HostFunctionCallbackStateTests
     var disposeCount = 0;
     var context = new HostFunctionContext(
         default,
-        ReturnTrue,
+        (_, _, _, _) => JavaScriptResult.FromBool(true),
         new object(),
         _ => Interlocked.Increment(ref disposeCount)
     );

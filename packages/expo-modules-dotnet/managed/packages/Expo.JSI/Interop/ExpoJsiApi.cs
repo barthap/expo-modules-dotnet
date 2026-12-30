@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Text;
 
@@ -155,27 +156,19 @@ internal readonly unsafe struct ExpoJsiApi
     byte*,
     int,
     uint,
+    ExpoJsiSignature*,
     delegate* unmanaged[Cdecl]<
       nint,
       ExpoJsiRuntimeHandle,
       ExpoJsiValueHandle,
-      ExpoJsiArgumentsHandle,
-    ExpoJsiValueResult>,
+      ExpoJsiSlot*,
+      uint,
+      uint,
+      ExpoJsiHostFunctionResult*,
+      ExpoJsiHostFunctionStatus>,
     nint,
     delegate* unmanaged[Cdecl]<nint, void>,
     ExpoJsiValueResult> CreateHostFunction;
-
-  private readonly delegate* unmanaged[Cdecl]<
-    ExpoJsiRuntimeHandle,
-    ExpoJsiArgumentsHandle,
-    ExpoJsiError*,
-    uint> GetArgumentsCount;
-
-  private readonly delegate* unmanaged[Cdecl]<
-    ExpoJsiRuntimeHandle,
-    ExpoJsiArgumentsHandle,
-    uint,
-    ExpoJsiValueResult> GetArgumentValue;
 
   private readonly delegate* unmanaged[Cdecl]<
     ExpoJsiRuntimeHandle,
@@ -399,8 +392,6 @@ internal readonly unsafe struct ExpoJsiApi
       || this.FunctionCallWithThis is null
       || this.FunctionCallAsConstructor is null
       || this.CreateHostFunction is null
-      || this.GetArgumentsCount is null
-      || this.GetArgumentValue is null
       || this.ReleasePromise is null
       || this.ReleaseValue is null
       || this.CreateString is null
@@ -591,7 +582,7 @@ internal readonly unsafe struct ExpoJsiApi
 
     try
     {
-      return StrictUtf8.GetString(new ReadOnlySpan<byte>(result.Data, result.Length));
+      return DecodeUtf8(result.Data, checked((uint)result.Length));
     }
     finally
     {
@@ -601,6 +592,29 @@ internal readonly unsafe struct ExpoJsiApi
       }
     }
   }
+
+  public static string DecodeUtf8(byte* data, uint length) =>
+      StrictUtf8.GetString(new ReadOnlySpan<byte>(data, checked((int)length)));
+
+  // @ref docs/specs/runtime-and-abi.md "UTF-8 String Contract"
+  // Native does not check the bytes of a result, so text that is not valid UTF-16 throws here.
+  public static void WriteStringResult(string text, ExpoJsiHostFunctionResult* result)
+  {
+    var length = StrictUtf8.GetByteCount(text);
+    if (length > 0)
+    {
+      var data = (byte*)NativeMemory.Alloc((nuint)length);
+      StrictUtf8.GetBytes(text, new Span<byte>(data, length));
+      result->Slot.Utf8 = data;
+      result->Slot.Length = (uint)length;
+      result->Release = &ReleaseStringResult;
+    }
+    result->Slot.Tag = ExpoJsiSlotTag.String;
+  }
+
+  [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
+  private static void ReleaseStringResult(byte* data, nuint length, nuint capacity) =>
+      NativeMemory.Free(data);
 
   private static void ThrowNativeError(ExpoJsiError error, string fallback)
   {
@@ -854,13 +868,17 @@ internal readonly unsafe struct ExpoJsiApi
   public ExpoJsiValueResult CreateHostFunctionValue(
     ExpoJsiRuntimeHandle runtimeHandle,
     ReadOnlySpan<byte> name,
-    uint parameterCount,
+    uint length,
+    ExpoJsiSignature* signature,
     delegate* unmanaged[Cdecl]<
       nint,
       ExpoJsiRuntimeHandle,
       ExpoJsiValueHandle,
-      ExpoJsiArgumentsHandle,
-      ExpoJsiValueResult> callback,
+      ExpoJsiSlot*,
+      uint,
+      uint,
+      ExpoJsiHostFunctionResult*,
+      ExpoJsiHostFunctionStatus> callback,
     nint callbackContext,
     delegate* unmanaged[Cdecl]<nint, void> releaseCallbackContext
   )
@@ -871,7 +889,8 @@ internal readonly unsafe struct ExpoJsiApi
         runtimeHandle,
         namePtr,
         name.Length,
-        parameterCount,
+        length,
+        signature,
         callback,
         callbackContext,
         releaseCallbackContext
@@ -910,24 +929,6 @@ internal readonly unsafe struct ExpoJsiApi
         callbackContext,
         releaseCallbackContext
     );
-  }
-
-  public uint GetArgumentCount(
-    ExpoJsiRuntimeHandle runtimeHandle,
-    ExpoJsiArgumentsHandle argumentsHandle,
-    ExpoJsiError* error
-  )
-  {
-    return GetArgumentsCount(runtimeHandle, argumentsHandle, error);
-  }
-
-  public ExpoJsiValueResult GetArgument(
-    ExpoJsiRuntimeHandle runtimeHandle,
-    ExpoJsiArgumentsHandle argumentsHandle,
-    uint index
-  )
-  {
-    return GetArgumentValue(runtimeHandle, argumentsHandle, index);
   }
 
   public void ReleasePromiseHandle(
@@ -1036,5 +1037,5 @@ internal readonly unsafe struct ExpoJsiApi
   public void ReleaseMutableBuffer(ExpoJsiMutableBufferHandle handle) => MutableBufferRelease(handle);
 
   public static uint ExpectedSize => (uint)sizeof(ExpoJsiApi);
-  public const uint ExpectedVersion = 27;
+  public const uint ExpectedVersion = 28;
 }

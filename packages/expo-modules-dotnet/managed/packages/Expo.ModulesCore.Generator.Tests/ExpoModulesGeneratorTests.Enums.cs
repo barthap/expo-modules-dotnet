@@ -21,10 +21,10 @@ public sealed partial class ExpoModulesGeneratorTests
     Assert.Empty(GeneratorDiagnosticIds(result));
     AssertNoCompilerDiagnostics(result);
     var text = GeneratedText(result);
-    Assert.Contains($"{EnumCodecName("TypeMode", "global::Expo.TestModules.TypeMode")}.Decode(arguments.GetValue(0), runtime, __expoRuntimeContext)", text, StringComparison.Ordinal);
+    Assert.Contains($"{EnumCodecName("TypeMode", "global::Expo.TestModules.TypeMode")}.DecodeArgument(arguments, 0, runtime, __expoRuntimeContext)", text, StringComparison.Ordinal);
     Assert.Contains("NumberEnumCodec<global::Expo.TestModules.TypeMode>.Decode(modeValue, runtime, context)", text, StringComparison.Ordinal);
-    Assert.Contains("NullableCodec<global::Expo.TestModules.PlainMode, NumberEnumCodec<global::Expo.TestModules.PlainMode>>.Decode(arguments.GetValue(0), runtime, __expoRuntimeContext)", text, StringComparison.Ordinal);
-    Assert.Contains("NullableCodec<global::Expo.TestModules.PlainMode, NumberEnumCodec<global::Expo.TestModules.PlainMode>>.Encode(", text, StringComparison.Ordinal);
+    Assert.Contains("NullableCodec<global::Expo.TestModules.PlainMode, NumberEnumCodec<global::Expo.TestModules.PlainMode>>.DecodeArgument(arguments, 0, runtime, __expoRuntimeContext)", text, StringComparison.Ordinal);
+    Assert.Contains("NullableCodec<global::Expo.TestModules.PlainMode, NumberEnumCodec<global::Expo.TestModules.PlainMode>>.EncodeResult(", text, StringComparison.Ordinal);
   }
 
   // A return attribute reaches the result of a Task, also inside Nullable<TEnum>, and not a
@@ -115,7 +115,7 @@ public sealed partial class ExpoModulesGeneratorTests
 
     Assert.Empty(GeneratorDiagnosticIds(result));
     AssertNoCompilerDiagnostics(result);
-    Assert.Contains("NumberEnumCodec<global::Expo.TestModules.Level>.Decode(arguments.GetValue(0), runtime, __expoRuntimeContext)", GeneratedText(result), StringComparison.Ordinal);
+    Assert.Contains("NumberEnumCodec<global::Expo.TestModules.Level>.DecodeArgument(arguments, 0, runtime, __expoRuntimeContext)", GeneratedText(result), StringComparison.Ordinal);
   }
 
   // Encode cannot pick one string for two members with one value. A pair with the same value and
@@ -283,6 +283,12 @@ public sealed partial class ExpoModulesGeneratorTests
 
             public static global::Expo.JSI.JavaScriptValue Encode(global::Expo.TestModules.DigestAlgorithm value, global::Expo.JSI.JavaScriptRuntime runtime, global::Expo.ModulesCore.DotnetRuntimeContext context) => runtime.CreateString(ToJavaScriptString(value));
 
+            public static global::Expo.JSI.JavaScriptSlotKind SlotKind => global::Expo.JSI.JavaScriptSlotKind.String;
+
+            public static global::Expo.TestModules.DigestAlgorithm DecodeArgument(global::Expo.JSI.JavaScriptArguments arguments, uint index, global::Expo.JSI.JavaScriptRuntime runtime, global::Expo.ModulesCore.DotnetRuntimeContext context) => FromJavaScriptString(arguments.GetString(index));
+
+            public static global::Expo.JSI.JavaScriptResult EncodeResult(global::Expo.TestModules.DigestAlgorithm value, global::Expo.JSI.JavaScriptRuntime runtime, global::Expo.ModulesCore.DotnetRuntimeContext context) => global::Expo.JSI.JavaScriptResult.FromString(ToJavaScriptString(value));
+
             private static global::Expo.TestModules.DigestAlgorithm FromJavaScriptString(string value) => value switch
             {
               "MD5" => global::Expo.TestModules.DigestAlgorithm.MD5,
@@ -304,8 +310,8 @@ public sealed partial class ExpoModulesGeneratorTests
             };
         """,
         EnumCodecText(text, "DigestAlgorithm"));
-    Assert.Contains($"{codecName}.Decode(arguments.GetValue(0), runtime, __expoRuntimeContext)", text, StringComparison.Ordinal);
-    Assert.Contains($"{codecName}.Encode(module.Echo(__expoArg0), runtime, __expoRuntimeContext)", text, StringComparison.Ordinal);
+    Assert.Contains($"{codecName}.DecodeArgument(arguments, 0, runtime, __expoRuntimeContext)", text, StringComparison.Ordinal);
+    Assert.Contains($"{codecName}.EncodeResult(module.Echo(__expoArg0), runtime, __expoRuntimeContext)", text, StringComparison.Ordinal);
   }
 
   // One codec per enum per provider, whatever the number of modules, shared objects, and positions;
@@ -395,9 +401,10 @@ public sealed partial class ExpoModulesGeneratorTests
     Assert.Empty(GeneratorDiagnosticIds(result));
     AssertNoCompilerDiagnostics(result);
     // Both record Decode overloads and the host function render the default.
-    Assert.Equal(
-        3,
-        CountOccurrences(GeneratedText(result), $"Undefined ? (global::Expo.TestModules.DigestAlgorithm)(1) : {DigestAlgorithmCodec}.Decode("));
+    var text = GeneratedText(result);
+    const string expression = "? (global::Expo.TestModules.DigestAlgorithm)(1) : ";
+    Assert.Equal(2, CountOccurrences(text, $"Undefined {expression}{DigestAlgorithmCodec}.Decode("));
+    Assert.Equal(1, CountOccurrences(text, $"IsUndefined(1) {expression}{DigestAlgorithmCodec}.DecodeArgument("));
   }
 
   // Dictionary keys are strings only, here and upstream, so an enum key stays unsupported.

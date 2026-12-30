@@ -14,4 +14,13 @@ public readonly struct NumberCodec<T> : IJavaScriptCodec<T>
 
   public static JavaScriptValue Encode(T value, JavaScriptRuntime runtime, DotnetRuntimeContext context) =>
       runtime.CreateNumber(double.CreateChecked(value));
+
+  public static JavaScriptSlotKind SlotKind => JavaScriptSlotKind.Number;
+
+  public static T DecodeArgument(
+      JavaScriptArguments arguments, uint index, JavaScriptRuntime runtime, DotnetRuntimeContext context) =>
+      T.CreateChecked(arguments.GetDouble(index));
+
+  public static JavaScriptResult EncodeResult(T value, JavaScriptRuntime runtime, DotnetRuntimeContext context) =>
+      JavaScriptResult.FromNumber(double.CreateChecked(value));
 }

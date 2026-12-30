@@ -86,6 +86,10 @@ Cons:
 
 #### C. Batch Argument Decode
 
+A form of this option exists: the bridge passes the arguments of a host function
+as slots (`### Requirement: Host Function Calls Pass Slots` in
+`runtime-and-abi.md`). The text below is the original proposal.
+
 Add a single ABI function that decodes all arguments at once:
 
 ```c

@@ -49,4 +49,10 @@ internal sealed record ExpoCodecDescriptor(
   /// leaf-bearing locals and as the type argument of <c>CodecRelease.Release</c>.
   /// </summary>
   public string ValueTypeName { get; init; } = string.Empty;
+
+  /// <summary>
+  /// Whether the codec has a <c>SlotKind</c>, <c>DecodeArgument</c>, and <c>EncodeResult</c> of its
+  /// own, so host-function glue passes its values without a JavaScript value.
+  /// </summary>
+  public bool HasPlainSlot { get; init; }
 }

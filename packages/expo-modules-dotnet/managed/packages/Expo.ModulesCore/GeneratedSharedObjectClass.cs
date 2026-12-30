@@ -332,13 +332,13 @@ public static class GeneratedSharedObjectClass
   )
   {
     var constructRegistration = runtimeContext.RegisterHostFunction(
-        constructTrapCallback,
+        GeneratedFunction.ToTyped(constructTrapCallback),
         trapState
     );
     try
     {
       var applyRegistration = runtimeContext.RegisterHostFunction(
-          RejectApply,
+          GeneratedFunction.ToTyped(RejectApply),
           new ApplyState(name)
       );
       try
@@ -358,6 +358,7 @@ public static class GeneratedSharedObjectClass
         using var constructTrap = runtimeContext.Runtime.CreateHostFunction(
             $"{name} construct",
             3,
+            null,
             GeneratedFunction.InvokeGeneratedHostFunction,
             constructRegistration,
             null,
@@ -369,6 +370,7 @@ public static class GeneratedSharedObjectClass
         using var applyTrap = runtimeContext.Runtime.CreateHostFunction(
             $"{name} apply",
             3,
+            null,
             GeneratedFunction.InvokeGeneratedHostFunction,
             applyRegistration,
             null,

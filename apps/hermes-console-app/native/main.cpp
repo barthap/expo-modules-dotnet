@@ -398,11 +398,12 @@ std::string run_checks(expo::dotnet::HermesConsoleRuntimeConnector &connector,
 
       auto string_release_count = release_counter.string_release_count;
       std::cout << "Released string result buffers: " << string_release_count << std::endl;
-      // Each string read releases one result buffer. The rangeOf call reads one string, its name
-      // argument, so it adds 1 to the 12 of the rest of the showcase. The echoSettings call reads
-      // two strings, the Object.prototype.toString tag and the key a, so it adds 2.
-      if (string_release_count != 15) {
-        throw std::runtime_error("Expected exactly 15 counted string result buffer releases.");
+      // Each string read through the ABI releases one result buffer. A string argument of a
+      // generated function arrives with the call and releases none. The echoSettings call reads two
+      // strings, the Object.prototype.toString tag and the key a, so it adds 2 to the 8 of the rest
+      // of the showcase.
+      if (string_release_count != 10) {
+        throw std::runtime_error("Expected exactly 10 counted string result buffer releases.");
       }
     } catch (const std::exception &error) {
       failure = error.what();

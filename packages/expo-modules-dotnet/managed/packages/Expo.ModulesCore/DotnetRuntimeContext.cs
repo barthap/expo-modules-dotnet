@@ -248,7 +248,7 @@ public sealed class DotnetRuntimeContext : IDisposable
   }
 
   internal GeneratedHostFunctionRegistration RegisterHostFunction(
-      JavaScriptHostFunction callback,
+      JavaScriptTypedHostFunction callback,
       object callbackState
   )
   {

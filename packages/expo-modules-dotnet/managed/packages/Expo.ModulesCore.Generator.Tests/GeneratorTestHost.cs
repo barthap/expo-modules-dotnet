@@ -2,6 +2,8 @@ using Expo.ModulesCore.Generator;
 using Expo.JSI;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.Diagnostics;
+using System.Diagnostics.CodeAnalysis;
 using System.Security.Cryptography;
 using System.Text;
 
@@ -13,7 +15,8 @@ internal static class GeneratorTestHost
       string source,
       string assemblyName = "Expo.TestModules",
       bool allowUnsafe = false,
-      IReadOnlyList<MetadataReference>? additionalReferences = null)
+      IReadOnlyList<MetadataReference>? additionalReferences = null,
+      IReadOnlyDictionary<string, string>? buildProperties = null)
   {
     var parseOptions = CSharpParseOptions.Default.WithLanguageVersion(LanguageVersion.Latest);
     var syntaxTree = CSharpSyntaxTree.ParseText(source, parseOptions);
@@ -29,7 +32,9 @@ internal static class GeneratorTestHost
     );
 
     var generator = new ExpoModulesGenerator();
-    GeneratorDriver driver = CSharpGeneratorDriver.Create(generator);
+    GeneratorDriver driver = CSharpGeneratorDriver.Create(
+        new[] { generator.AsSourceGenerator() },
+        optionsProvider: new BuildPropertiesProvider(buildProperties ?? new Dictionary<string, string>()));
     driver = driver.RunGeneratorsAndUpdateCompilation(
         compilation,
         out var outputCompilation,
@@ -47,6 +52,28 @@ internal static class GeneratorTestHost
             .ToArray(),
         runResult.Diagnostics
     );
+  }
+
+  // The options that a build passes for each CompilerVisibleProperty.
+  private sealed class BuildPropertiesProvider(IReadOnlyDictionary<string, string> properties)
+      : AnalyzerConfigOptionsProvider
+  {
+    public override AnalyzerConfigOptions GlobalOptions { get; } = new Options(properties);
+
+    public override AnalyzerConfigOptions GetOptions(SyntaxTree tree) => GlobalOptions;
+
+    public override AnalyzerConfigOptions GetOptions(AdditionalText textFile) => GlobalOptions;
+
+    private sealed class Options(IReadOnlyDictionary<string, string> properties) : AnalyzerConfigOptions
+    {
+      public override bool TryGetValue(string key, [NotNullWhen(true)] out string? value)
+      {
+        const string prefix = "build_property.";
+        value = null;
+        return key.StartsWith(prefix, StringComparison.Ordinal) &&
+            properties.TryGetValue(key[prefix.Length..], out value);
+      }
+    }
   }
 
   // Compiles a referenced assembly to a PE image, so its types reach the generator as metadata

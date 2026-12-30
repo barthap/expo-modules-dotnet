@@ -16,6 +16,32 @@ public interface IJavaScriptCodec<T>
   static abstract T Decode(JavaScriptValue value, JavaScriptRuntime runtime, DotnetRuntimeContext context);
   static abstract JavaScriptValue Encode(T value, JavaScriptRuntime runtime, DotnetRuntimeContext context);
 
+  // @ref docs/specs/modules-core-codecs.md "Codecs For Plain Values Use Slots"
+  /// <summary>How an argument of this codec crosses the native boundary.</summary>
+  /// <remarks>
+  /// A codec with another kind than <see cref="JavaScriptSlotKind.Value"/> also implements
+  /// <see cref="DecodeArgument"/> and <see cref="EncodeResult"/>. The kind must be constant, because
+  /// a host function reads it once, when it is registered.
+  /// </remarks>
+  static virtual JavaScriptSlotKind SlotKind => JavaScriptSlotKind.Value;
+
+  /// <summary>Decodes one argument of a host function.</summary>
+  /// <remarks>
+  /// The result, and each error, is the same as that of <c>Decode</c> for the value of the argument.
+  /// An argument that is not of <see cref="SlotKind"/> arrives as a JavaScript value.
+  /// </remarks>
+  static virtual T DecodeArgument(
+      JavaScriptArguments arguments, uint index, JavaScriptRuntime runtime, DotnetRuntimeContext context) =>
+      throw new NotSupportedException($"A codec of {typeof(T)} with a plain slot kind must implement DecodeArgument.");
+
+  /// <summary>Encodes the result of a host function.</summary>
+  /// <remarks>
+  /// Only a codec whose encoding runs no JavaScript can return a plain result, because the bridge
+  /// makes the JavaScript value after the call.
+  /// </remarks>
+  static virtual JavaScriptResult EncodeResult(T value, JavaScriptRuntime runtime, DotnetRuntimeContext context) =>
+      throw new NotSupportedException($"A codec of {typeof(T)} with a plain slot kind must implement EncodeResult.");
+
   /// <summary>Releases every JavaScript-backed leaf that <paramref name="value"/> owns.</summary>
   /// <remarks>
   /// Generated bindings call this for a decoded argument after the module call and for a returned

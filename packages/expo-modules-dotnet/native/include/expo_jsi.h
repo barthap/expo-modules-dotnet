@@ -1,5 +1,6 @@
 #pragma once
 
+#include <stddef.h>
 #include <stdint.h>
 
 #ifdef __cplusplus
@@ -7,7 +8,6 @@ namespace expo::dotnet {
 class RuntimeHandle;
 class ValueHandle;
 class PromiseHandle;
-class ArgumentsHandle;
 class ArrayBufferHandle;
 class MutableBufferHandle;
 class WeakObjectHandle;
@@ -16,7 +16,6 @@ class WeakObjectHandle;
 using expo_jsi_runtime_t = expo::dotnet::RuntimeHandle;
 using expo_jsi_value_t = expo::dotnet::ValueHandle;
 using expo_jsi_promise_t = expo::dotnet::PromiseHandle;
-using expo_jsi_arguments_t = expo::dotnet::ArgumentsHandle;
 using expo_jsi_array_buffer_t = expo::dotnet::ArrayBufferHandle;
 using expo_jsi_mutable_buffer_t = expo::dotnet::MutableBufferHandle;
 using expo_jsi_weak_object_t = expo::dotnet::WeakObjectHandle;
@@ -26,7 +25,6 @@ extern "C" {
 typedef expo_jsi_runtime_t *expo_jsi_runtime_handle;
 typedef expo_jsi_value_t *expo_jsi_value_handle;
 typedef expo_jsi_promise_t *expo_jsi_promise_handle;
-typedef expo_jsi_arguments_t *expo_jsi_arguments_handle;
 typedef expo_jsi_array_buffer_t *expo_jsi_array_buffer_handle;
 typedef expo_jsi_mutable_buffer_t *expo_jsi_mutable_buffer_handle;
 typedef expo_jsi_weak_object_t *expo_jsi_weak_object_handle;
@@ -34,7 +32,6 @@ typedef expo_jsi_weak_object_t *expo_jsi_weak_object_handle;
 typedef struct expo_jsi_runtime_t *expo_jsi_runtime_handle;
 typedef struct expo_jsi_value_t *expo_jsi_value_handle;
 typedef struct expo_jsi_promise_t *expo_jsi_promise_handle;
-typedef struct expo_jsi_arguments_t *expo_jsi_arguments_handle;
 typedef struct expo_jsi_array_buffer_t *expo_jsi_array_buffer_handle;
 typedef struct expo_jsi_mutable_buffer_t *expo_jsi_mutable_buffer_handle;
 typedef struct expo_jsi_weak_object_t *expo_jsi_weak_object_handle;
@@ -188,17 +185,90 @@ typedef struct expo_jsi_native_state_result {
   expo_jsi_error error;
 } expo_jsi_native_state_result;
 
-// Host-function callback result. ok != 0 with a non-null value returns that
-// value to JavaScript. ok == 0 with a non-null value throws that value to
-// JavaScript as is (since ABI version 24); native takes and deletes the value
-// handle and still calls error.release when it is set. ok == 0 with a null
-// value, or a null value, throws a new Error from the length-delimited
-// error.message. HostObject getter results keep the message meaning.
-typedef expo_jsi_value_result (*expo_jsi_host_function_callback_fn)(
-  void *callback_context,
-  expo_jsi_runtime_handle runtime,
-  expo_jsi_value_handle this_value,
-  expo_jsi_arguments_handle arguments);
+typedef enum expo_jsi_slot_tag {
+  EXPO_JSI_SLOT_UNDEFINED = 0,
+  EXPO_JSI_SLOT_NULL = 1,
+  EXPO_JSI_SLOT_BOOL = 2,
+  EXPO_JSI_SLOT_NUMBER = 3,
+  EXPO_JSI_SLOT_STRING = 4,
+  EXPO_JSI_SLOT_VALUE = 5
+} expo_jsi_slot_tag;
+
+typedef union expo_jsi_slot_payload {
+  double number;
+  uint32_t boolean;
+  const uint8_t *utf8;
+  expo_jsi_value_handle value;
+} expo_jsi_slot_payload;
+
+// One JavaScript value: a plain value, or a handle. The tag is an expo_jsi_slot_tag and names the
+// member of `as`. `length` is the number of bytes of a STRING and 0 for the other tags.
+typedef struct expo_jsi_slot {
+  uint32_t tag;
+  uint32_t length;
+  expo_jsi_slot_payload as;
+} expo_jsi_slot;
+
+// Two flags of a parameter. Without its flag, undefined or null arrives as a VALUE, like each other
+// value that is not of the declared kind.
+#define EXPO_JSI_PARAM_ACCEPTS_UNDEFINED 0x40
+#define EXPO_JSI_PARAM_ACCEPTS_NULL 0x80
+
+// The parameters that a host function declares. create_host_function copies it.
+typedef struct expo_jsi_signature {
+  // One byte for each parameter: the tag BOOL, NUMBER, STRING or VALUE as its kind, and the flags.
+  const uint8_t *params;
+  uint32_t param_count;
+} expo_jsi_signature;
+
+typedef void (*expo_jsi_release_result_string_fn)(const uint8_t *data,
+                                                  size_t length,
+                                                  size_t capacity);
+
+// Native clears it before the call. The callback owns nothing in it after it returned.
+typedef struct expo_jsi_host_function_result {
+  // A VALUE is an owned handle, which native takes and deletes. The bytes of a STRING must be valid
+  // UTF-8, because native does not check them, and must stay valid until `release`.
+  expo_jsi_slot slot;
+  // For a STRING only. Native calls `release` once with the data, the length, and this capacity.
+  // Null for bytes that need no release.
+  size_t capacity;
+  expo_jsi_release_result_string_fn release;
+  // For EXPO_JSI_HOST_FUNCTION_THROW_ERROR. Native calls its release callback once when it is set.
+  expo_jsi_error error;
+} expo_jsi_host_function_result;
+
+typedef enum expo_jsi_host_function_status {
+  // Returns the slot to JavaScript.
+  EXPO_JSI_HOST_FUNCTION_RETURN = 0,
+  // Throws the slot, which must be a VALUE, to JavaScript as is.
+  EXPO_JSI_HOST_FUNCTION_THROW_VALUE = 1,
+  // Throws a new Error from the length-delimited message of `error`.
+  EXPO_JSI_HOST_FUNCTION_THROW_ERROR = 2
+} expo_jsi_host_function_status;
+
+// The callback of a host function. Returns an expo_jsi_host_function_status. An unknown status, an
+// unknown tag, a VALUE whose handle is null or borrowed, and a STRING with null data or more than
+// INT32_MAX bytes throw an Error with a fixed message.
+//
+// `argument_count` is the number of arguments that JavaScript passed. The callback checks it.
+// With a signature, `slot_count` is the smaller one of `argument_count` and the parameter count. An
+// argument of the declared kind has the tag of that kind, and undefined and null have their own
+// tags for a parameter that accepts them. Each other argument is a VALUE, so the callback reports
+// the wrong type. Without a signature, `slot_count` is `argument_count` and each slot is a VALUE.
+//
+// Making the slots runs no JavaScript. The slots, their handles, their string bytes, and
+// `this_value` belong to native and are valid until the callback returns.
+//
+// The runtime can end while JavaScript runs. With a signature, a call after that throws and does
+// not run the callback. A result that is not a VALUE throws when the runtime ended during the call.
+typedef int32_t (*expo_jsi_host_function_callback_fn)(void *callback_context,
+                                                      expo_jsi_runtime_handle runtime,
+                                                      expo_jsi_value_handle this_value,
+                                                      const expo_jsi_slot *slots,
+                                                      uint32_t slot_count,
+                                                      uint32_t argument_count,
+                                                      expo_jsi_host_function_result *result);
 
 typedef void (*expo_jsi_release_callback_context_fn)(void *callback_context);
 
@@ -340,11 +410,19 @@ typedef expo_jsi_value_result (*expo_jsi_function_call_as_constructor_fn)(
   const expo_jsi_value_handle *arguments,
   uint32_t argument_count);
 
+// `length` is the `length` property of the function. It can be smaller than the parameter count of
+// the signature, because optional parameters do not count. `signature` is null for a variadic
+// function.
+//
+// Native calls `release_callback_context` once when it destroys the function, on any thread. When
+// the creation fails, native can call it or not, so the caller needs a context that accepts a
+// second release.
 typedef expo_jsi_value_result (*expo_jsi_create_host_function_fn)(
   expo_jsi_runtime_handle runtime,
   const char *name,
   int32_t name_len,
-  uint32_t parameter_count,
+  uint32_t length,
+  const expo_jsi_signature *signature,
   expo_jsi_host_function_callback_fn callback,
   void *callback_context,
   expo_jsi_release_callback_context_fn release_callback_context);
@@ -356,14 +434,6 @@ typedef expo_jsi_value_result (*expo_jsi_create_host_object_fn)(
   expo_jsi_host_object_get_property_names_fn get_property_names,
   void *callback_context,
   expo_jsi_release_callback_context_fn release_callback_context);
-
-typedef uint32_t (*expo_jsi_get_arguments_count_fn)(expo_jsi_runtime_handle runtime,
-                                                    expo_jsi_arguments_handle arguments,
-                                                    expo_jsi_error *error);
-
-typedef expo_jsi_value_result (*expo_jsi_get_argument_value_fn)(expo_jsi_runtime_handle runtime,
-                                                                expo_jsi_arguments_handle arguments,
-                                                                uint32_t index);
 
 typedef void (*expo_jsi_release_value_fn)(expo_jsi_runtime_handle runtime,
                                           expo_jsi_value_handle value);
@@ -488,8 +558,6 @@ typedef struct expo_jsi_api {
   expo_jsi_function_call_with_this_fn function_call_with_this;
   expo_jsi_function_call_as_constructor_fn function_call_as_constructor;
   expo_jsi_create_host_function_fn create_host_function;
-  expo_jsi_get_arguments_count_fn get_arguments_count;
-  expo_jsi_get_argument_value_fn get_argument_value;
   expo_jsi_release_promise_fn release_promise;
   expo_jsi_release_value_fn release_value;
   expo_jsi_create_string_fn create_string;

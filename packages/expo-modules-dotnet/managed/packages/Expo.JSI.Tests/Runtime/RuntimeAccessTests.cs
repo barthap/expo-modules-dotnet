@@ -982,12 +982,13 @@ public sealed class RuntimeAccessTests
   private static unsafe void InstallRawFunction(
       JavaScriptRuntime runtime,
       string name,
-      delegate* unmanaged[Cdecl]<nint, nint, nint, nint, ExpoJsiValueResult> callback)
+      delegate* unmanaged[Cdecl]<
+        nint, nint, nint, ExpoJsiSlot*, uint, uint, ExpoJsiHostFunctionResult*, ExpoJsiHostFunctionStatus> callback)
   {
     var jsi = runtime.Context;
     rawApi = jsi.Api;
     var result = jsi.Api->CreateHostFunctionValue(
-        jsi.RuntimeHandle, Encoding.UTF8.GetBytes(name), 0, callback, 0, &ReleaseNothing);
+        jsi.RuntimeHandle, Encoding.UTF8.GetBytes(name), 0, null, callback, 0, &ReleaseNothing);
     Assert.True(result.IsOk);
     using var function = new JavaScriptFunction(jsi, result.Value);
     using var value = function.AsValue();
@@ -1009,32 +1010,68 @@ public sealed class RuntimeAccessTests
   }
 
   [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
-  private static ExpoJsiValueResult ReturnThis(
-      nint context, nint runtime, nint thisValue, nint arguments) => new(1, thisValue, default);
+  private static unsafe ExpoJsiHostFunctionStatus ReturnThis(
+      nint context,
+      nint runtime,
+      nint thisValue,
+      ExpoJsiSlot* slots,
+      uint slotCount,
+      uint argumentCount,
+      ExpoJsiHostFunctionResult* result)
+  {
+    result->Slot = new ExpoJsiSlot { Tag = ExpoJsiSlotTag.Value, Value = thisValue };
+    return ExpoJsiHostFunctionStatus.Return;
+  }
 
   [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
-  private static ExpoJsiValueResult ThrowThis(
-      nint context, nint runtime, nint thisValue, nint arguments) => new(0, thisValue, default);
+  private static unsafe ExpoJsiHostFunctionStatus ThrowThis(
+      nint context,
+      nint runtime,
+      nint thisValue,
+      ExpoJsiSlot* slots,
+      uint slotCount,
+      uint argumentCount,
+      ExpoJsiHostFunctionResult* result)
+  {
+    result->Slot = new ExpoJsiSlot { Tag = ExpoJsiSlotTag.Value, Value = thisValue };
+    return ExpoJsiHostFunctionStatus.ThrowValue;
+  }
 
   [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
-  private static unsafe ExpoJsiValueResult ReturnArgument(
-      nint context, nint runtime, nint thisValue, nint arguments) =>
-    rawApi->GetArgument(runtime, arguments, 0);
+  private static unsafe ExpoJsiHostFunctionStatus ReturnArgument(
+      nint context,
+      nint runtime,
+      nint thisValue,
+      ExpoJsiSlot* slots,
+      uint slotCount,
+      uint argumentCount,
+      ExpoJsiHostFunctionResult* result)
+  {
+    result->Slot = slots[0];
+    return ExpoJsiHostFunctionStatus.Return;
+  }
 
   // Calls the function in its second argument while the first one is borrowed. Then it reads the
   // borrowed handle again, which fails when a callback in between deleted it.
   [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
-  private static unsafe ExpoJsiValueResult KeepArgument(
-      nint context, nint runtime, nint thisValue, nint arguments)
+  private static unsafe ExpoJsiHostFunctionStatus KeepArgument(
+      nint context,
+      nint runtime,
+      nint thisValue,
+      ExpoJsiSlot* slots,
+      uint slotCount,
+      uint argumentCount,
+      ExpoJsiHostFunctionResult* result)
   {
-    keptArgument = rawApi->GetArgument(runtime, arguments, 0).Value;
-    var function = rawApi->GetArgument(runtime, arguments, 1).Value;
-    var messages = rawApi->CallFunction(runtime, function, []);
+    keptArgument = slots[0].Value;
+    var messages = rawApi->CallFunction(runtime, slots[1].Value, []);
     var text = rawApi->ReadString(runtime, messages.Value);
     rawApi->ReleaseValueHandle(runtime, messages.Value);
     ExpoJsiError error;
     var kind = rawApi->GetKind(runtime, keptArgument, &error);
-    return rawApi->CreateStringValue(runtime, $"{text}|{kind}");
+    result->Slot.Value = rawApi->CreateStringValue(runtime, $"{text}|{kind}").Value;
+    result->Slot.Tag = ExpoJsiSlotTag.Value;
+    return ExpoJsiHostFunctionStatus.Return;
   }
 
   [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]

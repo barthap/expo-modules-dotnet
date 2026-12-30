@@ -10,8 +10,10 @@ without observing C++ JSI layouts. The ABI lives in
 
 ### Requirement: Opaque Handle Boundary
 
-The system SHALL expose JavaScript runtime, value, promise capability, and
-argument concepts to C# only as opaque handles.
+The system SHALL expose JavaScript runtime, value, and promise capability
+concepts to C# only as opaque handles. A host function call MAY pass a boolean, a
+number, or a string as plain data, as `### Requirement: Host Function Calls Pass
+Slots` defines.
 
 #### Scenario: C# receives native handles
 - **GIVEN** a native host has a valid `expo_jsi_api` table and runtime handle
@@ -22,8 +24,8 @@ argument concepts to C# only as opaque handles.
 #### Scenario: Raw JSI layouts stay native
 - **GIVEN** C# code needs to create, read, retain, or release a JavaScript value
 - **WHEN** the operation crosses the bridge
-- **THEN** it SHALL call an `expo_jsi_api` function pointer instead of reading a
-  `facebook::jsi::*` layout
+- **THEN** it SHALL call an `expo_jsi_api` function pointer, or read a slot of the
+  current host function call, instead of reading a `facebook::jsi::*` layout
 
 ### Requirement: ABI Carries Only Host Knowledge
 
@@ -44,6 +46,14 @@ JavaScript runtime can attach native state to an object or change the
 collector's accounting for it, so neither has a managed alternative. A reading
 of this rule that requires every ABI value to be host knowledge would exclude
 both.
+
+The signature, the slots, and the result of a host function call are host-owned
+handle surface. An argument is a host-owned value, and only the host can read it
+from the JavaScript runtime or make a JavaScript value from a result. A slot
+carries a copy of a primitive value in place of its handle. The signature says
+which copies the host makes. The release function of a string result returns
+memory of managed code to managed code, because only the host knows when it has
+copied the text.
 
 #### Scenario: A capability exists in portable .NET
 - **GIVEN** a module needs filesystem I/O, HTTP, hashing, culture, or time
@@ -318,10 +328,78 @@ frames.
 - **WHEN** the caller needs to distinguish false from failure
 - **THEN** it SHALL inspect the structured error out-parameter
 
+### Requirement: Host Function Calls Pass Slots
+
+`create_host_function` SHALL be the only entry that creates a host function, and
+`expo_jsi_host_function_callback_fn` SHALL be the only form of its callback. An
+argument and a result are each one `expo_jsi_slot`: a tag and a payload. The tags
+are `UNDEFINED`, `NULL`, `BOOL`, `NUMBER`, `STRING`, and `VALUE`. A `STRING`
+payload is UTF-8 bytes with a length. A `VALUE` payload is a value handle.
+
+The signature is optional. It has one byte for each parameter: the tag `BOOL`,
+`NUMBER`, `STRING`, or `VALUE`, plus the flags
+`EXPO_JSI_PARAM_ACCEPTS_UNDEFINED` and `EXPO_JSI_PARAM_ACCEPTS_NULL`. The bridge
+SHALL copy the signature. It SHALL reject a signature with a missing array or
+with an unknown tag.
+
+With a signature:
+
+- The bridge SHALL pass at most one slot for each declared parameter.
+- An argument of the declared kind SHALL arrive in the plain slot of that kind.
+- `undefined` and `null` SHALL arrive as `UNDEFINED` and `NULL` only when the
+  parameter has the flag for them.
+- Each other argument SHALL arrive as `VALUE`. The bridge SHALL make no type
+  error and SHALL check no range, so managed code has the only implementation of
+  the errors.
+
+Without a signature, each argument that JavaScript passed SHALL arrive as
+`VALUE`.
+
+`argument_count` SHALL be the number of arguments that JavaScript passed. The
+bridge SHALL NOT check it. To fill the slots, the bridge SHALL run no JavaScript.
+The slots, the handles in them, and the string bytes SHALL stay valid until the
+callback returns. The number of arguments SHALL have no limit in the bridge.
+A call with up to 8 slots SHALL need no heap memory for the slots and the handles.
+
+The callback returns a status. With `EXPO_JSI_HOST_FUNCTION_RETURN`, the slot of
+the result is the return value, and its tag alone says its kind. The bridge SHALL
+call the release function of a `STRING` result exactly once, with each status and
+also when the bridge throws. A result without a meaning, such as an unknown tag
+or a `VALUE` without a handle, SHALL become a JavaScript `Error`.
+
+Reason to keep next to the requirement: with one handle for each argument and one
+ABI entry for each read, the reads of two numbers and the result needed 7 ABI
+calls. The flags are two and not one, because `null` for a parameter with a
+default that is not nullable is an error, and managed code needs the value to
+make that error.
+
+#### Scenario: A call with plain arguments and a plain result
+- **GIVEN** a host function with the signature `NUMBER`, `NUMBER`
+- **WHEN** JavaScript passes two numbers and the callback returns a number
+- **THEN** the call SHALL make no ABI entry call and create no value handle for an
+  argument or for the result
+
+#### Scenario: An argument has another type
+- **GIVEN** a parameter with the kind `NUMBER` and no flags
+- **WHEN** JavaScript passes a string, `undefined`, or `null`
+- **THEN** the slot SHALL be a `VALUE` with a borrowed handle
+
+#### Scenario: More arguments than parameters
+- **GIVEN** a signature with two parameters
+- **WHEN** JavaScript passes 20 arguments
+- **THEN** the callback SHALL get 2 slots and the argument count 20
+
+#### Scenario: Many arguments without a signature
+- **GIVEN** a host function without a signature
+- **WHEN** JavaScript passes 200 arguments
+- **THEN** the callback SHALL get 200 `VALUE` slots
+
 ### Requirement: Host-Function Results Can Carry A Thrown Value
 
-A host-function callback result (`expo_jsi_host_function_callback_fn`) with
-`ok == 0` and a non-null `value` SHALL mean "throw this value". This category
+A host-function callback (`expo_jsi_host_function_callback_fn`) that returns
+`EXPO_JSI_HOST_FUNCTION_THROW_VALUE` with an owned handle in a `VALUE` slot SHALL
+mean "throw this value". `EXPO_JSI_HOST_FUNCTION_THROW_ERROR` SHALL mean "throw a
+new `Error` with the message of the result". This category
 is host-owned handles: only native code can raise a JavaScript exception,
 because managed exceptions SHALL NOT cross unmanaged frames. The ABI SHALL NOT
 carry an error code string; codes and messages are module logic and travel
@@ -330,8 +408,8 @@ A change to this meaning SHALL increase `kApiVersion` and
 `ExpoJsiApi.ExpectedVersion` together.
 
 #### Scenario: Native throws a managed-built value
-- **GIVEN** a host-function callback returns `ok = 0` with a non-null value
-  handle
+- **GIVEN** a host-function callback returns
+  `EXPO_JSI_HOST_FUNCTION_THROW_VALUE` with an owned value handle
 - **WHEN** native handles the result
 - **THEN** it SHALL throw `jsi::JSError` built from that value, so JavaScript
   catches the same value
@@ -339,10 +417,12 @@ A change to this meaning SHALL increase `kApiVersion` and
 - **AND** it SHALL invoke the error release callback when one is present
 
 #### Scenario: Native throws from a message
-- **GIVEN** a host-function callback returns `ok = 0` with a null value handle
+- **GIVEN** a host-function callback returns
+  `EXPO_JSI_HOST_FUNCTION_THROW_ERROR`, or `EXPO_JSI_HOST_FUNCTION_THROW_VALUE`
+  without an owned value handle
 - **WHEN** native handles the result
 - **THEN** it SHALL throw a new JavaScript `Error` from the length-delimited
-  message as today
+  message
 
 #### Scenario: HostObject getter returns a value with a failure
 - **GIVEN** a HostObject getter returns `ok = 0` with a non-null value handle
@@ -351,8 +431,8 @@ A change to this meaning SHALL increase `kApiVersion` and
 
 ### Requirement: Callback Results Own Their Value Handle
 
-A result of a host-function callback or of a HostObject getter SHALL carry an
-owned value handle. The bridge SHALL move the JSI value out of that handle into
+A `VALUE` result of a host-function callback and a result of a HostObject getter
+SHALL carry an owned value handle. The bridge SHALL move the JSI value out of that handle into
 JavaScript and SHALL free the handle. It SHALL NOT copy the value, because a copy
 leaves a second reference in the handle, and the bridge must abandon that one
 when the connector became invalid during the call.
@@ -365,7 +445,7 @@ and the bridge SHALL NOT delete that handle.
 
 #### Scenario: A callback returns a borrowed handle
 - **GIVEN** a callback result carries the `this` handle or an argument handle,
-  with `ok = 1` or `ok = 0`
+  with a success status or a failure status
 - **WHEN** native handles the result
 - **THEN** JavaScript SHALL get an `Error` with the message of the result, or with
   the fallback message when the result has none
@@ -389,7 +469,13 @@ The ABI SHALL represent strings as UTF-8 pointer plus byte length and SHALL
 provide a release callback for owned native string buffers.
 Native SHALL validate managed-provided string, property-name, and host-function-name
 byte spans as strict UTF-8 before constructing `jsi::String` or `jsi::PropNameID`
-values.
+values. One case is different: native SHALL NOT validate the `STRING` slot of a
+host function result. Managed code SHALL encode that text strictly, so invalid
+UTF-16 is an exception before the callback returns.
+
+The result is the only managed string on the call path of each function that
+returns text, and the encoder of .NET already makes the check. A second check in
+native would find nothing.
 
 #### Scenario: Managed code reads a JavaScript string
 - **GIVEN** native returns `expo_jsi_string_result`
@@ -404,6 +490,12 @@ values.
 - **WHEN** native receives the bytes through the ABI or a HostObject callback
 - **THEN** native SHALL reject them before constructing the corresponding JSI
   string or property-name value
+
+#### Scenario: A host function returns invalid UTF-16
+- **GIVEN** a callback returns a C# string with a lone surrogate
+- **WHEN** managed code writes the result
+- **THEN** the call SHALL throw, and JavaScript SHALL NOT get a changed or shorter
+  text
 
 ### Requirement: ABI Version And Size Validation
 
@@ -1057,7 +1149,8 @@ without a flag SHALL be rejected when the runtime handle is created.
 
 A release that waits for the runtime SHALL be in a list of pending releases with
 one atomic flag. The next entry with runtime access SHALL drain that list, and
-SHALL look only at the entries that wait.
+SHALL look only at the entries that wait. A host function call with a signature
+SHALL drain it as an entry does, because such a call can use no entry.
 
 The creation and the release of an owned non-primitive handle still take the
 process-wide lock of the owned-value lists.

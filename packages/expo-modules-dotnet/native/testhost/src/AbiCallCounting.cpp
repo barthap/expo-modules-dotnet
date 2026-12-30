@@ -37,8 +37,6 @@
   X(function_call_with_this)                                                                       \
   X(function_call_as_constructor)                                                                  \
   X(create_host_function)                                                                          \
-  X(get_arguments_count)                                                                           \
-  X(get_argument_value)                                                                            \
   X(release_promise)                                                                               \
   X(release_value)                                                                                 \
   X(create_string)                                                                                 \

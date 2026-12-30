@@ -90,7 +90,7 @@ public sealed partial class ExpoModulesGeneratorTests
     );
 
     var source = Assert.Single(result.GeneratedSources).Text;
-    Assert.Matches(@"arguments\.Count <= 1 \? default : [^\n]*arguments\.GetValue\(1\)", source);
+    Assert.Matches(@"arguments\.Count <= 1 \? default : [^\n]*\(arguments, 1,", source);
     Assert.DoesNotMatch(@"arguments\.Count <= 0", source);
   }
 }

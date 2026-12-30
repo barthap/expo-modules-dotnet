@@ -11,7 +11,8 @@ public sealed partial class ExpoModulesGenerator
       SourceProductionContext context,
       string assemblyName,
       IEnumerable<ExpoModuleModel> modules,
-      IEnumerable<ExpoSharedObjectModel> sharedObjects)
+      IEnumerable<ExpoSharedObjectModel> sharedObjects,
+      ExpoSlotMode slotMode)
   {
     var sharedObjectModels = sharedObjects.ToArray();
 
@@ -195,7 +196,7 @@ public sealed partial class ExpoModulesGenerator
     builder.AppendLine("  }");
     foreach (var module in moduleModels)
     {
-      EmitModuleRegistrationFunction(builder, module, GetEmittableClasses(module));
+      EmitModuleRegistrationFunction(builder, module, GetEmittableClasses(module), slotMode);
     }
     foreach (var module in moduleModels)
     {
@@ -205,27 +206,27 @@ public sealed partial class ExpoModulesGenerator
     {
       foreach (var function in module.Functions.Values)
       {
-        EmitHostFunction(builder, module, function);
+        EmitHostFunction(builder, module, function, slotMode);
       }
       foreach (var property in module.Properties.Values)
       {
-        EmitPropertyGetter(builder, module, property);
+        EmitPropertyGetter(builder, module, property, slotMode);
         if (property.HasSetter)
         {
-          EmitPropertySetter(builder, module, property);
+          EmitPropertySetter(builder, module, property, slotMode);
         }
       }
       if (module.StartObservingHooks.Values.Count > 0)
       {
-        EmitObservingHookFunction(builder, module, "startObserving", module.StartObservingHooks.Values);
+        EmitObservingHookFunction(builder, module, "startObserving", module.StartObservingHooks.Values, slotMode);
       }
       if (module.StopObservingHooks.Values.Count > 0)
       {
-        EmitObservingHookFunction(builder, module, "stopObserving", module.StopObservingHooks.Values);
+        EmitObservingHookFunction(builder, module, "stopObserving", module.StopObservingHooks.Values, slotMode);
       }
       foreach (var sharedObject in GetEmittableClasses(module))
       {
-        EmitSharedObjectClassGlue(builder, module, sharedObject);
+        EmitSharedObjectClassGlue(builder, module, sharedObject, slotMode);
       }
     }
     builder.AppendLine("}");
@@ -284,7 +285,8 @@ public sealed partial class ExpoModulesGenerator
   private static void EmitSharedObjectClassGlue(
       StringBuilder builder,
       ExpoModuleModel module,
-      ExpoSharedObjectModel sharedObject)
+      ExpoSharedObjectModel sharedObject,
+      ExpoSlotMode slotMode)
   {
     if (sharedObject.Constructor is not null)
     {
@@ -301,7 +303,7 @@ public sealed partial class ExpoModulesGenerator
         sharedObject.Events.Values.Any(@event => @event.IsDispatchable);
     if (hasMembers)
     {
-      EmitSharedObjectMemberInstaller(builder, module, sharedObject);
+      EmitSharedObjectMemberInstaller(builder, module, sharedObject, slotMode);
     }
 
     foreach (var function in sharedObject.Functions.Values)
@@ -310,6 +312,7 @@ public sealed partial class ExpoModulesGenerator
           builder,
           module,
           function,
+          slotMode,
           new SharedObjectHostTarget(
               GetSharedObjectFunctionName(module, sharedObject, function),
               sharedObject.JavaScriptClassName,
@@ -323,6 +326,7 @@ public sealed partial class ExpoModulesGenerator
           builder,
           module,
           property,
+          slotMode,
           new SharedObjectHostTarget(
               GetSharedObjectPropertyGetterName(module, sharedObject, property),
               sharedObject.JavaScriptClassName,
@@ -335,6 +339,7 @@ public sealed partial class ExpoModulesGenerator
             builder,
             module,
             property,
+            slotMode,
             new SharedObjectHostTarget(
                 GetSharedObjectPropertySetterName(module, sharedObject, property),
                 sharedObject.JavaScriptClassName,
@@ -374,7 +379,7 @@ public sealed partial class ExpoModulesGenerator
       for (var index = 0; index < parameters.Count; index++)
       {
         var parameter = parameters[index];
-        var decodeExpression = GetParameterExpression(parameter, index, "runtime", "Length");
+        var decodeExpression = GetParameterExpression(parameter, index, "runtime", ExpoSlotMode.JavaScriptArray);
         builder.AppendLine($"{indent}{GetLocalDeclaration(parameter.Codec, GetParameterLocalName(index), decodeExpression)}");
       }
 
@@ -418,7 +423,8 @@ public sealed partial class ExpoModulesGenerator
   private static void EmitSharedObjectMemberInstaller(
       StringBuilder builder,
       ExpoModuleModel module,
-      ExpoSharedObjectModel sharedObject)
+      ExpoSharedObjectModel sharedObject,
+      ExpoSlotMode slotMode)
   {
     builder.AppendLine();
     builder.AppendLine($"  private static void {GetSharedObjectMemberInstallerName(module, sharedObject)}(");
@@ -434,6 +440,7 @@ public sealed partial class ExpoModulesGenerator
       builder.AppendLine("        prototype,");
       builder.AppendLine($"        \"{EscapeString(function.JavaScriptName)}\",");
       builder.AppendLine($"        {GetRequiredParameterCount(function)},");
+      builder.AppendLine($"        {GetSignature(function, slotMode)},");
       builder.AppendLine($"        {GetSharedObjectFunctionName(module, sharedObject, function)},");
       builder.AppendLine($"        typeof({sharedObject.FullyQualifiedTypeName})");
       builder.AppendLine("    );");
@@ -445,6 +452,7 @@ public sealed partial class ExpoModulesGenerator
       builder.AppendLine("        prototype,");
       builder.AppendLine($"        \"{EscapeString(property.JavaScriptName)}\",");
       builder.AppendLine($"        {GetSharedObjectPropertyGetterName(module, sharedObject, property)},");
+      builder.AppendLine($"        {GetSetterSlotKind(property, slotMode)},");
       builder.AppendLine(property.HasSetter
           ? $"        {GetSharedObjectPropertySetterName(module, sharedObject, property)},"
           : "        null,");
@@ -457,7 +465,8 @@ public sealed partial class ExpoModulesGenerator
   private static void EmitModuleRegistrationFunction(
       StringBuilder builder,
       ExpoModuleModel module,
-      IReadOnlyList<ExpoSharedObjectModel> ownedClasses)
+      IReadOnlyList<ExpoSharedObjectModel> ownedClasses,
+      ExpoSlotMode slotMode)
   {
     var moduleVariable = $"module_{SanitizeIdentifier(module.ModuleName)}";
     var moduleInstanceVariable = $"instance_{SanitizeIdentifier(module.ModuleName)}";
@@ -496,11 +505,11 @@ public sealed partial class ExpoModulesGenerator
     }
     if (module.StartObservingHooks.Values.Count > 0)
     {
-      EmitObservingHookRegistration(builder, module, moduleVariable, moduleInstanceVariable, "startObserving", "      ");
+      EmitObservingHookRegistration(builder, module, moduleVariable, moduleInstanceVariable, "startObserving", slotMode, "      ");
     }
     if (module.StopObservingHooks.Values.Count > 0)
     {
-      EmitObservingHookRegistration(builder, module, moduleVariable, moduleInstanceVariable, "stopObserving", "      ");
+      EmitObservingHookRegistration(builder, module, moduleVariable, moduleInstanceVariable, "stopObserving", slotMode, "      ");
     }
     foreach (var function in module.Functions.Values)
     {
@@ -511,6 +520,7 @@ public sealed partial class ExpoModulesGenerator
       builder.AppendLine($"          {moduleVariable},");
       builder.AppendLine($"          \"{EscapeString(function.JavaScriptName)}\",");
       builder.AppendLine($"          {GetRequiredParameterCount(function)},");
+      builder.AppendLine($"          {GetSignature(function, slotMode)},");
       builder.AppendLine($"          {GetHostFunctionName(module, function)},");
       builder.AppendLine($"          {moduleInstanceVariable}");
       builder.AppendLine("      );");
@@ -522,6 +532,7 @@ public sealed partial class ExpoModulesGenerator
       builder.AppendLine($"          {moduleVariable},");
       builder.AppendLine($"          \"{EscapeString(property.JavaScriptName)}\",");
       builder.AppendLine($"          {GetPropertyGetterFunctionName(module, property)},");
+      builder.AppendLine($"          {GetSetterSlotKind(property, slotMode)},");
       builder.AppendLine(property.HasSetter
           ? $"          {GetPropertySetterFunctionName(module, property)},"
           : "          null,");
@@ -847,12 +858,15 @@ public sealed partial class ExpoModulesGenerator
   private static string GetLifecycleHookExpression(ExpoLifecycleHookModel? hook) =>
       hook is null ? "null" : $"static module => module.{hook.MethodName}()";
 
+  private static readonly ExpoCodecDescriptor ObservedEventNameCodec = PlainCodec("StringCodec");
+
   private static void EmitObservingHookRegistration(
       StringBuilder builder,
       ExpoModuleModel module,
       string moduleVariable,
       string moduleInstanceVariable,
       string javaScriptName,
+      ExpoSlotMode slotMode,
       string indent = "    ")
   {
     builder.AppendLine($"{indent}GeneratedFunction.DefineSync(");
@@ -860,6 +874,7 @@ public sealed partial class ExpoModulesGenerator
     builder.AppendLine($"{indent}    {moduleVariable},");
     builder.AppendLine($"{indent}    \"{javaScriptName}\",");
     builder.AppendLine($"{indent}    1,");
+    builder.AppendLine($"{indent}    {GetSignature(new[] { GetSlotKind(ObservedEventNameCodec, slotMode) })},");
     builder.AppendLine($"{indent}    {GetObservingHookFunctionName(module, javaScriptName)},");
     builder.AppendLine($"{indent}    {moduleInstanceVariable}");
     builder.AppendLine($"{indent});");
@@ -869,20 +884,19 @@ public sealed partial class ExpoModulesGenerator
       StringBuilder builder,
       ExpoModuleModel module,
       ExpoFunctionModel function,
+      ExpoSlotMode slotMode,
       SharedObjectHostTarget? shared = null)
   {
     if (!function.IsAsync && function.Parameters.Values.Any(parameter =>
             parameter.PassingKind != ExpoParameterPassingKind.Codec))
     {
-      EmitSpanHostFunction(builder, module, function, shared);
+      EmitSpanHostFunction(builder, module, function, slotMode, shared);
       return;
     }
 
     var hostFunctionName = shared?.HostFunctionName ?? GetHostFunctionName(module, function);
     var label = shared?.Label ?? module.ModuleName;
 
-    builder.AppendLine();
-    builder.AppendLine($"  private static global::Expo.JSI.JavaScriptValue {hostFunctionName}(");
     var runtimeParameterName = function.IsAsync ? "jsRuntime" : "runtime";
     // The shared receiver resolves through the codec (registry NativeState identity) before any
     // authored code runs; the local keeps the `module` name so the shared body emission below
@@ -890,11 +904,7 @@ public sealed partial class ExpoModulesGenerator
     var targetDeclaration = shared is null
         ? $"var module = ({module.FullyQualifiedTypeName})context;"
         : $"var module = SharedObjectCodec<{shared.ReceiverTypeName}>.Decode(thisValue, {runtimeParameterName}, __expoRuntimeContext);";
-    builder.AppendLine($"      global::Expo.JSI.JavaScriptRuntime {runtimeParameterName},");
-    builder.AppendLine("      global::Expo.JSI.JavaScriptValueRef thisValue,");
-    builder.AppendLine("      global::Expo.JSI.JavaScriptArguments arguments,");
-    builder.AppendLine("      object context)");
-    builder.AppendLine("  {");
+    EmitHostFunctionHeader(builder, hostFunctionName, runtimeParameterName);
     var argumentList = string.Join(
         ", ",
         function.Parameters.Values.Select((_, index) => GetParameterLocalName(index))
@@ -902,7 +912,7 @@ public sealed partial class ExpoModulesGenerator
     var leafArguments = GetLeafArguments(function.Parameters.Values);
     if (function.IsAsync)
     {
-      EmitAsyncHostFunctionBody(builder, function, shared, runtimeParameterName, label, targetDeclaration, argumentList, leafArguments);
+      EmitAsyncHostFunctionBody(builder, function, slotMode, shared, runtimeParameterName, label, targetDeclaration, argumentList, leafArguments);
     }
     else
     {
@@ -918,10 +928,10 @@ public sealed partial class ExpoModulesGenerator
         for (var index = 0; index < function.Parameters.Values.Count; index++)
         {
           var parameter = function.Parameters.Values[index];
-          builder.AppendLine($"{indent}{GetLocalDeclaration(parameter.Codec, GetParameterLocalName(index), GetParameterExpression(parameter, index, runtimeParameterName))}");
+          builder.AppendLine($"{indent}{GetLocalDeclaration(parameter.Codec, GetParameterLocalName(index), GetParameterExpression(parameter, index, runtimeParameterName, slotMode))}");
         }
 
-        EmitSyncInvocation(builder, indent, function, $"module.{function.MethodName}({argumentList})");
+        EmitSyncInvocation(builder, indent, function, $"module.{function.MethodName}({argumentList})", slotMode);
       });
     }
     builder.AppendLine("  }");
@@ -930,6 +940,7 @@ public sealed partial class ExpoModulesGenerator
   private static void EmitAsyncHostFunctionBody(
       StringBuilder builder,
       ExpoFunctionModel function,
+      ExpoSlotMode slotMode,
       SharedObjectHostTarget? shared,
       string runtimeParameterName,
       string label,
@@ -960,7 +971,7 @@ public sealed partial class ExpoModulesGenerator
     for (var index = 0; index < function.Parameters.Values.Count; index++)
     {
       var parameter = function.Parameters.Values[index];
-      builder.AppendLine($"      {GetLocalDeclaration(parameter.Codec, GetParameterLocalName(index), GetParameterExpression(parameter, index, runtimeParameterName))}");
+      builder.AppendLine($"      {GetLocalDeclaration(parameter.Codec, GetParameterLocalName(index), GetParameterExpression(parameter, index, runtimeParameterName, slotMode))}");
     }
 
     // The lambda calls the authored method, so the method never runs when the Promise cannot be
@@ -998,7 +1009,7 @@ public sealed partial class ExpoModulesGenerator
     builder.AppendLine("      );");
     if (!hasLeafArguments)
     {
-      builder.AppendLine("      return __expoPromiseValue.AsValue();");
+      builder.AppendLine($"      return {GetValueResult("__expoPromiseValue.AsValue()")};");
     }
     builder.AppendLine("    }");
     builder.AppendLine("    catch (global::System.Exception exception)");
@@ -1007,7 +1018,7 @@ public sealed partial class ExpoModulesGenerator
     {
       EmitRelease(builder, "      ", leafArguments);
     }
-    builder.AppendLine($"      return GeneratedFunction.CreateRejectedPromise({runtimeParameterName}, exception);");
+    builder.AppendLine($"      return {GetValueResult($"GeneratedFunction.CreateRejectedPromise({runtimeParameterName}, exception)")};");
     builder.AppendLine("    }");
     if (hasLeafArguments)
     {
@@ -1015,7 +1026,7 @@ public sealed partial class ExpoModulesGenerator
       // touches them again.
       builder.AppendLine("    using (__expoPromiseValue)");
       builder.AppendLine("    {");
-      builder.AppendLine("      return __expoPromiseValue.AsValue();");
+      builder.AppendLine($"      return {GetValueResult("__expoPromiseValue.AsValue()")};");
       builder.AppendLine("    }");
     }
   }
@@ -1135,20 +1146,21 @@ public sealed partial class ExpoModulesGenerator
       StringBuilder builder,
       string indent,
       ExpoFunctionModel function,
-      string invocation)
+      string invocation,
+      ExpoSlotMode slotMode)
   {
     if (function.ReturnsVoid)
     {
       builder.AppendLine($"{indent}{invocation};");
-      builder.AppendLine($"{indent}return runtime.CreateUndefined();");
+      builder.AppendLine($"{indent}return {GetUndefinedResult(slotMode)};");
     }
     else if (function.ReturnPassingKind != ExpoReturnPassingKind.Codec)
     {
-      builder.AppendLine($"{indent}return ArrayBufferCodec.EncodeCopy({invocation}, runtime);");
+      builder.AppendLine($"{indent}return {GetValueResult($"ArrayBufferCodec.EncodeCopy({invocation}, runtime)")};");
     }
     else
     {
-      EmitEncodedReturn(builder, indent, function.ReturnCodec!, invocation);
+      EmitEncodedReturn(builder, indent, function.ReturnCodec!, invocation, slotMode);
     }
   }
 
@@ -1158,14 +1170,15 @@ public sealed partial class ExpoModulesGenerator
       StringBuilder builder,
       string indent,
       ExpoCodecDescriptor codec,
-      string valueExpression)
+      string valueExpression,
+      ExpoSlotMode slotMode)
   {
     if (HoldsLeaves(codec))
     {
       builder.AppendLine($"{indent}__expoResult = {valueExpression};");
       valueExpression = "__expoResult";
     }
-    builder.AppendLine($"{indent}return {codec.Expression}.Encode({valueExpression}, runtime, __expoRuntimeContext);");
+    builder.AppendLine($"{indent}return {GetEncodedResult(codec, valueExpression, slotMode)};");
   }
 
   /// <summary>
@@ -1254,6 +1267,7 @@ public sealed partial class ExpoModulesGenerator
       StringBuilder builder,
       ExpoModuleModel module,
       ExpoPropertyModel property,
+      ExpoSlotMode slotMode,
       SharedObjectHostTarget? shared = null)
   {
     var getterName = shared?.HostFunctionName ?? GetPropertyGetterFunctionName(module, property);
@@ -1262,13 +1276,7 @@ public sealed partial class ExpoModulesGenerator
         ? $"var module = ({module.FullyQualifiedTypeName})context;"
         : $"var module = SharedObjectCodec<{shared.ReceiverTypeName}>.Decode(thisValue, runtime, __expoRuntimeContext);";
 
-    builder.AppendLine();
-    builder.AppendLine($"  private static global::Expo.JSI.JavaScriptValue {getterName}(");
-    builder.AppendLine("      global::Expo.JSI.JavaScriptRuntime runtime,");
-    builder.AppendLine("      global::Expo.JSI.JavaScriptValueRef thisValue,");
-    builder.AppendLine("      global::Expo.JSI.JavaScriptArguments arguments,");
-    builder.AppendLine("      object context)");
-    builder.AppendLine("  {");
+    EmitHostFunctionHeader(builder, getterName);
     builder.AppendLine($"    GeneratedFunction.RequireArgumentCount(\"{EscapeString(label)}.{EscapeString(property.JavaScriptName)}\", arguments, 0);");
     EmitRuntimeContextLocal(builder, "    ");
     builder.AppendLine($"    {targetDeclaration}");
@@ -1286,7 +1294,7 @@ public sealed partial class ExpoModulesGenerator
       builder.AppendLine("      __expoEncoded.Dispose();");
       builder.AppendLine("      throw;");
       builder.AppendLine("    }");
-      builder.AppendLine("    return __expoEncoded;");
+      builder.AppendLine($"    return {GetValueResult("__expoEncoded")};");
       builder.AppendLine("  }");
       return;
     }
@@ -1294,7 +1302,7 @@ public sealed partial class ExpoModulesGenerator
         builder,
         Array.Empty<LeafValue>(),
         GetLeafResult(property.Codec),
-        indent => EmitEncodedReturn(builder, indent, property.Codec, $"module.{property.PropertyName}")
+        indent => EmitEncodedReturn(builder, indent, property.Codec, $"module.{property.PropertyName}", slotMode)
     );
     builder.AppendLine("  }");
   }
@@ -1303,6 +1311,7 @@ public sealed partial class ExpoModulesGenerator
       StringBuilder builder,
       ExpoModuleModel module,
       ExpoPropertyModel property,
+      ExpoSlotMode slotMode,
       SharedObjectHostTarget? shared = null)
   {
     var setterName = shared?.HostFunctionName ?? GetPropertySetterFunctionName(module, property);
@@ -1311,13 +1320,7 @@ public sealed partial class ExpoModulesGenerator
         ? $"var module = ({module.FullyQualifiedTypeName})context;"
         : $"var module = SharedObjectCodec<{shared.ReceiverTypeName}>.Decode(thisValue, runtime, __expoRuntimeContext);";
 
-    builder.AppendLine();
-    builder.AppendLine($"  private static global::Expo.JSI.JavaScriptValue {setterName}(");
-    builder.AppendLine("      global::Expo.JSI.JavaScriptRuntime runtime,");
-    builder.AppendLine("      global::Expo.JSI.JavaScriptValueRef thisValue,");
-    builder.AppendLine("      global::Expo.JSI.JavaScriptArguments arguments,");
-    builder.AppendLine("      object context)");
-    builder.AppendLine("  {");
+    EmitHostFunctionHeader(builder, setterName);
     builder.AppendLine($"    GeneratedFunction.RequireArgumentCount(\"{EscapeString(label)}.{EscapeString(property.JavaScriptName)}\", arguments, 1);");
     EmitRuntimeContextLocal(builder, "    ");
     builder.AppendLine($"    {targetDeclaration}");
@@ -1326,9 +1329,9 @@ public sealed partial class ExpoModulesGenerator
         : Array.Empty<LeafValue>();
     EmitLeafReleasingCall(builder, leafValues, null, indent =>
     {
-      builder.AppendLine($"{indent}{GetLocalDeclaration(property.Codec, "__expoValue", GetDecodeExpression(property.Codec, 0, "runtime"))}");
+      builder.AppendLine($"{indent}{GetLocalDeclaration(property.Codec, "__expoValue", GetDecodeExpression(property.Codec, 0, "runtime", slotMode))}");
       builder.AppendLine($"{indent}module.{property.PropertyName} = __expoValue;");
-      builder.AppendLine($"{indent}return runtime.CreateUndefined();");
+      builder.AppendLine($"{indent}return {GetUndefinedResult(slotMode)};");
     });
     builder.AppendLine("  }");
   }
@@ -1337,6 +1340,7 @@ public sealed partial class ExpoModulesGenerator
       StringBuilder builder,
       ExpoModuleModel module,
       ExpoFunctionModel function,
+      ExpoSlotMode slotMode,
       SharedObjectHostTarget? shared = null)
   {
     var spanHostFunctionName = shared?.HostFunctionName ?? GetHostFunctionName(module, function);
@@ -1353,13 +1357,7 @@ public sealed partial class ExpoModulesGenerator
         ? "WithBytes"
         : "WithReadOnlyBytes";
 
-    builder.AppendLine();
-    builder.AppendLine($"  private static global::Expo.JSI.JavaScriptValue {spanHostFunctionName}(");
-    builder.AppendLine("      global::Expo.JSI.JavaScriptRuntime runtime,");
-    builder.AppendLine("      global::Expo.JSI.JavaScriptValueRef thisValue,");
-    builder.AppendLine("      global::Expo.JSI.JavaScriptArguments arguments,");
-    builder.AppendLine("      object context)");
-    builder.AppendLine("  {");
+    EmitHostFunctionHeader(builder, spanHostFunctionName);
     builder.AppendLine($"    GeneratedFunction.RequireArgumentCount(\"{EscapeString(spanLabel)}.{EscapeString(function.JavaScriptName)}\", arguments, {GetRequiredParameterCount(function)}, {function.Parameters.Values.Count});");
     EmitRuntimeContextLocal(builder, "    ");
     builder.AppendLine($"    {spanTargetDeclaration}");
@@ -1375,7 +1373,7 @@ public sealed partial class ExpoModulesGenerator
         {
           continue;
         }
-        builder.AppendLine($"{indent}{GetLocalDeclaration(parameter.Codec, GetParameterLocalName(index), GetParameterExpression(parameter, index, "runtime"))}");
+        builder.AppendLine($"{indent}{GetLocalDeclaration(parameter.Codec, GetParameterLocalName(index), GetParameterExpression(parameter, index, "runtime", slotMode))}");
       }
       builder.AppendLine($"{indent}using var {spanBuffer} = ArrayBufferCodec.Decode(arguments.GetValue({spanIndex}), runtime, __expoRuntimeContext);");
       var invocation = $"module.{function.MethodName}({argumentList})";
@@ -1383,12 +1381,12 @@ public sealed partial class ExpoModulesGenerator
       {
         // @ref docs/specs/managed-jsi-wrappers.md "Low-Level ArrayBuffer Wrappers"
         // A void method and a span return stay inside the callback, because a span cannot leave it.
-        // CreateUndefined runs no JavaScript. ArrayBufferCodec.EncodeCopy calls the global
+        // An undefined result runs no JavaScript. ArrayBufferCodec.EncodeCopy calls the global
         // ArrayBuffer constructor in a host without MutableBuffer-backed ArrayBuffers. That is safe
         // here: it copies the span to native storage first and does not read the span again.
         builder.AppendLine($"{indent}return {spanBuffer}.{spanMethod}(__expoArg{spanIndex} =>");
         builder.AppendLine($"{indent}{{");
-        EmitSyncInvocation(builder, indent + "  ", function, invocation);
+        EmitSyncInvocation(builder, indent + "  ", function, invocation, slotMode);
         builder.AppendLine($"{indent}}});");
       }
       else
@@ -1401,7 +1399,8 @@ public sealed partial class ExpoModulesGenerator
             builder,
             indent,
             function.ReturnCodec!,
-            $"{spanBuffer}.{spanMethod}(__expoArg{spanIndex} => {invocation})");
+            $"{spanBuffer}.{spanMethod}(__expoArg{spanIndex} => {invocation})",
+            slotMode);
       }
     });
     builder.AppendLine("  }");
@@ -1411,20 +1410,15 @@ public sealed partial class ExpoModulesGenerator
       StringBuilder builder,
       ExpoModuleModel module,
       string javaScriptName,
-      IReadOnlyList<ExpoObservingHookModel> hooks)
+      IReadOnlyList<ExpoObservingHookModel> hooks,
+      ExpoSlotMode slotMode)
   {
-    builder.AppendLine();
-    builder.AppendLine($"  private static global::Expo.JSI.JavaScriptValue {GetObservingHookFunctionName(module, javaScriptName)}(");
-    builder.AppendLine("      global::Expo.JSI.JavaScriptRuntime runtime,");
-    builder.AppendLine("      global::Expo.JSI.JavaScriptValueRef thisValue,");
-    builder.AppendLine("      global::Expo.JSI.JavaScriptArguments arguments,");
-    builder.AppendLine("      object context)");
-    builder.AppendLine("  {");
+    EmitHostFunctionHeader(builder, GetObservingHookFunctionName(module, javaScriptName));
     builder.AppendLine($"    GeneratedFunction.RequireArgumentCount(\"{EscapeString(module.ModuleName)}.{javaScriptName}\", arguments, 1);");
     builder.AppendLine();
     EmitRuntimeContextLocal(builder, "    ");
     builder.AppendLine($"    var module = ({module.FullyQualifiedTypeName})context;");
-    builder.AppendLine("    var __expoEventName = StringCodec.Decode(arguments.GetValue(0), runtime, __expoRuntimeContext);");
+    builder.AppendLine($"    var __expoEventName = {GetDecodeExpression(ObservedEventNameCodec, 0, "runtime", slotMode)};");
     foreach (var hook in hooks)
     {
       if (hook.EventName is not null)
@@ -1439,7 +1433,7 @@ public sealed partial class ExpoModulesGenerator
         builder.AppendLine($"    module.{hook.MethodName}(__expoEventName);");
       }
     }
-    builder.AppendLine("    return runtime.CreateUndefined();");
+    builder.AppendLine($"    return {GetUndefinedResult(slotMode)};");
     builder.AppendLine("  }");
   }
 
@@ -1867,6 +1861,12 @@ public sealed partial class ExpoModulesGenerator
     builder.AppendLine($"    public static {enumTypeName} Decode(global::Expo.JSI.JavaScriptValue value, global::Expo.JSI.JavaScriptRuntime runtime, global::Expo.ModulesCore.DotnetRuntimeContext context) => FromJavaScriptString(value.AsString());");
     builder.AppendLine();
     builder.AppendLine($"    public static global::Expo.JSI.JavaScriptValue Encode({enumTypeName} value, global::Expo.JSI.JavaScriptRuntime runtime, global::Expo.ModulesCore.DotnetRuntimeContext context) => runtime.CreateString(ToJavaScriptString(value));");
+    builder.AppendLine();
+    builder.AppendLine($"    public static {SlotKindTypeName} SlotKind => {SlotKindTypeName}.String;");
+    builder.AppendLine();
+    builder.AppendLine($"    public static {enumTypeName} DecodeArgument(global::Expo.JSI.JavaScriptArguments arguments, uint index, global::Expo.JSI.JavaScriptRuntime runtime, global::Expo.ModulesCore.DotnetRuntimeContext context) => FromJavaScriptString(arguments.GetString(index));");
+    builder.AppendLine();
+    builder.AppendLine($"    public static {HostFunctionResultTypeName} EncodeResult({enumTypeName} value, global::Expo.JSI.JavaScriptRuntime runtime, global::Expo.ModulesCore.DotnetRuntimeContext context) => {HostFunctionResultTypeName}.FromString(ToJavaScriptString(value));");
     builder.AppendLine();
     builder.AppendLine($"    private static {enumTypeName} FromJavaScriptString(string value) => value switch");
     builder.AppendLine("    {");

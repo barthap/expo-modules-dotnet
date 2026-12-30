@@ -12,4 +12,13 @@ public readonly struct GuidCodec : IJavaScriptCodec<Guid>
 
   public static JavaScriptValue Encode(Guid value, JavaScriptRuntime runtime, DotnetRuntimeContext context) =>
       runtime.CreateString(value.ToString("D"));
+
+  public static JavaScriptSlotKind SlotKind => JavaScriptSlotKind.String;
+
+  public static Guid DecodeArgument(
+      JavaScriptArguments arguments, uint index, JavaScriptRuntime runtime, DotnetRuntimeContext context) =>
+      Guid.Parse(arguments.GetString(index));
+
+  public static JavaScriptResult EncodeResult(Guid value, JavaScriptRuntime runtime, DotnetRuntimeContext context) =>
+      JavaScriptResult.FromString(value.ToString("D"));
 }

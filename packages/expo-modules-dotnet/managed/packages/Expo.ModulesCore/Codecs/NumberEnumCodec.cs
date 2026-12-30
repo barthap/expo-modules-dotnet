@@ -15,6 +15,15 @@ public readonly struct NumberEnumCodec<TEnum> : IJavaScriptCodec<TEnum>
   public static JavaScriptValue Encode(TEnum value, JavaScriptRuntime runtime, DotnetRuntimeContext context) =>
       runtime.CreateNumber(Convert.ToDouble(value, CultureInfo.InvariantCulture));
 
+  public static JavaScriptSlotKind SlotKind => JavaScriptSlotKind.Number;
+
+  public static TEnum DecodeArgument(
+      JavaScriptArguments arguments, uint index, JavaScriptRuntime runtime, DotnetRuntimeContext context) =>
+      FromNumber(arguments.GetDouble(index));
+
+  public static JavaScriptResult EncodeResult(TEnum value, JavaScriptRuntime runtime, DotnetRuntimeContext context) =>
+      JavaScriptResult.FromNumber(Convert.ToDouble(value, CultureInfo.InvariantCulture));
+
   private static TEnum FromNumber(double value)
   {
     var underlyingType = Enum.GetUnderlyingType(typeof(TEnum));

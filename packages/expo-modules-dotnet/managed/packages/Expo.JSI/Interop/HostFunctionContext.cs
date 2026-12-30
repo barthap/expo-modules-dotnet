@@ -16,7 +16,7 @@ internal sealed unsafe class HostFunctionContext
 
   public HostFunctionContext(
       JsiContext jsiContext,
-      JavaScriptHostFunction callback,
+      JavaScriptTypedHostFunction callback,
       object context,
       Action<object>? disposeCallbackState,
       JavaScriptErrorFactory? createError = null
@@ -30,7 +30,7 @@ internal sealed unsafe class HostFunctionContext
   }
 
   public JsiContext JsiContext { get; }
-  public JavaScriptHostFunction Callback { get; }
+  public JavaScriptTypedHostFunction Callback { get; }
   public object Context { get; }
   public JavaScriptErrorFactory? CreateError { get; }
 

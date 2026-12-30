@@ -112,6 +112,27 @@ testhost and run the same managed test projects. All runners SHALL pass
 - **AND** it SHALL build the shared native testhost path once and run only the
   selected test projects
 
+### Requirement: All-Value Slots Test Switch
+
+`scripts/test-managed.sh --all-value-slots` and `scripts/test-managed.ps1
+-AllValueSlots` SHALL set the MSBuild property `ExpoModulesTestAllValueSlots` to
+`true`. The project `Expo.ModulesCore.Tests` SHALL make this property visible to
+the generator. With it, generated glue SHALL give each parameter the kind `Value`
+without flags, and SHALL return each result as a `Value`.
+
+A call with a plain argument never runs the code for a `Value` argument of the
+same parameter. So the suite SHALL pass in both modes, with the same JavaScript
+results and errors. A test that asserts a handle count MAY expect another number
+in each mode, through the constant `ALL_VALUE_SLOTS`.
+
+A product project SHALL NOT make the property visible, so it has no effect on an
+app or on an authored module package.
+
+#### Scenario: The suite runs in both modes
+- **GIVEN** a change to the call path
+- **WHEN** a developer runs the test runner without the switch and with it
+- **THEN** both runs SHALL pass
+
 ### Requirement: Canonical Benchmark Runners
 
 The repository SHALL provide platform-paired call-path benchmark runners:
@@ -500,18 +521,18 @@ count each value handle at the point where the counted API table, or the
 testhost's own script evaluation, returns it to managed code. A handle is
 linked when the bridge links it into the per-runtime owned-value list, which it
 does for every owned handle that does not hold undefined, null, a boolean, or a
-number. Two borrowed handles that the bridge creates inside its own trampolines
+number. Three borrowed handles that the bridge creates inside its own trampolines
 SHALL NOT be counted, because the counted API table does not see them: the
-`this` handle of a host-function call, and the value handle that the
-host-object property setter passes to managed code. The benchmark documentation
-SHALL state both. Every entry of the counted API table that returns a value
+`this` handle of a host-function call, the handle in each `VALUE` slot of its
+arguments, and the value handle that the host-object property setter passes to
+managed code. The benchmark documentation SHALL state them. Every entry of the counted API table that returns a value
 handle SHALL be counted, including a handle that a result struct other than a
 value result carries, such as the weak-object lock result.
 
 Reason to keep next to the requirement: counting in the testhost table keeps
 the production bridge free of diagnostics. Counting in the bridge looks more
-complete, but it adds test-only code to production for one constant handle per
-call. The classification in the testhost mirrors the bridge, so a test compares
+complete, but it adds test-only code to production for handles whose number
+follows from the call. The classification in the testhost mirrors the bridge, so a test compares
 the linked counter with the tracked-owned-values counter, while an object, a
 string, and a number are held, to catch drift in any part of the rule.
 

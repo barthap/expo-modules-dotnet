@@ -12,4 +12,13 @@ public readonly struct UriCodec : IJavaScriptCodec<Uri>
 
   public static JavaScriptValue Encode(Uri value, JavaScriptRuntime runtime, DotnetRuntimeContext context) =>
       runtime.CreateString(value.AbsoluteUri);
+
+  public static JavaScriptSlotKind SlotKind => JavaScriptSlotKind.String;
+
+  public static Uri DecodeArgument(
+      JavaScriptArguments arguments, uint index, JavaScriptRuntime runtime, DotnetRuntimeContext context) =>
+      new(arguments.GetString(index), UriKind.Absolute);
+
+  public static JavaScriptResult EncodeResult(Uri value, JavaScriptRuntime runtime, DotnetRuntimeContext context) =>
+      JavaScriptResult.FromString(value.AbsoluteUri);
 }

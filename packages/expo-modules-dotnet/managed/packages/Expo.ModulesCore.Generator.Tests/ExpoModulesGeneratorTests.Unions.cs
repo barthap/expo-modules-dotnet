@@ -459,7 +459,7 @@ public sealed partial class ExpoModulesGeneratorTests
   [InlineData(false, "[JS] public string M(Content content) => \"\";", "m", "__expoArg0 = ContentUnionCodec_")]
   [InlineData(false, "[JS] public Task<string> M(Content content) => Task.FromResult(\"\");", "m", ".Decode(arguments.GetValue(0), jsRuntime, __expoRuntimeContext);")]
   [InlineData(false, "[JS] public string M(Content? content) => \"\";", "m", "NullableReferenceCodec<" + ContentType + ", ContentUnionCodec_")]
-  [InlineData(false, "[JS] public string M(Content? content = null) => \"\";", "m", "Undefined ? null : NullableReferenceCodec<" + ContentType + ", ContentUnionCodec_")]
+  [InlineData(false, "[JS] public string M(Content? content = null) => \"\";", "m", "arguments.IsUndefined(0) ? null : NullableReferenceCodec<" + ContentType + ", ContentUnionCodec_")]
   [InlineData(false, "[JS] public int M(IReadOnlyList<Content> parts) => 0;", "m", "JavaScriptArrayCodec<" + ContentType + ", ContentUnionCodec_")]
   [InlineData(false, "[JS] public int M(IReadOnlyDictionary<string, Content> parts) => 0;", "m", "JavaScriptDictionaryCodec<" + ContentType + ", ContentUnionCodec_")]
   [InlineData(false, "[JS] public Content M() => null!;", "m", "CodecRelease.Release<" + ContentType + ", ContentUnionCodec_")]

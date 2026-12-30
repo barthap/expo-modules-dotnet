@@ -157,6 +157,48 @@ directly, and encode return values through typed helpers.
   of replacing the `expo.modules` property
 - **AND** generated `[JS]` functions SHALL be defined on that existing object
 
+### Requirement: Generated Functions Declare A Signature
+
+Generated glue SHALL give each module function, async function, and shared-object
+method a signature with one slot kind for each parameter, and each property
+accessor the kind of its setter value. The kind SHALL come from the codec of the
+parameter (`### Requirement: Codecs For Plain Values Use Slots` in
+`modules-core-codecs.md`). Each parameter whose codec has no plain slot SHALL
+have the kind `Value`.
+
+A parameter with a C# default SHALL add the flag `AcceptsUndefined`. It SHALL NOT
+add `AcceptsNull`. A nullable codec has both flags. So an explicit `null` for a
+parameter that is not nullable reaches its codec, and the codec makes its error.
+
+The glue SHALL check the argument count before it decodes, in managed code. A
+count error of an async function rejects its Promise, which the bridge cannot do.
+JavaScript SHALL NOT see from the behavior of a function which kinds its signature
+has: the error texts, the order of the errors, and the order in which getters run
+SHALL be those of a signature with only `Value` kinds.
+
+A function whose result codec has a plain slot SHALL return that slot. A function
+without a result SHALL return `undefined` without a `JavaScriptValue`. An async
+function SHALL return its Promise as a `Value`. A shared-object constructor gets
+its arguments as a JavaScript array and has no signature.
+
+#### Scenario: Plain parameters and a plain result
+- **GIVEN** `[JS] public double Add(double a, double b)`
+- **WHEN** JavaScript calls it with two numbers
+- **THEN** the call SHALL make no ABI call and create no value handle
+
+#### Scenario: Null for a parameter with a default
+- **GIVEN** `[JS] public string M(int a = 1)`
+- **WHEN** JavaScript calls `m(null)`
+- **THEN** the call SHALL fail with the error of the `int` codec
+- **AND** `m(undefined)` and `m()` SHALL use the default
+
+#### Scenario: More than eight parameters
+- **GIVEN** an async function with 10 parameters of plain and other types
+- **WHEN** JavaScript calls it with valid arguments, with a wrong type, and with a
+  wrong count
+- **THEN** the method SHALL get each argument, and the two failures SHALL reject
+  the Promise
+
 ### Requirement: Disposing A Callback Ends Its Retention
 
 `JavaScriptCallback.Dispose` SHALL release the JavaScript function and SHALL

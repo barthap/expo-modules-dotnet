@@ -9,7 +9,7 @@ public sealed class ExpoJsiApiTests
   [Fact]
   public unsafe void AbiVersionAndSizeIncludeExternalMemoryPressureTail()
   {
-    Assert.Equal(27u, ExpoJsiApi.ExpectedVersion);
+    Assert.Equal(28u, ExpoJsiApi.ExpectedVersion);
     Assert.Equal((uint)sizeof(ExpoJsiApi), ExpoJsiApi.ExpectedSize);
 
     var truncated = new FakeExpoJsiApi

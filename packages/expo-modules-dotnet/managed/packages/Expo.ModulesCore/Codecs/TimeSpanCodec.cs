@@ -13,4 +13,13 @@ public readonly struct TimeSpanCodec : IJavaScriptCodec<TimeSpan>
 
   public static JavaScriptValue Encode(TimeSpan value, JavaScriptRuntime runtime, DotnetRuntimeContext context) =>
       runtime.CreateString(value.ToString("c", CultureInfo.InvariantCulture));
+
+  public static JavaScriptSlotKind SlotKind => JavaScriptSlotKind.String;
+
+  public static TimeSpan DecodeArgument(
+      JavaScriptArguments arguments, uint index, JavaScriptRuntime runtime, DotnetRuntimeContext context) =>
+      TimeSpan.Parse(arguments.GetString(index), CultureInfo.InvariantCulture);
+
+  public static JavaScriptResult EncodeResult(TimeSpan value, JavaScriptRuntime runtime, DotnetRuntimeContext context) =>
+      JavaScriptResult.FromString(value.ToString("c", CultureInfo.InvariantCulture));
 }

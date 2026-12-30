@@ -11,22 +11,26 @@ public sealed class HandleCountTests
   // Derivation for one `m.take12(r12)` call, from the generated record decoder and the bridge. The
   // counters are reset after the script that builds r12 and before the call, and the call script
   // ends in `undefined`.
-  //   Borrowed: the decoder reads the argument once through get_argument_value, which returns a
-  //     borrowed handle. That is 1.
+  //   Borrowed: the bridge makes the borrowed handle of the argument itself, without an entry of the
+  //     table, so it is not counted. That is 0.
   //   Linked owned: AsObject() on the argument calls value_retain_as and returns an owned object, 1.
   //     GetProperty("s1".."s6") calls object_get_property and returns an owned string each, 6. That
   //     is 7.
-  //   Unlinked owned: GetProperty("n1".."n6") returns an owned number each, 6. The binding returns
-  //     CreateUndefined(), which calls create_primitive_value, 1. The Run call evaluates a script
-  //     whose completion value is `undefined`, and evaluate_script counts that owned handle, 1. That
-  //     is 8.
-  //   Return handles: the CreateUndefined() result goes back to native as the host function result,
-  //     and native frees it with delete, not release_value. That is 1. Every other owned handle is
+  //   Unlinked owned: GetProperty("n1".."n6") returns an owned number each, 6. The Run call
+  //     evaluates a script whose completion value is `undefined`, and evaluate_script counts that
+  //     owned handle, 1. That is 7, and the result of the call adds ReturnHandles.
+  //   Return handles: an undefined result has no handle. That is 0. With the all-value slots test
+  //     switch, the binding returns CreateUndefined(), which calls create_primitive_value, and native
+  //     frees the handle with delete, not release_value. That is 1. Every other owned handle is
   //     released through release_value, including the script result, which Run disposes.
   private const uint ExpectedLinked12 = 7;
-  private const uint ExpectedUnlinked12 = 8;
-  private const uint ExpectedBorrowed12 = 1;
+  private const uint ExpectedUnlinked12 = 7 + ReturnHandles;
+  private const uint ExpectedBorrowed12 = 0;
+#if ALL_VALUE_SLOTS
   private const uint ReturnHandles = 1;
+#else
+  private const uint ReturnHandles = 0;
+#endif
 
   private const string Record12Script =
       "globalThis.r12 = { n1: 1, n2: 2, n3: 3, n4: 4, n5: 5, n6: 6, " +
