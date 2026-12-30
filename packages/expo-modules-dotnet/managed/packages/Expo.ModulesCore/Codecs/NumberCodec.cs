@@ -18,13 +18,14 @@ public readonly struct NumberCodec<T> : IJavaScriptCodec<T>
 
   public static JavaScriptSlotKind SlotKind => JavaScriptSlotKind.Number;
 
-  // The numbers that CreateChecked accepts for T. It drops the fraction and throws outside of T.
+  // The numbers that CreateChecked accepts for T. For an integer type it drops the fraction and throws
+  // outside of T. For float it is the cast, which rounds and gives Infinity, so it accepts each number.
   // @ref docs/specs/modules-core-records-and-enums.md "Record Fields Cross In One Call"
   public static JavaScriptFieldKind FieldKind
   {
     get
     {
-      if (typeof(T) == typeof(double))
+      if (typeof(T) == typeof(double) || typeof(T) == typeof(float))
       {
         return JavaScriptSlotKind.Number;
       }

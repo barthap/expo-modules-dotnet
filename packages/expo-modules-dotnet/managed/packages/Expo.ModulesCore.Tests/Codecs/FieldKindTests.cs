@@ -36,6 +36,25 @@ public sealed class FieldKindTests
     AssertNumbers<long>(long.MinValue, 1.5, Math.BitDecrement(9223372036854775808.0));
     AssertNumbers<ulong>(0, 1.5, Math.BitDecrement(18446744073709551616.0));
     AssertNumbers<double>(double.NaN, -0.0, double.PositiveInfinity, 1e300, 0.1);
+    AssertNumbers<float>(double.NaN, -0.0, double.PositiveInfinity, 1e300, 0.1);
+  }
+
+  // The kind of float has no range, so its decode must not throw for any number.
+  [Fact]
+  public void ADoubleBecomesAFloatWithTheCast()
+  {
+    var random = new Random(1);
+    double[] numbers =
+    [
+      double.NaN, double.PositiveInfinity, double.NegativeInfinity, 0, -0.0, 0.1, 1e300, -1e300, double.MaxValue,
+      double.MinValue, double.Epsilon, float.MaxValue, float.Epsilon, Math.BitIncrement((double)float.MaxValue),
+      .. Enumerable.Range(0, 100_000).Select(_ => BitConverter.Int64BitsToDouble(random.NextInt64(long.MinValue, long.MaxValue))),
+    ];
+    foreach (var number in numbers)
+    {
+      Assert.Equal(
+          BitConverter.SingleToInt32Bits((float)number), BitConverter.SingleToInt32Bits(float.CreateChecked(number)));
+    }
   }
 
   private static void AssertNumbers<T>(params double[] numbers)
@@ -81,7 +100,10 @@ public sealed class FieldKindTests
     AssertKind<BoolCodec, bool>(JavaScriptSlotKind.Bool);
     AssertKind<StringCodec, string>(JavaScriptSlotKind.String);
     AssertKind<NumberCodec<double>, double>(JavaScriptSlotKind.Number);
-    AssertKind<NumberCodec<float>, float>(JavaScriptSlotKind.Value);
+    AssertKind<NumberCodec<float>, float>(JavaScriptSlotKind.Number);
+    AssertKind<NumberCodec<Half>, Half>(JavaScriptSlotKind.Value);
+    AssertKind<NumberCodec<Int128>, Int128>(JavaScriptSlotKind.Value);
+    AssertKind<NumberCodec<BigInteger>, BigInteger>(JavaScriptSlotKind.Value);
     AssertKind<NumberCodec<decimal>, decimal>(JavaScriptSlotKind.Value);
     AssertKind<GuidCodec, Guid>(JavaScriptSlotKind.Value);
     AssertKind<UriCodec, Uri>(JavaScriptSlotKind.Value);

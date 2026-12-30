@@ -159,7 +159,7 @@ Managed Values` in `modules-core-codecs.md`.
 
 `JavaScriptArrayCodec<T, TCodec>` SHALL read and create the elements with the entries of
 "Number Arrays Cross In One Entry" when the `FieldKind` of `TCodec` permits numbers and
-nothing else. So a list of `double` or of an integer type with a number range crosses in
+nothing else. So a list of `double`, `float`, or an integer type with a number range crosses in
 one ABI call, plus one call for each further part of a long argument. A list of
 `Nullable<T>` and a list of any other element type cross one element at a time.
 

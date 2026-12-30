@@ -176,6 +176,24 @@ public sealed class RecordBoundaryTests
             ".map((v) => f({ value: v, next: 1 })).join(',')).join(';')"));
   }
 
+  // The decode of a floating-point field never fails, so the getter of the next field runs once.
+  [Theory]
+  [InlineData("float32")]
+  [InlineData("float64")]
+  public void AFloatingPointFieldNeverStopsTheNextGetter(string function)
+  {
+    Assert.Equal(
+        "1,1,1,1,1",
+        Run(
+            $$"""
+            [NaN, Infinity, -Infinity, 1e300, 0.1].map((value) => {
+              let count = 0;
+              m.{{function}}({ value, get next() { count++; return 1; } });
+              return count;
+            }).join()
+            """));
+  }
+
   [Theory]
   [InlineData("m.defaults")]
   [InlineData("(v => m.defaultsFrom(() => v))")]

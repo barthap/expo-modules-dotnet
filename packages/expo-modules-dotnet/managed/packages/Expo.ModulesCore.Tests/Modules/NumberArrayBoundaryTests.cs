@@ -445,7 +445,7 @@ public sealed class NumberArrayBoundaryTests
     }
 
     fixture.Run("globalThis.lists = globalThis._expoDotnet.modules.NumberArrayBoundary; undefined");
-    foreach (var type in new[] { "float64", "int32", "uint8", "int64" })
+    foreach (var type in new[] { "float64", "float32", "int32", "uint8", "int64" })
     {
       var none = Created($"lists.{type}([]); undefined");
       var hundred = Created($"lists.{type}(new Array(100).fill(1)); undefined");

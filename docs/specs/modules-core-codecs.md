@@ -48,9 +48,11 @@ time.
 `FieldKind` is a static virtual member too, with the default `Value`. It is the kind
 of a record field with this codec. It SHALL have a plain kind only for the values
 that the codec always accepts, for the reason in "Record Fields Cross In One Call".
-So `bool`, `string`, and `double` have the kind of their slot, an integer type has a
-number range, and `float`, `Guid`, `Uri`, `DateTimeOffset`, `TimeSpan`, and enums
-have the kind `Value`. A nullable codec SHALL use the `FieldKind` of its child and
+So `bool`, `string`, `double`, and `float` have the kind of their slot. A `float` takes
+each number, because the conversion rounds and gives `Infinity` for a number that is too
+large. An integer type has a number range. Each other number type, such as `decimal`,
+`Half`, `Int128`, and `BigInteger`, and `Guid`, `Uri`, `DateTimeOffset`, `TimeSpan`, and
+enums have the kind `Value`. A nullable codec SHALL use the `FieldKind` of its child and
 add both flags. A codec SHALL have a plain `FieldKind` only when it overrides
 `DecodeArgument`.
 
