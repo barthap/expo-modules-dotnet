@@ -320,12 +320,12 @@ internal readonly unsafe struct ExpoJsiApi
   private readonly delegate* unmanaged[Cdecl]<ExpoJsiRuntimeHandle, ExpoJsiArrayBufferHandle, ExpoJsiValueResult> ArrayBufferAsValue;
   private readonly delegate* unmanaged[Cdecl]<ExpoJsiArrayBufferHandle, void> ArrayBufferRelease;
   private readonly delegate* unmanaged[Cdecl]<ExpoJsiRuntimeHandle, ExpoJsiValueHandle, ExpoJsiMutableBufferResult> ArrayBufferTryGetMutableBuffer;
-  private readonly delegate* unmanaged[Cdecl]<int, ExpoJsiMutableBufferResult> MutableBufferAllocate;
-  private readonly delegate* unmanaged[Cdecl]<byte*, int, ExpoJsiMutableBufferResult> MutableBufferCopy;
-  private readonly delegate* unmanaged[Cdecl]<ExpoJsiMutableBufferHandle, ExpoJsiMutableBufferResult> MutableBufferCloneHandle;
-  private readonly delegate* unmanaged[Cdecl]<ExpoJsiMutableBufferHandle, ExpoJsiByteSpanResult> MutableBufferGetBytes;
+  internal readonly delegate* unmanaged[Cdecl]<int, ExpoJsiMutableBufferResult> MutableBufferAllocate;
+  internal readonly delegate* unmanaged[Cdecl]<byte*, int, ExpoJsiMutableBufferResult> MutableBufferCopy;
+  internal readonly delegate* unmanaged[Cdecl]<ExpoJsiMutableBufferHandle, ExpoJsiMutableBufferResult> MutableBufferCloneHandle;
+  internal readonly delegate* unmanaged[Cdecl]<ExpoJsiMutableBufferHandle, ExpoJsiByteSpanResult> MutableBufferGetBytes;
   private readonly delegate* unmanaged[Cdecl]<ExpoJsiRuntimeHandle, ExpoJsiMutableBufferHandle, ExpoJsiValueResult> MutableBufferAsValue;
-  private readonly delegate* unmanaged[Cdecl]<ExpoJsiMutableBufferHandle, void> MutableBufferRelease;
+  internal readonly delegate* unmanaged[Cdecl]<ExpoJsiMutableBufferHandle, void> MutableBufferRelease;
   private readonly delegate* unmanaged[Cdecl]<
     ExpoJsiRuntimeHandle,
     ExpoJsiValueHandle,
@@ -1069,29 +1069,10 @@ internal readonly unsafe struct ExpoJsiApi
       ExpoJsiValueHandle valueHandle
   ) => ArrayBufferTryGetMutableBuffer(runtimeHandle, valueHandle);
 
-  public ExpoJsiMutableBufferResult AllocateMutableBuffer(int byteLength) =>
-    MutableBufferAllocate(byteLength);
-
-  public ExpoJsiMutableBufferResult CopyMutableBuffer(ReadOnlySpan<byte> bytes)
-  {
-    fixed (byte* data = bytes)
-    {
-      return MutableBufferCopy(data, bytes.Length);
-    }
-  }
-
-  public ExpoJsiMutableBufferResult CloneMutableBuffer(ExpoJsiMutableBufferHandle handle) =>
-    MutableBufferCloneHandle(handle);
-
-  public ExpoJsiByteSpanResult GetMutableBufferBytes(ExpoJsiMutableBufferHandle handle) =>
-    MutableBufferGetBytes(handle);
-
   public ExpoJsiValueResult ConvertMutableBufferToValue(
       ExpoJsiRuntimeHandle runtimeHandle,
       ExpoJsiMutableBufferHandle handle
   ) => MutableBufferAsValue(runtimeHandle, handle);
-
-  public void ReleaseMutableBuffer(ExpoJsiMutableBufferHandle handle) => MutableBufferRelease(handle);
 
   // Gives 0 when the bridge rejects a field.
   public uint RegisterSchema(ReadOnlySpan<ExpoJsiFieldDescription> fields)
