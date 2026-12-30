@@ -151,6 +151,9 @@ Details for each column:
   names at run time where the module method does. A control creates no value
   handle and does not call managed code. bridge ns/call is the median minus this
   value, and both include the driver loop.
+- The controls of the record rows make a `jsi::PropNameID` from the constant name at
+  each property access. The bridge keeps the names of a record for each runtime. So
+  the bridge ns/call of a record row can be negative.
 - bytes/call and the time of a return row include the work of the module method
   itself, for example the array that the method allocates. Not all of that is
   bridge cost.
@@ -277,62 +280,62 @@ hermes ref: 3477757eb2475555cf8d8df24bfb1deb0613880d
 
 | case | direction | median ns/call | min ns/call | spread | bytes/call | owned linked | owned unlinked | borrowed | abi calls | native ns/call | bridge ns/call |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| JS: empty driver loop | - | 6.7 | 6.7 | 1.01 | 0.0 | - | - | - | - | - | - |
-| function: no arguments | - | 61.4 | 61.0 | 1.01 | 0.0 | 0 | 0 | 0 | 0 | 21.8 | 39.6 |
-| function: two doubles, double result | round trip | 80.4 | 79.5 | 1.02 | 0.0 | 0 | 0 | 0 | 0 | 33.4 | 46.9 |
-| function: async, no arguments (testhost executor) | - | 14435.1 | 12526.2 | 1.05 | 1000.1 | 2 | 1 | 0 | 9 | - | - |
-| primitive: boolean | round trip | 69.9 | 69.4 | 1.04 | 0.0 | 0 | 0 | 0 | 0 | 25.7 | 44.2 |
-| primitive: int | round trip | 73.5 | 72.4 | 1.05 | 0.0 | 0 | 0 | 0 | 0 | 26.6 | 46.9 |
-| primitive: double | round trip | 72.4 | 71.8 | 1.02 | 0.0 | 0 | 0 | 0 | 0 | 26.3 | 46.1 |
-| variadic: no arguments | - | 91.5 | 90.7 | 1.04 | 48.0 | 0 | 1 | 0 | 1 | 21.8 | 69.7 |
-| variadic: two doubles, double result | round trip | 140.9 | 140.5 | 1.00 | 48.0 | 0 | 1 | 0 | 3 | 33.1 | 107.9 |
-| variadic: eight doubles, double result | round trip | 286.6 | 284.0 | 1.01 | 48.0 | 0 | 1 | 0 | 9 | 65.9 | 220.7 |
-| variadic: eight doubles, none read | argument | 138.6 | 136.3 | 1.01 | 48.0 | 0 | 1 | 0 | 1 | 21.9 | 116.8 |
-| string: 16 characters | argument | 102.6 | 101.5 | 1.01 | 56.0 | 0 | 0 | 0 | 0 | 39.3 | 63.2 |
-| string: 16 characters | return | 108.1 | 106.5 | 1.01 | 0.0 | 0 | 0 | 0 | 0 | 33.0 | 75.1 |
-| record: 4 fields | argument | 675.0 | 665.7 | 1.02 | 176.0 | 1 | 4 | 0 | 18 | 139.7 | 535.3 |
-| record: 4 fields | return | 729.2 | 722.3 | 1.05 | 464.0 | 2 | 4 | 0 | 15 | 274.6 | 454.5 |
-| record: 12 fields | argument | 2312.5 | 2234.9 | 1.03 | 688.0 | 7 | 6 | 0 | 50 | 547.9 | 1764.5 |
-| record: 12 fields | return | 2248.2 | 2231.4 | 1.07 | 1360.0 | 8 | 6 | 0 | 39 | 1025.8 | 1222.5 |
-| record: nested, 48 values | argument | 9288.1 | 9245.2 | 1.02 | 2928.0 | 33 | 24 | 0 | 214 | 2104.8 | 7183.3 |
-| record: nested, 48 values | return | 9250.3 | 9205.1 | 1.02 | 5712.0 | 34 | 24 | 0 | 167 | 4086.8 | 5163.5 |
-| dictionary: 4 numbers | argument | 1203.0 | 1197.1 | 1.02 | 808.0 | 1 | 4 | 0 | 15 | 308.3 | 894.8 |
-| dictionary: 4 numbers | return | 893.2 | 890.9 | 1.04 | 928.0 | 2 | 4 | 0 | 15 | 365.5 | 527.8 |
-| dictionary: 12 numbers | argument | 2751.5 | 2732.1 | 1.01 | 1912.0 | 1 | 12 | 0 | 39 | 794.8 | 1956.7 |
-| dictionary: 12 numbers | return | 2254.3 | 2247.9 | 1.04 | 2104.0 | 2 | 12 | 0 | 39 | 1149.4 | 1104.9 |
-| array: 100 numbers | argument | 8422.2 | 8273.1 | 1.05 | 824.0 | 1 | 100 | 0 | 303 | 709.7 | 7712.5 |
-| array: 100 numbers | return | 10271.0 | 10254.9 | 1.02 | 5720.0 | 2 | 100 | 0 | 303 | 2593.3 | 7677.7 |
-| array: 1,000 numbers | argument | 83285.1 | 82073.8 | 1.01 | 8024.0 | 1 | 1000 | 0 | 3003 | 6735.3 | 76549.8 |
-| array: 1,000 numbers | return | 102215.5 | 100831.8 | 1.02 | 56120.0 | 2 | 1000 | 0 | 3003 | 25488.1 | 76727.3 |
-| array: 100 strings | argument | 14630.6 | 14491.2 | 1.04 | 4024.0 | 101 | 0 | 0 | 303 | 1670.7 | 12959.9 |
-| array: 100 strings | return | 16815.6 | 16413.9 | 1.03 | 12120.0 | 102 | 0 | 0 | 303 | 5268.1 | 11547.5 |
-| array: 100 records, 4 fields | argument | 68558.9 | 66804.4 | 1.02 | 18424.0 | 201 | 400 | 0 | 2003 | 11341.8 | 57217.1 |
-| array: 100 records, 4 fields | return | 71426.3 | 70633.1 | 1.04 | 47320.0 | 202 | 400 | 0 | 1703 | 26458.6 | 44967.7 |
-| array: 100 mixed values | argument | 13042.8 | 12968.0 | 1.05 | 4280.0 | 34 | 67 | 0 | 403 | 1137.7 | 11905.1 |
-| array: 100 mixed values | return | 13447.8 | 13408.8 | 1.05 | 10232.0 | 35 | 67 | 0 | 303 | 3667.0 | 9780.8 |
-| binary: ArrayBuffer, 1,024 bytes | argument | 205.2 | 202.5 | 1.03 | 568.0 | 0 | 0 | 0 | 4 | 36.9 | 168.3 |
-| binary: ArrayBuffer, 1,024 bytes | return | 279.6 | 273.9 | 1.02 | 120.0 | 1 | 0 | 0 | 3 | 149.9 | 129.7 |
-| binary: Uint8Array, 1,024 bytes | argument | 1213.4 | 1183.1 | 1.05 | 1040.0 | 5 | 3 | 0 | 28 | 189.2 | 1024.2 |
-| binary: Uint8Array, 1,024 bytes | return | 1086.8 | 1084.2 | 1.00 | 808.0 | 6 | 4 | 0 | 22 | 242.3 | 844.5 |
-| binary: Float32Array, 1,024 bytes | argument | 1221.4 | 1183.5 | 1.01 | 1040.0 | 5 | 3 | 0 | 28 | 198.1 | 1023.3 |
-| binary: TypedArray receives a Uint8Array, 1,024 bytes | argument | 1807.3 | 1802.1 | 1.01 | 1584.0 | 9 | 5 | 0 | 44 | 193.3 | 1614.0 |
-| binary: TypedArray receives a BigUint64Array, 1,024 bytes | argument | 4472.8 | 4436.9 | 1.02 | 4032.0 | 27 | 14 | 0 | 116 | 191.9 | 4280.9 |
-| free-form: dictionary, 20 numbers | argument | 10214.6 | 10152.7 | 1.07 | 7216.0 | 49 | 22 | 0 | 223 | 1273.3 | 8941.3 |
-| free-form: list, 100 numbers | argument | 13756.3 | 13710.4 | 1.03 | 10096.0 | 26 | 101 | 0 | 471 | 709.6 | 13046.6 |
-| parameter: int | argument | 71.8 | 71.3 | 1.01 | 0.0 | 0 | 0 | 0 | 0 | 27.4 | 44.4 |
-| union: first case, int before double | argument | 125.0 | 124.5 | 1.01 | 24.0 | 0 | 0 | 0 | 3 | 27.4 | 97.5 |
-| parameter: double | argument | 70.9 | 70.8 | 1.01 | 0.0 | 0 | 0 | 0 | 0 | 27.4 | 43.5 |
-| union: later case, double after int | argument | 126.3 | 125.8 | 1.01 | 24.0 | 0 | 0 | 0 | 3 | 27.4 | 98.9 |
-| parameter: record, 2 fields | argument | 457.8 | 449.8 | 1.03 | 96.0 | 1 | 2 | 0 | 10 | 105.1 | 352.7 |
-| union: record picked by fields, second of two | argument | 687.2 | 683.4 | 1.05 | 152.0 | 2 | 3 | 0 | 16 | 102.2 | 585.0 |
-| parameter: string, 16 characters | argument | 101.2 | 100.8 | 1.01 | 56.0 | 0 | 0 | 0 | 0 | 38.2 | 62.9 |
-| union: string refused by Uri case, taken by string case | argument | 244.4 | 242.0 | 1.05 | 136.0 | 0 | 0 | 0 | 3 | 37.5 | 206.9 |
-| parameter: list, 100 numbers | argument | 8387.8 | 8247.7 | 1.02 | 824.0 | 1 | 100 | 0 | 303 | 709.2 | 7678.6 |
-| union: list case next to record case, 100 numbers | argument | 8645.4 | 8623.6 | 1.02 | 1120.0 | 3 | 101 | 0 | 312 | 708.7 | 7936.7 |
-| union: list of 100, same-kind cases | argument | 12168.5 | 12077.9 | 1.01 | 3224.0 | 1 | 100 | 0 | 503 | 709.7 | 11458.8 |
-| parameter: record, 4 fields | argument | 664.7 | 662.8 | 1.07 | 176.0 | 1 | 4 | 0 | 18 | 135.2 | 529.5 |
-| union: TypedArray case before a record case, record argument | argument | 1088.5 | 1077.0 | 1.03 | 520.0 | 4 | 5 | 0 | 29 | 134.3 | 954.1 |
-| union: list case before a record case, record argument | argument | 1030.2 | 1012.5 | 1.02 | 472.0 | 3 | 5 | 0 | 27 | 153.6 | 876.6 |
+| JS: empty driver loop | - | 6.8 | 6.7 | 1.02 | 0.0 | - | - | - | - | - | - |
+| function: no arguments | - | 63.2 | 62.9 | 1.01 | 0.0 | 0 | 0 | 0 | 0 | 21.8 | 41.4 |
+| function: two doubles, double result | round trip | 80.5 | 80.1 | 1.03 | 0.0 | 0 | 0 | 0 | 0 | 32.0 | 48.5 |
+| function: async, no arguments (testhost executor) | - | 15234.6 | 13807.4 | 1.04 | 1000.1 | 2 | 1 | 0 | 9 | - | - |
+| primitive: boolean | round trip | 72.7 | 72.5 | 1.03 | 0.0 | 0 | 0 | 0 | 0 | 26.4 | 46.4 |
+| primitive: int | round trip | 74.7 | 73.0 | 1.03 | 0.0 | 0 | 0 | 0 | 0 | 26.5 | 48.2 |
+| primitive: double | round trip | 73.2 | 72.4 | 1.00 | 0.0 | 0 | 0 | 0 | 0 | 26.2 | 46.9 |
+| variadic: no arguments | - | 96.0 | 94.0 | 1.02 | 48.0 | 0 | 1 | 0 | 1 | 21.9 | 74.2 |
+| variadic: two doubles, double result | round trip | 141.8 | 140.6 | 1.12 | 48.0 | 0 | 1 | 0 | 3 | 32.3 | 109.5 |
+| variadic: eight doubles, double result | round trip | 285.3 | 282.8 | 1.01 | 48.0 | 0 | 1 | 0 | 9 | 65.4 | 219.8 |
+| variadic: eight doubles, none read | argument | 139.8 | 138.6 | 1.00 | 48.0 | 0 | 1 | 0 | 1 | 21.9 | 117.9 |
+| string: 16 characters | argument | 104.7 | 104.6 | 1.00 | 56.0 | 0 | 0 | 0 | 0 | 37.8 | 66.9 |
+| string: 16 characters | return | 108.6 | 108.2 | 1.02 | 0.0 | 0 | 0 | 0 | 0 | 35.5 | 73.2 |
+| record: 4 fields | argument | 190.2 | 187.6 | 1.02 | 48.0 | 0 | 0 | 0 | 1 | 137.4 | 52.8 |
+| record: 4 fields | return | 279.5 | 276.5 | 1.03 | 96.0 | 1 | 0 | 0 | 1 | 277.5 | 2.0 |
+| record: 12 fields | argument | 485.8 | 482.3 | 1.01 | 304.0 | 0 | 0 | 0 | 1 | 544.4 | -58.6 |
+| record: 12 fields | return | 746.4 | 727.6 | 1.03 | 160.0 | 1 | 0 | 0 | 1 | 1009.0 | -262.6 |
+| record: nested, 48 values | argument | 2230.9 | 2214.9 | 1.01 | 1264.0 | 4 | 0 | 0 | 16 | 2194.6 | 36.3 |
+| record: nested, 48 values | return | 3011.8 | 2983.7 | 1.01 | 736.0 | 5 | 0 | 0 | 12 | 4219.8 | -1208.0 |
+| dictionary: 4 numbers | argument | 1235.4 | 1229.2 | 1.01 | 808.0 | 1 | 4 | 0 | 15 | 297.5 | 937.8 |
+| dictionary: 4 numbers | return | 907.7 | 905.3 | 1.01 | 928.0 | 2 | 4 | 0 | 15 | 356.5 | 551.2 |
+| dictionary: 12 numbers | argument | 2774.1 | 2761.7 | 1.01 | 1912.0 | 1 | 12 | 0 | 39 | 793.7 | 1980.4 |
+| dictionary: 12 numbers | return | 2233.1 | 2211.1 | 1.01 | 2104.0 | 2 | 12 | 0 | 39 | 1057.8 | 1175.4 |
+| array: 100 numbers | argument | 8348.8 | 8275.3 | 1.02 | 824.0 | 1 | 100 | 0 | 303 | 725.9 | 7622.8 |
+| array: 100 numbers | return | 10541.3 | 10394.8 | 1.01 | 5720.0 | 2 | 100 | 0 | 303 | 2594.5 | 7946.8 |
+| array: 1,000 numbers | argument | 84146.2 | 82709.3 | 1.03 | 8024.0 | 1 | 1000 | 0 | 3003 | 6819.5 | 77326.6 |
+| array: 1,000 numbers | return | 102662.6 | 101000.8 | 1.02 | 56120.0 | 2 | 1000 | 0 | 3003 | 25474.3 | 77188.3 |
+| array: 100 strings | argument | 14762.5 | 14722.1 | 1.03 | 4024.0 | 101 | 0 | 0 | 303 | 1557.7 | 13204.8 |
+| array: 100 strings | return | 16424.5 | 16304.7 | 1.04 | 12120.0 | 102 | 0 | 0 | 303 | 5088.2 | 11336.3 |
+| array: 100 records, 4 fields | argument | 18679.9 | 18566.3 | 1.01 | 5624.0 | 101 | 0 | 0 | 303 | 11421.1 | 7258.8 |
+| array: 100 records, 4 fields | return | 26496.6 | 26207.1 | 1.02 | 10520.0 | 102 | 0 | 0 | 303 | 27510.7 | -1014.1 |
+| array: 100 mixed values | argument | 13122.7 | 13069.8 | 1.01 | 4280.0 | 34 | 67 | 0 | 403 | 1107.1 | 12015.7 |
+| array: 100 mixed values | return | 13768.2 | 13517.0 | 1.02 | 10232.0 | 35 | 67 | 0 | 303 | 3572.3 | 10195.9 |
+| binary: ArrayBuffer, 1,024 bytes | argument | 196.4 | 195.6 | 1.01 | 592.0 | 0 | 0 | 0 | 4 | 35.3 | 161.1 |
+| binary: ArrayBuffer, 1,024 bytes | return | 284.8 | 269.1 | 1.00 | 120.0 | 1 | 0 | 0 | 3 | 142.4 | 142.5 |
+| binary: Uint8Array, 1,024 bytes | argument | 1190.9 | 1182.1 | 1.01 | 1064.0 | 5 | 3 | 0 | 28 | 193.7 | 997.2 |
+| binary: Uint8Array, 1,024 bytes | return | 1086.7 | 1077.3 | 1.01 | 808.0 | 6 | 4 | 0 | 22 | 248.0 | 838.8 |
+| binary: Float32Array, 1,024 bytes | argument | 1198.9 | 1191.0 | 1.03 | 1064.0 | 5 | 3 | 0 | 28 | 193.0 | 1005.9 |
+| binary: TypedArray receives a Uint8Array, 1,024 bytes | argument | 1842.4 | 1840.4 | 1.01 | 1608.0 | 9 | 5 | 0 | 44 | 192.8 | 1649.6 |
+| binary: TypedArray receives a BigUint64Array, 1,024 bytes | argument | 4628.3 | 4580.4 | 1.04 | 4056.0 | 27 | 14 | 0 | 116 | 194.2 | 4434.1 |
+| free-form: dictionary, 20 numbers | argument | 10354.5 | 10308.8 | 1.01 | 7216.0 | 49 | 22 | 0 | 223 | 1268.7 | 9085.8 |
+| free-form: list, 100 numbers | argument | 13959.5 | 13822.9 | 1.04 | 10096.0 | 26 | 101 | 0 | 471 | 709.8 | 13249.7 |
+| parameter: int | argument | 72.7 | 72.5 | 1.01 | 0.0 | 0 | 0 | 0 | 0 | 28.3 | 44.4 |
+| union: first case, int before double | argument | 129.7 | 125.9 | 1.04 | 24.0 | 0 | 0 | 0 | 3 | 27.4 | 102.3 |
+| parameter: double | argument | 72.7 | 72.3 | 1.01 | 0.0 | 0 | 0 | 0 | 0 | 27.3 | 45.3 |
+| union: later case, double after int | argument | 126.2 | 124.6 | 1.02 | 24.0 | 0 | 0 | 0 | 3 | 27.4 | 98.8 |
+| parameter: record, 2 fields | argument | 161.8 | 160.2 | 1.02 | 32.0 | 0 | 0 | 0 | 1 | 106.1 | 55.6 |
+| union: record picked by fields, second of two | argument | 401.5 | 399.5 | 1.01 | 88.0 | 1 | 1 | 0 | 7 | 106.0 | 295.5 |
+| parameter: string, 16 characters | argument | 103.2 | 102.1 | 1.01 | 56.0 | 0 | 0 | 0 | 0 | 37.2 | 66.1 |
+| union: string refused by Uri case, taken by string case | argument | 258.0 | 256.0 | 1.01 | 136.0 | 0 | 0 | 0 | 3 | 37.1 | 220.8 |
+| parameter: list, 100 numbers | argument | 8409.4 | 8353.8 | 1.02 | 824.0 | 1 | 100 | 0 | 303 | 740.4 | 7669.0 |
+| union: list case next to record case, 100 numbers | argument | 8809.3 | 8651.7 | 1.01 | 1120.0 | 3 | 101 | 0 | 312 | 708.8 | 8100.5 |
+| union: list of 100, same-kind cases | argument | 12260.9 | 12042.6 | 1.04 | 3224.0 | 1 | 100 | 0 | 503 | 710.0 | 11550.9 |
+| parameter: record, 4 fields | argument | 187.2 | 185.4 | 1.01 | 48.0 | 0 | 0 | 0 | 1 | 135.1 | 52.1 |
+| union: TypedArray case before a record case, record argument | argument | 603.6 | 600.6 | 1.04 | 392.0 | 3 | 1 | 0 | 12 | 135.2 | 468.4 |
+| union: list case before a record case, record argument | argument | 511.4 | 510.0 | 1.01 | 344.0 | 2 | 1 | 0 | 10 | 135.4 | 376.1 |
 
 async rows use the testhost executor
 ```
@@ -354,62 +357,62 @@ hermes ref: 3477757eb2475555cf8d8df24bfb1deb0613880d
 
 | case | direction | median ns/call | min ns/call | spread | bytes/call | owned linked | owned unlinked | borrowed | abi calls | native ns/call | bridge ns/call |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| JS: empty driver loop | - | 6.8 | 6.7 | 1.05 | 0.0 | - | - | - | - | - | - |
-| function: no arguments | - | 57.6 | 56.4 | 1.02 | 0.0 | 0 | 0 | 0 | 0 | 22.0 | 35.6 |
-| function: two doubles, double result | round trip | 72.7 | 72.2 | 1.03 | 0.0 | 0 | 0 | 0 | 0 | 32.5 | 40.3 |
-| function: async, no arguments (testhost executor) | - | 13997.3 | 13150.1 | 1.04 | 1048.1 | 2 | 1 | 0 | 9 | - | - |
-| primitive: boolean | round trip | 64.9 | 62.9 | 1.02 | 0.0 | 0 | 0 | 0 | 0 | 25.7 | 39.1 |
-| primitive: int | round trip | 65.3 | 65.0 | 1.01 | 0.0 | 0 | 0 | 0 | 0 | 26.6 | 38.7 |
-| primitive: double | round trip | 63.6 | 63.3 | 1.01 | 0.0 | 0 | 0 | 0 | 0 | 27.8 | 35.8 |
-| variadic: no arguments | - | 88.7 | 88.2 | 1.02 | 48.0 | 0 | 1 | 0 | 1 | 21.9 | 66.8 |
-| variadic: two doubles, double result | round trip | 136.4 | 131.8 | 1.17 | 48.0 | 0 | 1 | 0 | 3 | 32.4 | 103.9 |
-| variadic: eight doubles, double result | round trip | 261.7 | 260.5 | 1.01 | 48.0 | 0 | 1 | 0 | 9 | 65.5 | 196.2 |
-| variadic: eight doubles, none read | argument | 138.3 | 134.6 | 1.02 | 48.0 | 0 | 1 | 0 | 1 | 25.3 | 113.0 |
-| string: 16 characters | argument | 106.6 | 104.0 | 1.01 | 56.0 | 0 | 0 | 0 | 0 | 37.8 | 68.7 |
-| string: 16 characters | return | 103.9 | 103.1 | 1.03 | 0.0 | 0 | 0 | 0 | 0 | 34.2 | 69.7 |
-| record: 4 fields | argument | 663.0 | 639.8 | 1.02 | 176.0 | 1 | 4 | 0 | 18 | 138.9 | 524.0 |
-| record: 4 fields | return | 718.3 | 713.5 | 1.01 | 464.0 | 2 | 4 | 0 | 15 | 271.9 | 446.5 |
-| record: 12 fields | argument | 2171.6 | 2165.4 | 1.01 | 688.0 | 7 | 6 | 0 | 50 | 548.5 | 1623.1 |
-| record: 12 fields | return | 2247.3 | 2232.9 | 1.01 | 1360.0 | 8 | 6 | 0 | 39 | 1020.0 | 1227.3 |
-| record: nested, 48 values | argument | 9036.9 | 8953.6 | 1.02 | 2928.0 | 33 | 24 | 0 | 214 | 2082.9 | 6954.0 |
-| record: nested, 48 values | return | 9298.1 | 9222.6 | 1.01 | 5712.0 | 34 | 24 | 0 | 167 | 4171.2 | 5127.0 |
-| dictionary: 4 numbers | argument | 1291.6 | 1279.9 | 1.01 | 808.0 | 1 | 4 | 0 | 15 | 304.0 | 987.6 |
-| dictionary: 4 numbers | return | 1018.2 | 1013.3 | 1.01 | 928.0 | 2 | 4 | 0 | 15 | 359.3 | 658.8 |
-| dictionary: 12 numbers | argument | 2774.9 | 2743.9 | 1.00 | 1912.0 | 1 | 12 | 0 | 39 | 820.8 | 1954.1 |
-| dictionary: 12 numbers | return | 2519.6 | 2439.3 | 1.01 | 2104.0 | 2 | 12 | 0 | 39 | 1152.2 | 1367.5 |
-| array: 100 numbers | argument | 7584.2 | 7499.4 | 1.04 | 824.0 | 1 | 100 | 0 | 303 | 709.8 | 6874.5 |
-| array: 100 numbers | return | 10426.4 | 10278.8 | 1.13 | 5720.0 | 2 | 100 | 0 | 303 | 2597.3 | 7829.1 |
-| array: 1,000 numbers | argument | 76025.1 | 75240.8 | 1.03 | 8024.0 | 1 | 1000 | 0 | 3003 | 6760.9 | 69264.2 |
-| array: 1,000 numbers | return | 101985.8 | 101192.5 | 1.02 | 56120.0 | 2 | 1000 | 0 | 3003 | 25525.3 | 76460.4 |
-| array: 100 strings | argument | 14052.1 | 13906.7 | 1.04 | 4024.0 | 101 | 0 | 0 | 303 | 1645.8 | 12406.3 |
-| array: 100 strings | return | 17315.4 | 17189.4 | 1.01 | 12120.0 | 102 | 0 | 0 | 303 | 5122.3 | 12193.2 |
-| array: 100 records, 4 fields | argument | 64200.9 | 63657.6 | 1.01 | 18424.0 | 201 | 400 | 0 | 2003 | 11292.9 | 52908.0 |
-| array: 100 records, 4 fields | return | 73311.3 | 70944.8 | 1.03 | 47320.0 | 202 | 400 | 0 | 1703 | 27034.7 | 46276.6 |
-| array: 100 mixed values | argument | 13393.7 | 13236.2 | 1.03 | 4280.0 | 34 | 67 | 0 | 403 | 1136.4 | 12257.3 |
-| array: 100 mixed values | return | 13877.8 | 13822.1 | 1.01 | 10232.0 | 35 | 67 | 0 | 303 | 3627.9 | 10249.8 |
-| binary: ArrayBuffer, 1,024 bytes | argument | 191.0 | 190.1 | 1.02 | 568.0 | 0 | 0 | 0 | 4 | 36.3 | 154.7 |
-| binary: ArrayBuffer, 1,024 bytes | return | 263.7 | 261.4 | 1.01 | 120.0 | 1 | 0 | 0 | 3 | 149.6 | 114.1 |
-| binary: Uint8Array, 1,024 bytes | argument | 1138.1 | 1131.5 | 1.01 | 1040.0 | 5 | 3 | 0 | 28 | 193.2 | 944.9 |
-| binary: Uint8Array, 1,024 bytes | return | 1098.0 | 1096.1 | 1.01 | 808.0 | 6 | 4 | 0 | 22 | 244.2 | 853.9 |
-| binary: Float32Array, 1,024 bytes | argument | 1134.2 | 1132.2 | 1.00 | 1040.0 | 5 | 3 | 0 | 28 | 192.2 | 942.0 |
-| binary: TypedArray receives a Uint8Array, 1,024 bytes | argument | 1769.5 | 1756.3 | 1.01 | 1584.0 | 9 | 5 | 0 | 44 | 191.4 | 1578.1 |
-| binary: TypedArray receives a BigUint64Array, 1,024 bytes | argument | 4583.3 | 4413.3 | 1.02 | 4032.0 | 27 | 14 | 0 | 116 | 196.5 | 4386.9 |
-| free-form: dictionary, 20 numbers | argument | 10401.8 | 10319.8 | 1.01 | 7216.0 | 49 | 22 | 0 | 223 | 1278.9 | 9122.9 |
-| free-form: list, 100 numbers | argument | 13946.5 | 13864.6 | 1.01 | 10096.0 | 26 | 101 | 0 | 471 | 711.0 | 13235.6 |
-| parameter: int | argument | 64.4 | 64.1 | 1.01 | 0.0 | 0 | 0 | 0 | 0 | 27.4 | 37.0 |
-| union: first case, int before double | argument | 112.6 | 111.9 | 1.01 | 24.0 | 0 | 0 | 0 | 3 | 27.5 | 85.1 |
-| parameter: double | argument | 63.4 | 63.2 | 1.00 | 0.0 | 0 | 0 | 0 | 0 | 27.4 | 35.9 |
-| union: later case, double after int | argument | 111.6 | 111.1 | 1.02 | 24.0 | 0 | 0 | 0 | 3 | 27.8 | 83.8 |
-| parameter: record, 2 fields | argument | 419.2 | 410.5 | 1.01 | 96.0 | 1 | 2 | 0 | 10 | 102.8 | 316.4 |
-| union: record picked by fields, second of two | argument | 656.4 | 647.3 | 1.00 | 152.0 | 2 | 3 | 0 | 16 | 103.0 | 553.4 |
-| parameter: string, 16 characters | argument | 96.7 | 94.5 | 1.02 | 56.0 | 0 | 0 | 0 | 0 | 38.8 | 57.9 |
-| union: string refused by Uri case, taken by string case | argument | 237.8 | 236.6 | 1.01 | 136.0 | 0 | 0 | 0 | 3 | 37.6 | 200.2 |
-| parameter: list, 100 numbers | argument | 7633.2 | 7525.1 | 1.03 | 824.0 | 1 | 100 | 0 | 303 | 717.0 | 6916.2 |
-| union: list case next to record case, 100 numbers | argument | 7870.3 | 7791.8 | 1.03 | 1120.0 | 3 | 101 | 0 | 312 | 709.2 | 7161.0 |
-| union: list of 100, same-kind cases | argument | 12697.4 | 12616.8 | 1.02 | 3224.0 | 1 | 100 | 0 | 503 | 709.2 | 11988.2 |
-| parameter: record, 4 fields | argument | 631.4 | 628.7 | 1.01 | 176.0 | 1 | 4 | 0 | 18 | 134.4 | 497.0 |
-| union: TypedArray case before a record case, record argument | argument | 1047.1 | 1035.7 | 1.01 | 520.0 | 4 | 5 | 0 | 29 | 134.8 | 912.3 |
-| union: list case before a record case, record argument | argument | 950.5 | 947.7 | 1.01 | 472.0 | 3 | 5 | 0 | 27 | 134.5 | 816.0 |
+| JS: empty driver loop | - | 6.8 | 6.7 | 1.12 | 0.0 | - | - | - | - | - | - |
+| function: no arguments | - | 56.7 | 56.0 | 1.03 | 0.0 | 0 | 0 | 0 | 0 | 22.6 | 34.1 |
+| function: two doubles, double result | round trip | 75.8 | 72.2 | 1.10 | 0.0 | 0 | 0 | 0 | 0 | 32.0 | 43.8 |
+| function: async, no arguments (testhost executor) | - | 14065.1 | 13061.2 | 1.07 | 1048.1 | 2 | 1 | 0 | 9 | - | - |
+| primitive: boolean | round trip | 63.3 | 62.8 | 1.01 | 0.0 | 0 | 0 | 0 | 0 | 25.7 | 37.6 |
+| primitive: int | round trip | 65.7 | 65.4 | 1.02 | 0.0 | 0 | 0 | 0 | 0 | 27.4 | 38.2 |
+| primitive: double | round trip | 65.7 | 64.5 | 1.01 | 0.0 | 0 | 0 | 0 | 0 | 26.3 | 39.4 |
+| variadic: no arguments | - | 87.1 | 86.2 | 1.06 | 48.0 | 0 | 1 | 0 | 1 | 21.8 | 65.3 |
+| variadic: two doubles, double result | round trip | 133.0 | 130.2 | 1.03 | 48.0 | 0 | 1 | 0 | 3 | 32.2 | 100.8 |
+| variadic: eight doubles, double result | round trip | 260.9 | 256.4 | 1.03 | 48.0 | 0 | 1 | 0 | 9 | 66.3 | 194.6 |
+| variadic: eight doubles, none read | argument | 132.4 | 131.8 | 1.08 | 48.0 | 0 | 1 | 0 | 1 | 21.8 | 110.6 |
+| string: 16 characters | argument | 98.0 | 97.4 | 1.04 | 56.0 | 0 | 0 | 0 | 0 | 37.7 | 60.3 |
+| string: 16 characters | return | 103.3 | 102.6 | 1.03 | 0.0 | 0 | 0 | 0 | 0 | 33.0 | 70.3 |
+| record: 4 fields | argument | 178.1 | 175.1 | 1.03 | 48.0 | 0 | 0 | 0 | 1 | 135.9 | 42.3 |
+| record: 4 fields | return | 263.7 | 262.1 | 1.01 | 96.0 | 1 | 0 | 0 | 1 | 272.5 | -8.7 |
+| record: 12 fields | argument | 494.3 | 480.4 | 1.03 | 304.0 | 0 | 0 | 0 | 1 | 538.6 | -44.3 |
+| record: 12 fields | return | 723.6 | 706.9 | 1.04 | 160.0 | 1 | 0 | 0 | 1 | 999.6 | -276.0 |
+| record: nested, 48 values | argument | 2201.8 | 2185.2 | 1.02 | 1264.0 | 4 | 0 | 0 | 16 | 2203.3 | -1.5 |
+| record: nested, 48 values | return | 2967.5 | 2941.1 | 1.02 | 736.0 | 5 | 0 | 0 | 12 | 4235.6 | -1268.1 |
+| dictionary: 4 numbers | argument | 1310.8 | 1303.6 | 1.01 | 808.0 | 1 | 4 | 0 | 15 | 301.9 | 1009.0 |
+| dictionary: 4 numbers | return | 1029.7 | 1021.6 | 1.03 | 928.0 | 2 | 4 | 0 | 15 | 352.2 | 677.5 |
+| dictionary: 12 numbers | argument | 2791.1 | 2784.2 | 1.01 | 1912.0 | 1 | 12 | 0 | 39 | 793.4 | 1997.7 |
+| dictionary: 12 numbers | return | 2409.5 | 2388.9 | 1.04 | 2104.0 | 2 | 12 | 0 | 39 | 1064.4 | 1345.0 |
+| array: 100 numbers | argument | 7556.3 | 7447.1 | 1.01 | 824.0 | 1 | 100 | 0 | 303 | 708.1 | 6848.2 |
+| array: 100 numbers | return | 10400.2 | 10253.6 | 1.04 | 5720.0 | 2 | 100 | 0 | 303 | 2599.7 | 7800.5 |
+| array: 1,000 numbers | argument | 77446.7 | 75901.4 | 1.02 | 8024.0 | 1 | 1000 | 0 | 3003 | 6739.7 | 70707.0 |
+| array: 1,000 numbers | return | 101438.3 | 99869.4 | 1.01 | 56120.0 | 2 | 1000 | 0 | 3003 | 25422.2 | 76016.0 |
+| array: 100 strings | argument | 14109.2 | 13970.8 | 1.02 | 4024.0 | 101 | 0 | 0 | 303 | 1560.9 | 12548.3 |
+| array: 100 strings | return | 17224.9 | 17150.1 | 1.00 | 12120.0 | 102 | 0 | 0 | 303 | 5141.7 | 12083.2 |
+| array: 100 records, 4 fields | argument | 17471.1 | 17261.8 | 1.02 | 5624.0 | 101 | 0 | 0 | 303 | 11572.3 | 5898.8 |
+| array: 100 records, 4 fields | return | 26209.7 | 26065.0 | 1.04 | 10520.0 | 102 | 0 | 0 | 303 | 27829.9 | -1620.1 |
+| array: 100 mixed values | argument | 13311.9 | 12992.7 | 1.03 | 4280.0 | 34 | 67 | 0 | 403 | 1105.2 | 12206.7 |
+| array: 100 mixed values | return | 13732.5 | 13634.8 | 1.02 | 10232.0 | 35 | 67 | 0 | 303 | 3561.8 | 10170.7 |
+| binary: ArrayBuffer, 1,024 bytes | argument | 191.0 | 190.1 | 1.04 | 592.0 | 0 | 0 | 0 | 4 | 36.4 | 154.6 |
+| binary: ArrayBuffer, 1,024 bytes | return | 263.6 | 262.3 | 1.01 | 120.0 | 1 | 0 | 0 | 3 | 140.9 | 122.7 |
+| binary: Uint8Array, 1,024 bytes | argument | 1158.8 | 1155.9 | 1.00 | 1064.0 | 5 | 3 | 0 | 28 | 191.5 | 967.3 |
+| binary: Uint8Array, 1,024 bytes | return | 1075.1 | 1070.3 | 1.01 | 808.0 | 6 | 4 | 0 | 22 | 242.9 | 832.1 |
+| binary: Float32Array, 1,024 bytes | argument | 1155.8 | 1151.2 | 1.01 | 1064.0 | 5 | 3 | 0 | 28 | 192.4 | 963.4 |
+| binary: TypedArray receives a Uint8Array, 1,024 bytes | argument | 1774.9 | 1755.7 | 1.01 | 1608.0 | 9 | 5 | 0 | 44 | 194.1 | 1580.9 |
+| binary: TypedArray receives a BigUint64Array, 1,024 bytes | argument | 4462.3 | 4427.1 | 1.01 | 4056.0 | 27 | 14 | 0 | 116 | 196.7 | 4265.6 |
+| free-form: dictionary, 20 numbers | argument | 10392.2 | 10251.2 | 1.01 | 7216.0 | 49 | 22 | 0 | 223 | 1285.3 | 9106.9 |
+| free-form: list, 100 numbers | argument | 13766.0 | 13717.3 | 1.01 | 10096.0 | 26 | 101 | 0 | 471 | 710.1 | 13055.9 |
+| parameter: int | argument | 65.1 | 64.3 | 1.05 | 0.0 | 0 | 0 | 0 | 0 | 27.2 | 37.9 |
+| union: first case, int before double | argument | 115.3 | 114.3 | 1.01 | 24.0 | 0 | 0 | 0 | 3 | 27.2 | 88.1 |
+| parameter: double | argument | 64.5 | 63.7 | 1.03 | 0.0 | 0 | 0 | 0 | 0 | 27.3 | 37.2 |
+| union: later case, double after int | argument | 113.2 | 112.7 | 1.01 | 24.0 | 0 | 0 | 0 | 3 | 27.3 | 85.9 |
+| parameter: record, 2 fields | argument | 147.8 | 146.5 | 1.02 | 32.0 | 0 | 0 | 0 | 1 | 102.3 | 45.5 |
+| union: record picked by fields, second of two | argument | 372.6 | 370.9 | 1.01 | 88.0 | 1 | 1 | 0 | 7 | 101.8 | 270.8 |
+| parameter: string, 16 characters | argument | 95.6 | 95.4 | 1.01 | 56.0 | 0 | 0 | 0 | 0 | 37.1 | 58.5 |
+| union: string refused by Uri case, taken by string case | argument | 239.2 | 237.2 | 1.05 | 136.0 | 0 | 0 | 0 | 3 | 37.8 | 201.4 |
+| parameter: list, 100 numbers | argument | 7633.3 | 7553.8 | 1.01 | 824.0 | 1 | 100 | 0 | 303 | 722.3 | 6911.0 |
+| union: list case next to record case, 100 numbers | argument | 7841.1 | 7775.4 | 1.02 | 1120.0 | 3 | 101 | 0 | 312 | 708.7 | 7132.4 |
+| union: list of 100, same-kind cases | argument | 12579.7 | 12481.8 | 1.00 | 3224.0 | 1 | 100 | 0 | 503 | 709.1 | 11870.6 |
+| parameter: record, 4 fields | argument | 174.4 | 173.3 | 1.01 | 48.0 | 0 | 0 | 0 | 1 | 134.0 | 40.5 |
+| union: TypedArray case before a record case, record argument | argument | 584.2 | 580.4 | 1.03 | 392.0 | 3 | 1 | 0 | 12 | 133.6 | 450.6 |
+| union: list case before a record case, record argument | argument | 489.3 | 486.6 | 1.01 | 344.0 | 2 | 1 | 0 | 10 | 133.8 | 355.6 |
 
 async rows use the testhost executor
 ```
@@ -424,44 +427,26 @@ varies more between runs than the sync rows do.
 All numbers in this list are from the NativeAOT table.
 
 - The empty driver loop costs 6.8 ns per iteration. A call with no
-  arguments and no result takes 83.8 ns, of which 62.0 ns is above the native
+  arguments and no result takes 63.2 ns, of which 41.4 ns is above the native
   control.
 - The function rows with no arguments, two doubles, and a boolean, int, or
-  double each allocate 104.0 bytes per call. They create no counted handle and
-  make no ABI call.
-- A function without a signature that returns `undefined` takes 104.6 ns. With 8
-  numbers that it does not read, it takes 147.5 ns.
+  double allocate no managed memory. They create no counted handle and make no ABI
+  call.
+- A function without a signature that returns `undefined` takes 96.0 ns. With 8
+  numbers that it does not read, it takes 139.8 ns.
 - An array of 100 numbers makes 303 ABI calls as an argument and as a return
   value, and an array of 1,000 numbers makes 3,003.
-- A record argument makes 18 ABI calls with 4 fields and 50 with 12 fields.
-- In every row with a control, the bridge time is larger than the native control
-  time.
-- On the sync rows with no arguments, records, and arrays, NativeAOT and RyuJIT
-  differ by at most 12 percent. The two tables are one run each, so a
-  smaller difference says nothing.
+- A record makes 1 ABI call with 4 fields and with 12 fields, as an argument and as
+  a return value. It creates no handle for a field. A record field that is a record
+  needs its own calls.
+- A dictionary of 4 numbers takes 6.5 times as long as a record of 4 numbers as an
+  argument. Each key of a dictionary needs its own calls.
+- In 10 record rows, the bridge time is smaller than the native control time. In
+  every other row with a control, it is larger.
+- On the sync rows, NativeAOT and RyuJIT differ by at most 15 percent. The two
+  tables are one run each, so a smaller difference says nothing.
 
-## Cost Of An Empty Call
-
-The table splits the bridge time of `function: no arguments` into the managed
-parts that can be measured alone. Each part ran 20,000,000 times in a loop in a
-throwaway program, outside the benchmark, in both lanes on the machine of the
-snapshot. The values are the median of 7 samples. A part that runs alone in a
-loop can cost less or more than the same part inside a call, so read the split
-as an estimate.
-
-| Part | NativeAOT ns | RyuJIT ns | Managed bytes |
-| --- | --- | --- | --- |
-| `JavaScriptRuntime` object | 5.7 | 5.6 | 40 |
-| `JavaScriptHandleScope` object, enter and dispose | 14.0 | 10.2 | 64 |
-| `CallbackContextRegistry` lookup among 100 entries | 4.0 | 3.3 | 0 |
-| Rest | 38.3 | 39.6 | 0 |
-| Bridge time of the row | 62.0 | 58.7 | 104 |
-
-The two objects are the 104.0 bytes per call. The rest is the native trampoline,
-the reverse call into managed code, and the remaining managed code of the
-callback. The measurement does not split it.
-
-### Binary Arguments On A Runtime Without The Detached Check
+## Binary Arguments On A Runtime Without The Detached Check
 
 The decode of a binary argument calls the detached check twice, in
 `retainArrayBuffer` and in `tryGetMutableBuffer` in `ExpoJsiBridge.cpp`, through
