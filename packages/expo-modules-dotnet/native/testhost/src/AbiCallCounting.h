@@ -23,4 +23,4 @@ uint32_t abiCallCount();
 
 void resetAbiCallCount();
 
-}  // namespace expo::dotnet::testhost
+} // namespace expo::dotnet::testhost
