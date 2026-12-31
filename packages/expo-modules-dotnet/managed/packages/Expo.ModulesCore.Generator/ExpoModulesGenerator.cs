@@ -95,20 +95,30 @@ public sealed partial class ExpoModulesGenerator : IIncrementalGenerator
         static (sourceContext, diagnostic) => sourceContext.ReportDiagnostic(ToDiagnostic(diagnostic!))
     );
 
+    var slotMode = context.AnalyzerConfigOptionsProvider.Select(static (options, _) =>
+        options.GlobalOptions.TryGetValue(AllValueSlotsOption, out var value) &&
+        string.Equals(value, "true", StringComparison.OrdinalIgnoreCase)
+            ? ExpoSlotMode.AllValues
+            : ExpoSlotMode.Plain
+    );
+
     var compilationModulesAndSharedObjects = context.CompilationProvider
         .Combine(modules.Collect())
-        .Combine(sharedObjects.Collect());
+        .Combine(sharedObjects.Collect())
+        .Combine(slotMode);
 
     context.RegisterSourceOutput(
         compilationModulesAndSharedObjects,
         static (sourceContext, value) =>
         {
-          var assemblyName = value.Left.Left.AssemblyName ?? "ExpoModules";
+          var ((compilationAndModules, sharedObjectModels), slotMode) = value;
+          var assemblyName = compilationAndModules.Left.AssemblyName ?? "ExpoModules";
           EmitProvider(
               sourceContext,
               assemblyName,
-              value.Left.Right.Where(module => module is not null).Select(module => module!),
-              value.Right.Where(sharedObject => sharedObject is not null).Select(sharedObject => sharedObject!)
+              compilationAndModules.Right.Where(module => module is not null).Select(module => module!),
+              sharedObjectModels.Where(sharedObject => sharedObject is not null).Select(sharedObject => sharedObject!),
+              slotMode
           );
         }
     );

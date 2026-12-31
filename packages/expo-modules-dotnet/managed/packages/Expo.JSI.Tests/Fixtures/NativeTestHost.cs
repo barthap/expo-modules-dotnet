@@ -39,6 +39,8 @@ internal static unsafe class NativeTestHost
   private static delegate* unmanaged[Cdecl]<nint, byte, void> setSyncExecutionSupported;
   private static delegate* unmanaged[Cdecl]<nint, void> prepareRuntimeForInvalidation;
   private static delegate* unmanaged[Cdecl]<nint, void> failNextPromiseHandleAllocation;
+  private static delegate* unmanaged[Cdecl]<nint, byte, void> setBatchEntries;
+  private static delegate* unmanaged[Cdecl]<byte, byte> propertyNamesOutliveState;
   private static delegate* unmanaged[Cdecl]<nint, void> pauseNextLongLivedRegistration;
   private static delegate* unmanaged[Cdecl]<nint, ExpoJsiError> waitUntilLongLivedRegistrationPaused;
   private static delegate* unmanaged[Cdecl]<nint, void> resumeLongLivedRegistration;
@@ -64,6 +66,8 @@ internal static unsafe class NativeTestHost
       validateArrayBufferLength;
   private static delegate* unmanaged[Cdecl]<nint, void> invalidateRuntime;
   private static delegate* unmanaged[Cdecl]<nint, void> destroyConnector;
+  private static delegate* unmanaged[Cdecl]<delegate* unmanaged[Cdecl]<void>, void>
+      setValueReadHook;
   private static delegate* unmanaged[Cdecl]<nint, void> releaseRuntime;
 
   private static bool initialized;
@@ -88,8 +92,6 @@ internal static unsafe class NativeTestHost
     public readonly uint ReleasedTaskContexts;
     public readonly uint SyncExecuteCalls;
     public readonly uint PrimitiveValueCreates;
-    public readonly uint DeprecatedNumberCreates;
-    public readonly uint DeprecatedBoolCreates;
     public readonly uint ReleasedNativeStates;
     public readonly uint ReleasedPromisesOffRuntimeThread;
     public readonly uint LongLivedArrayBuffersReleased;
@@ -107,6 +109,13 @@ internal static unsafe class NativeTestHost
     public readonly uint BorrowedValuesCreated;
     public readonly uint ExternalMemoryPressureCalls;
     public readonly ulong ExternalMemoryPressureLastAmount;
+    public readonly uint AbiCalls;
+    public readonly uint LockedRuntimeAccesses;
+    public readonly uint ReleaseDrainVisits;
+    public readonly uint PropertyNamesCreated;
+    public readonly uint PropertyNamesDestroyed;
+    public readonly uint PropertyNameTablesReleased;
+    public readonly uint PropertyNameTablesAbandoned;
   }
 
   [StructLayout(LayoutKind.Sequential)]
@@ -366,6 +375,18 @@ internal static unsafe class NativeTestHost
     prepareRuntimeForInvalidation(testHostRuntime);
   }
 
+  internal static void SetBatchEntries(nint testHostRuntime, bool available)
+  {
+    EnsureLoaded();
+    setBatchEntries(testHostRuntime, available ? (byte)1 : (byte)0);
+  }
+
+  internal static bool PropertyNamesOutliveState(bool reactNative)
+  {
+    EnsureLoaded();
+    return propertyNamesOutliveState(reactNative ? (byte)1 : (byte)0) != 0;
+  }
+
   internal static void FailNextPromiseHandleAllocation(nint testHostRuntime)
   {
     EnsureLoaded();
@@ -466,6 +487,12 @@ internal static unsafe class NativeTestHost
   {
     EnsureLoaded();
     destroyConnector(testHostRuntime);
+  }
+
+  internal static void SetValueReadHook(delegate* unmanaged[Cdecl]<void> hook)
+  {
+    EnsureLoaded();
+    setValueReadHook(hook);
   }
 
   internal static void ReleaseRuntime(nint testHostRuntime)
@@ -605,6 +632,16 @@ internal static unsafe class NativeTestHost
           library,
           "expo_jsi_testhost_prepare_runtime_for_invalidation"
       );
+    setBatchEntries =
+      (delegate* unmanaged[Cdecl]<nint, byte, void>)LoadExport(
+          library,
+          "expo_jsi_testhost_set_batch_entries"
+      );
+    propertyNamesOutliveState =
+      (delegate* unmanaged[Cdecl]<byte, byte>)LoadExport(
+          library,
+          "expo_jsi_testhost_property_names_outlive_state"
+      );
     failNextPromiseHandleAllocation =
       (delegate* unmanaged[Cdecl]<nint, void>)LoadExport(
           library,
@@ -664,6 +701,11 @@ internal static unsafe class NativeTestHost
       (delegate* unmanaged[Cdecl]<nint, void>)LoadExport(
           library,
           "expo_jsi_testhost_destroy_connector"
+      );
+    setValueReadHook =
+      (delegate* unmanaged[Cdecl]<delegate* unmanaged[Cdecl]<void>, void>)LoadExport(
+          library,
+          "expo_jsi_testhost_set_value_read_hook"
       );
     releaseRuntime =
       (delegate* unmanaged[Cdecl]<nint, void>)LoadExport(

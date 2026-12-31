@@ -12,6 +12,15 @@
     <TieredCompilation>false</TieredCompilation>
   </PropertyGroup>
 
+  <!-- The NativeAOT lane of the benchmark scripts. A property of this project, because a global
+       PublishAot would also reach the netstandard generator project. The program runs on the machine
+       that publishes it, unless the script passes another RID. -->
+  <!-- @ref docs/specs/hermes-testhost.md "Canonical Benchmark Runners" -->
+  <PropertyGroup Condition="'$(BenchmarkNativeAot)' == 'true'">
+    <PublishAot>true</PublishAot>
+    <RuntimeIdentifier Condition="'$(RuntimeIdentifier)' == ''">$(NETCoreSdkRuntimeIdentifier)</RuntimeIdentifier>
+  </PropertyGroup>
+
   <ItemGroup>
     <EmbeddedResource Include="../../../../../scripts/hermes-ref.txt" LogicalName="hermes-ref.txt" />
   </ItemGroup>

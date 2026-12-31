@@ -155,6 +155,54 @@ Managed Values` in `modules-core-codecs.md`.
 - **THEN** generated code SHALL compile and listeners SHALL receive a
   JavaScript array or plain object
 
+### Requirement: Number Lists Cross In One Call
+
+`JavaScriptArrayCodec<T, TCodec>` SHALL read and create the elements with the entries of
+"Number Arrays Cross In One Entry" when the `FieldKind` of `TCodec` permits numbers and
+nothing else. So a list of `double`, `float`, or an integer type with a number range crosses in
+one ABI call, plus one call for each further part of a long argument. A list of
+`Nullable<T>` and a list of any other element type cross one element at a time.
+
+How the elements cross SHALL NOT change what an argument does:
+
+- The values and the error texts SHALL be the same.
+- Each getter SHALL run once, in the order of the elements.
+- An element that the codec rejects SHALL end the read before the getter of the next
+  element runs. This includes `NaN` and a number outside of the range of an integer type.
+
+A result is the same array as after one set for each index, with one accepted
+difference: an index setter on `Array.prototype` or `Object.prototype` can see another
+`length`. The bridge uses `push`, which adds 64 elements in one engine call, and an
+array that grows has another length during the call than an array that got its length
+first. When such a setter changes the length of the array or ends the runtime, the
+outcome is not specified. The codec SHALL read the managed list completely before the
+first element is set.
+
+The length of a sparse array says nothing about the number of its elements. So the first
+read SHALL ask for at most 1,024 elements, and the codec SHALL allocate memory for the
+other elements only after these were read.
+
+When the entry is not available, the codec SHALL read the rest of the elements one after
+the other. It SHALL NOT read an element twice.
+
+#### Scenario: A list of numbers crosses
+- **GIVEN** a function that takes and returns `IReadOnlyList<int>`
+- **WHEN** JavaScript passes an array of 1,000 numbers
+- **THEN** one entry SHALL read the elements and one entry SHALL make the result
+- **AND** no element SHALL have a value handle
+
+#### Scenario: An element is not valid
+- **GIVEN** a function that takes `IReadOnlyList<byte>`
+- **WHEN** JavaScript passes an array with `NaN` at index 1 and a getter at index 2
+- **THEN** the call SHALL fail with the error that a `byte` parameter has for `NaN`
+- **AND** the getter SHALL NOT run
+
+#### Scenario: A sparse array has a huge length
+- **GIVEN** a function that takes `IReadOnlyList<double>`
+- **WHEN** JavaScript passes `new Array(2 ** 30)`
+- **THEN** the call SHALL fail at index 0 with the error for `undefined`
+- **AND** it SHALL NOT allocate memory for `2 ** 30` elements
+
 ### Requirement: Nullable Collection Containers And Contents Compose Recursively
 
 Generated bindings SHALL support nullable `IReadOnlyList<T>`,

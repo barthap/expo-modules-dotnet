@@ -20,6 +20,17 @@ struct RuntimeLongLivedCounters {
   uint32_t ownedValuesSwept = 0;
   uint32_t ownedValuesAbandoned = 0;
   uint32_t ownedValuesTracked = 0;
+  // How often the runtime state took its locks to give or to check an access, or
+  // to drain the pending releases.
+  uint32_t lockedAccesses = 0;
+  // How many pending releases the drains looked at.
+  uint32_t drainVisits = 0;
+  // The property names of the record schemas, and the tables that hold them. A reset does not
+  // change these counts.
+  uint32_t propertyNamesCreated = 0;
+  uint32_t propertyNamesDestroyed = 0;
+  uint32_t propertyNameTablesReleased = 0;
+  uint32_t propertyNameTablesAbandoned = 0;
 };
 
 RuntimeLongLivedCounters getRuntimeLongLivedCounters(expo_jsi_runtime_handle runtime) noexcept;

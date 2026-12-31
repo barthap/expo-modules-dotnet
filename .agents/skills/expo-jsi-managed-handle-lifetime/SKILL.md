@@ -87,7 +87,11 @@ same-runtime reentrancy marker:
 
 - Enter one scope for each managed runtime access frame: `Execute`,
   scheduled runtime work, or host-function callback.
+  Do this also when no argument has a handle.
 - Dispose scopes in strict stack order.
+- A thread reuses the scope memory of each depth. A scoped ref keeps the version
+  of its scope, and it throws when the version changed. Use `ThrowIfEnded` or the
+  `Scope` property of a ref type before each use of its handle.
 - Track only traversal-created temporary handles, such as scoped property reads
   or scoped value-to-object/array conversions.
 - Do not track root handles behind owned wrappers, `thisValue`, or callback
@@ -146,11 +150,14 @@ proves all owned handles are released.
 ## Host Functions
 
 `thisValue`, `JavaScriptArguments`, and argument refs are callback-scoped. Do
-not capture them after the callback returns. Decode before leaving the callback;
-for async generated functions, validate and decode before `await`.
+not capture them after the callback returns. `JavaScriptArguments` points to
+memory of the native call, so a later read is a read of freed memory. Decode
+before leaving the callback; for async generated functions, validate and decode
+before `await`.
 
-Host functions return an owned `JavaScriptValue`. After return, native bridge
-code takes that handle. Do not dispose it after returning it.
+Host functions return an owned `JavaScriptValue`, or a `JavaScriptResult`, which
+can own one. After return, native bridge code takes that handle. Do not dispose
+it after returning it.
 
 ## Generated Module Ownership
 

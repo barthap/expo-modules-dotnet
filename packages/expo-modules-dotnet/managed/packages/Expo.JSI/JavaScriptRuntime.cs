@@ -46,7 +46,7 @@ public enum JavaScriptTaskPriority
 /// Values and objects created by this runtime are owned wrappers unless a method explicitly returns
 /// a scoped ref. Owned wrappers must be disposed by the caller. Scoped refs are valid only while
 /// code is running inside <see cref="Execute{T}" />, scheduled runtime work, or a host-function
-/// callback.
+/// callback. A callback gets the instance that created its host function or host object.
 /// </remarks>
 public sealed unsafe class JavaScriptRuntime
 {
@@ -343,6 +343,43 @@ public sealed unsafe class JavaScriptRuntime
     return new JavaScriptArray(context, result.Value);
   }
 
+  // @ref docs/specs/runtime-and-abi.md "Number Arrays Cross In One Entry"
+  /// <summary>
+  /// Creates an owned JavaScript array of numbers.
+  /// </summary>
+  /// <remarks>
+  /// One native call sets all elements. The array is the same as after
+  /// <see cref="JavaScriptArray.SetValue" /> for one element after the other, which this method uses
+  /// itself when the bridge cannot set several elements. An index setter of <c>Array.prototype</c> or
+  /// <c>Object.prototype</c> runs once for its element, in the order of the elements, but the
+  /// <c>length</c> that it sees is not specified. The returned <see cref="JavaScriptValue" /> must be
+  /// disposed by the caller.
+  /// </remarks>
+  public JavaScriptValue CreateNumberArray(ReadOnlySpan<double> values)
+  {
+    unsafe
+    {
+      JavaScriptBorrowGuard.ThrowIfBorrowed(context);
+      var status = context.Api->CreateArrayFromNumbers(context.RuntimeHandle, values, out var handle, out var error);
+      if (status == ExpoJsiFieldsStatus.Failed)
+      {
+        JsiContext.ThrowNativeError(error, "Failed to create JavaScript array.");
+      }
+      if (handle != 0)
+      {
+        return JavaScriptValue.FromOwnedHandle(context, handle);
+      }
+    }
+    // After a setter that ended the runtime, the first call here reports it.
+    using var array = CreateArray((uint)values.Length);
+    for (var index = 0; index < values.Length; index++)
+    {
+      using var element = CreateNumber(values[index]);
+      array.SetValue((uint)index, element);
+    }
+    return array.AsValue();
+  }
+
   /// <summary>
   /// Creates an owned JavaScript promise capability.
   /// </summary>
@@ -471,25 +508,85 @@ public sealed unsafe class JavaScriptRuntime
   {
     ArgumentNullException.ThrowIfNull(name);
     ArgumentNullException.ThrowIfNull(callback);
+    return CreateHostFunction(
+        name,
+        parameterCount,
+        signature: null,
+        (runtime, thisValue, arguments, state) =>
+            JavaScriptResult.FromValue(callback(runtime, thisValue, arguments, state)),
+        callbackState,
+        disposeCallbackState,
+        createError
+    );
+  }
+
+  // @ref docs/specs/host-functions-and-errors.md "One Host Function Entry With An Optional Signature"
+  /// <summary>
+  /// Creates an owned JavaScript host function whose signature declares plain arguments and whose
+  /// callback can return a plain result.
+  /// </summary>
+  /// <remarks>
+  /// The returned <see cref="JavaScriptFunction" /> must be disposed by the caller.
+  /// </remarks>
+  /// <param name="name">The name of the function.</param>
+  /// <param name="parameterCount">
+  /// The JavaScript <c>length</c> of the function. It can be smaller than the signature, because
+  /// optional parameters do not count.
+  /// </param>
+  /// <param name="signature">
+  /// One kind for each parameter. The callback can read at most that many arguments. With
+  /// <c>null</c>, the callback can read each argument that JavaScript passed, as a JavaScript value.
+  /// </param>
+  /// <param name="callback">The callback. It checks the argument count and the receiver.</param>
+  /// <param name="callbackState">The state that the callback gets.</param>
+  /// <param name="disposeCallbackState">
+  /// When provided, runs at most once on the thread that releases the callback context. It must not
+  /// call into JSI or require a runtime access frame.
+  /// </param>
+  /// <param name="createError">
+  /// When provided, makes the JavaScript value that the function throws when the callback throws.
+  /// </param>
+  public JavaScriptFunction CreateHostFunction(
+      string name,
+      uint parameterCount,
+      JavaScriptSlotKind[]? signature,
+      JavaScriptTypedHostFunction callback,
+      object callbackState,
+      Action<object>? disposeCallbackState,
+      JavaScriptErrorFactory? createError
+  )
+  {
+    ArgumentNullException.ThrowIfNull(name);
+    ArgumentNullException.ThrowIfNull(callback);
     ArgumentNullException.ThrowIfNull(callbackState);
 
     var nameBytes = Encoding.UTF8.GetBytes(name);
     var callbackContext = new HostFunctionContext(
-        context,
+        this,
         callback,
         callbackState,
         disposeCallbackState,
         createError
     ).ToIntPtr();
 
-    var result = context.Api->CreateHostFunctionValue(
-        context.RuntimeHandle,
-        nameBytes,
-        parameterCount,
-        &InvokeHostFunction,
-        callbackContext,
-        &ReleaseHostFunctionContext
-    );
+    ExpoJsiValueResult result;
+    fixed (JavaScriptSlotKind* parameters = signature)
+    {
+      var nativeSignature = new ExpoJsiSignature
+      {
+        Parameters = parameters,
+        ParameterCount = (uint)(signature?.Length ?? 0),
+      };
+      result = context.Api->CreateHostFunctionValue(
+          context.RuntimeHandle,
+          nameBytes,
+          parameterCount,
+          signature is null ? null : &nativeSignature,
+          &InvokeHostFunction,
+          callbackContext,
+          &ReleaseHostFunctionContext
+      );
+    }
 
     if (!result.IsOk)
     {
@@ -512,7 +609,7 @@ public sealed unsafe class JavaScriptRuntime
     ArgumentNullException.ThrowIfNull(descriptor);
     ArgumentNullException.ThrowIfNull(descriptor.Get);
 
-    var callbackContext = new HostObjectContext(context, descriptor).ToIntPtr();
+    var callbackContext = new HostObjectContext(this, descriptor).ToIntPtr();
     var result = context.Api->CreateHostObjectValue(
         context.RuntimeHandle,
         &GetHostObjectProperty,
@@ -714,7 +811,7 @@ public sealed unsafe class JavaScriptRuntime
       // nested managed handle scope is enough; asking the host scheduler to synchronously re-enter
       // the same runtime can deadlock on React Native RuntimeSchedulerCallInvoker.
       using var scope = JavaScriptHandleScope.Enter(context);
-      return body(new JavaScriptRuntime(context));
+      return body(this);
     }
 
     if (!CanExecuteSync)
@@ -724,7 +821,7 @@ public sealed unsafe class JavaScriptRuntime
       );
     }
 
-    var taskContext = RuntimeTaskContext.Allocate(context, js => body(js), CancellationToken.None);
+    var taskContext = RuntimeTaskContext.Allocate(this, js => body(js), CancellationToken.None);
     var task = RuntimeTaskContext.TaskFor(taskContext);
     var error = context.Api->ExecuteRuntimeTaskSync(
         context.RuntimeHandle,
@@ -754,7 +851,7 @@ public sealed unsafe class JavaScriptRuntime
       return Task.FromCanceled<object?>(cancellationToken);
     }
 
-    var taskContext = RuntimeTaskContext.Allocate(context, body, cancellationToken);
+    var taskContext = RuntimeTaskContext.Allocate(this, body, cancellationToken);
     var task = RuntimeTaskContext.TaskFor(taskContext);
     var error = context.Api->ScheduleRuntimeTask(
         context.RuntimeHandle,
@@ -787,44 +884,71 @@ public sealed unsafe class JavaScriptRuntime
   }
 
   [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
-  private static ExpoJsiValueResult InvokeHostFunction(
+  private static ExpoJsiHostFunctionStatus InvokeHostFunction(
       nint callbackContext,
       ExpoJsiRuntimeHandle runtimeHandle,
       ExpoJsiValueHandle thisValueHandle,
-      ExpoJsiArgumentsHandle argumentsHandle
+      ExpoJsiSlot* slots,
+      uint slotCount,
+      uint argumentCount,
+      ExpoJsiHostFunctionResult* nativeResult
   )
   {
     HostFunctionContext? context = null;
     try
     {
       context = HostFunctionContext.FromIntPtr(callbackContext);
-      var jsiContext = context.JsiContext;
-      var runtime = new JavaScriptRuntime(jsiContext);
+      var runtime = context.Runtime;
+      var jsiContext = runtime.Context;
       using var scope = JavaScriptHandleScope.Enter(jsiContext);
       var thisValue = JavaScriptValueRef.FromBorrowedRoot(
           scope,
           new JavaScriptValueInner(jsiContext, thisValueHandle)
       );
-      var arguments = new JavaScriptArguments(jsiContext, argumentsHandle);
-      using var result = context.Callback(runtime, thisValue, arguments, context.Context);
-      return new ExpoJsiValueResult(1, result.Detach(), default);
+      var arguments = new JavaScriptArguments(runtime, slots, slotCount, argumentCount);
+      WriteResult(context.Callback(runtime, thisValue, arguments, context.Context), nativeResult);
+      return ExpoJsiHostFunctionStatus.Return;
     }
+    // The exception reaches JavaScript, so it is not reported here.
     catch (Exception ex)
     {
-      Console.Error.WriteLine(ex);
       if (context?.CreateError is { } createError)
       {
         try
         {
-          return new ExpoJsiValueResult(0, CreateThrownValue(context, createError, ex), default);
+          nativeResult->Slot.Value = CreateThrownValue(context, createError, ex);
+          nativeResult->Slot.Tag = ExpoJsiSlotTag.Value;
+          return ExpoJsiHostFunctionStatus.ThrowValue;
         }
         catch (Exception factoryException)
         {
           HostFunctionContext.ReportException(factoryException);
         }
       }
-      return new ExpoJsiValueResult(0, 0, context?.CaptureException(ex) ?? default);
+      nativeResult->Error = context?.CaptureException(ex) ?? default;
+      return ExpoJsiHostFunctionStatus.ThrowError;
     }
+  }
+
+  // Writes the tag last, so a result that throws leaves the slot undefined.
+  private static void WriteResult(JavaScriptResult result, ExpoJsiHostFunctionResult* nativeResult)
+  {
+    switch (result.Tag)
+    {
+      case ExpoJsiSlotTag.Bool:
+        nativeResult->Slot.Boolean = result.Number != 0 ? 1u : 0u;
+        break;
+      case ExpoJsiSlotTag.Number:
+        nativeResult->Slot.Number = result.Number;
+        break;
+      case ExpoJsiSlotTag.String:
+        ExpoJsiApi.WriteStringResult(result.Text, nativeResult);
+        return;
+      case ExpoJsiSlotTag.Value:
+        nativeResult->Slot.Value = result.Value.Detach();
+        break;
+    }
+    nativeResult->Slot.Tag = result.Tag;
   }
 
   // @ref docs/specs/host-functions-and-errors.md "Host-Function Error Factories Own No Pending Value"
@@ -836,9 +960,9 @@ public sealed unsafe class JavaScriptRuntime
       Exception exception
   )
   {
-    var jsiContext = context.JsiContext;
-    using var scope = JavaScriptHandleScope.Enter(jsiContext);
-    using var error = createError(new JavaScriptRuntime(jsiContext), exception)
+    var runtime = context.Runtime;
+    using var scope = JavaScriptHandleScope.Enter(runtime.Context);
+    using var error = createError(runtime, exception)
         ?? throw new InvalidOperationException("The JavaScript error factory returned null.");
     return error.Detach();
   }
@@ -867,9 +991,9 @@ public sealed unsafe class JavaScriptRuntime
     try
     {
       var context = HostObjectContext.FromIntPtr(callbackContext);
-      var runtime = new JavaScriptRuntime(context.JsiContext);
+      var runtime = context.Runtime;
       var propertyName = HostObjectContext.DecodePropertyName(name, nameLength);
-      using var scope = JavaScriptHandleScope.Enter(context.JsiContext);
+      using var scope = JavaScriptHandleScope.Enter(runtime.Context);
       using var result = context.Descriptor.Get(
           runtime,
           propertyName,
@@ -879,7 +1003,6 @@ public sealed unsafe class JavaScriptRuntime
     }
     catch (Exception ex)
     {
-      Console.Error.WriteLine(ex);
       return new ExpoJsiValueResult(0, 0, HostObjectContext.CaptureException(ex));
     }
   }
@@ -902,19 +1025,18 @@ public sealed unsafe class JavaScriptRuntime
         return new ExpoJsiError(101, null, 0, 0, null);
       }
 
-      var runtime = new JavaScriptRuntime(context.JsiContext);
+      var runtime = context.Runtime;
       var propertyName = HostObjectContext.DecodePropertyName(name, nameLength);
-      using var scope = JavaScriptHandleScope.Enter(context.JsiContext);
+      using var scope = JavaScriptHandleScope.Enter(runtime.Context);
       var value = JavaScriptValueRef.FromBorrowedRoot(
           scope,
-          new JavaScriptValueInner(context.JsiContext, valueHandle)
+          new JavaScriptValueInner(runtime.Context, valueHandle)
       );
       setter(runtime, propertyName, value, context.Descriptor.State);
       return default;
     }
     catch (Exception ex)
     {
-      Console.Error.WriteLine(ex);
       return HostObjectContext.CaptureException(ex);
     }
   }
@@ -933,7 +1055,6 @@ public sealed unsafe class JavaScriptRuntime
     }
     catch (Exception ex)
     {
-      Console.Error.WriteLine(ex);
       return new ExpoJsiPropertyNamesResult(
           0,
           null,
@@ -972,19 +1093,19 @@ public sealed unsafe class JavaScriptRuntime
 
   private sealed class RuntimeTaskContext
   {
-    private readonly JsiContext context;
+    private readonly JavaScriptRuntime runtime;
     private readonly Func<JavaScriptRuntime, object?> body;
     private readonly CancellationToken cancellationToken;
     private readonly TaskCompletionSource<object?> completion =
       new(TaskCreationOptions.RunContinuationsAsynchronously);
 
     private RuntimeTaskContext(
-        JsiContext context,
+        JavaScriptRuntime runtime,
         Func<JavaScriptRuntime, object?> body,
         CancellationToken cancellationToken
     )
     {
-      this.context = context;
+      this.runtime = runtime;
       this.body = body;
       this.cancellationToken = cancellationToken;
     }
@@ -992,12 +1113,12 @@ public sealed unsafe class JavaScriptRuntime
     public Task<object?> Task => completion.Task;
 
     public static nint Allocate(
-        JsiContext context,
+        JavaScriptRuntime runtime,
         Func<JavaScriptRuntime, object?> body,
         CancellationToken cancellationToken
     )
     {
-      var handle = GCHandle.Alloc(new RuntimeTaskContext(context, body, cancellationToken));
+      var handle = GCHandle.Alloc(new RuntimeTaskContext(runtime, body, cancellationToken));
       return GCHandle.ToIntPtr(handle);
     }
 
@@ -1036,8 +1157,8 @@ public sealed unsafe class JavaScriptRuntime
 
       try
       {
-        using var scope = JavaScriptHandleScope.Enter(context);
-        completion.TrySetResult(body(new JavaScriptRuntime(context)));
+        using var scope = JavaScriptHandleScope.Enter(runtime.Context);
+        completion.TrySetResult(body(runtime));
       }
       catch (Exception ex)
       {

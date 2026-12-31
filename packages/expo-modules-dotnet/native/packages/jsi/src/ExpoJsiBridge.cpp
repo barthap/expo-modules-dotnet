@@ -1,9 +1,12 @@
 #include "ExpoJsiBridge.h"
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <bit>
+#include <cmath>
 #include <condition_variable>
+#include <cstddef>
 #include <cstring>
 #include <exception>
 #include <functional>
@@ -11,11 +14,13 @@
 #include <list>
 #include <memory>
 #include <mutex>
+#include <new>
 #include <optional>
 #include <stdexcept>
 #include <string>
 #include <string_view>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 #include "ArrayBufferCapabilities.h"
@@ -24,6 +29,7 @@
 #include "ExpoJsiBridgeTestHooks.h"
 #include "JsiRuntimeConnector.h"
 #include "PromiseHandles.h"
+#include "RecordSchemas.h"
 #include "RuntimeState.h"
 #include "ValueHandle.h"
 #include "WeakObjectHandles.h"
@@ -104,41 +110,6 @@ private:
 
   std::shared_ptr<RuntimeState> state_;
   RuntimeHandle *nextReleased_ = nullptr;
-};
-
-class ArgumentsHandle final {
-public:
-  ArgumentsHandle(const jsi::Value *arguments, size_t count)
-    : arguments_(arguments),
-      count_(count)
-  {
-  }
-
-  size_t count() const
-  {
-    return count_;
-  }
-
-  const jsi::Value &at(size_t index) const
-  {
-    if (index >= count_) {
-      throw std::out_of_range("Argument index is out of range.");
-    }
-    return arguments_[index];
-  }
-
-  expo_jsi_value_handle borrowedValueAt(size_t index)
-  {
-    auto value = ValueHandle::borrowed(at(index));
-    auto *handle = value.get();
-    borrowedValues_.push_back(std::move(value));
-    return handle;
-  }
-
-private:
-  const jsi::Value *arguments_;
-  size_t count_;
-  std::vector<std::unique_ptr<ValueHandle>> borrowedValues_;
 };
 
 ArrayBufferHandle::~ArrayBufferHandle()
@@ -229,7 +200,7 @@ std::optional<uint64_t> registerLongLivedObject(
   return runtime->stateRef().longLivedObjects().tryAdd(std::move(object));
 }
 
-constexpr uint32_t kApiVersion = 27;
+constexpr uint32_t kApiVersion = 31;
 
 struct ErrorResultBuffer {
   explicit ErrorResultBuffer(std::string value)
@@ -600,15 +571,6 @@ expo_jsi_value_result makeValueResult(std::unique_ptr<expo::dotnet::ValueHandle>
   };
 }
 
-expo_jsi_value_result makeBorrowedValueResult(expo_jsi_value_handle value)
-{
-  return expo_jsi_value_result{
-    1,
-    value,
-    makeOk(),
-  };
-}
-
 expo_jsi_promise_result makePromiseResult(std::unique_ptr<expo::dotnet::PromiseHandle> promise)
 {
   return expo_jsi_promise_result{
@@ -757,10 +719,11 @@ jsi::Object checkedObject(jsi::Runtime &runtime, expo_jsi_value_handle value)
   if (value == nullptr) {
     throw std::invalid_argument("Value handle is null.");
   }
-  if (!value->value().isObject()) {
+  const auto &source = value->value();
+  if (!source.isObject()) {
     throw std::invalid_argument("Value is not an object.");
   }
-  return value->value().asObject(runtime);
+  return source.asObject(runtime);
 }
 
 jsi::Array checkedArray(jsi::Runtime &runtime, expo_jsi_value_handle value)
@@ -768,10 +731,11 @@ jsi::Array checkedArray(jsi::Runtime &runtime, expo_jsi_value_handle value)
   if (value == nullptr) {
     throw std::invalid_argument("Value handle is null.");
   }
-  if (!value->value().isObject()) {
+  const auto &source = value->value();
+  if (!source.isObject()) {
     throw std::invalid_argument("Value is not an array.");
   }
-  auto object = value->value().asObject(runtime);
+  auto object = source.asObject(runtime);
   if (!object.isArray(runtime)) {
     throw std::invalid_argument("Value is not an array.");
   }
@@ -783,10 +747,11 @@ jsi::Function checkedFunction(jsi::Runtime &runtime, expo_jsi_value_handle value
   if (value == nullptr) {
     throw std::invalid_argument("Value handle is null.");
   }
-  if (!value->value().isObject()) {
+  const auto &source = value->value();
+  if (!source.isObject()) {
     throw std::invalid_argument("Value is not a function.");
   }
-  auto object = value->value().asObject(runtime);
+  auto object = source.asObject(runtime);
   if (!object.isFunction(runtime)) {
     throw std::invalid_argument("Value is not a function.");
   }
@@ -798,10 +763,11 @@ jsi::ArrayBuffer checkedArrayBuffer(jsi::Runtime &runtime, expo_jsi_value_handle
   if (value == nullptr) {
     throw std::invalid_argument("Value handle is null.");
   }
-  if (!value->value().isObject()) {
+  const auto &source = value->value();
+  if (!source.isObject()) {
     throw std::invalid_argument("Value is not an ArrayBuffer.");
   }
-  auto object = value->value().asObject(runtime);
+  auto object = source.asObject(runtime);
   if (!object.isArrayBuffer(runtime)) {
     throw std::invalid_argument("Value is not an ArrayBuffer.");
   }
@@ -855,52 +821,6 @@ std::vector<jsi::Value> copyCallArguments(jsi::Runtime &runtime,
     copied.emplace_back(runtime, argument->value());
   }
   return copied;
-}
-
-expo_jsi_value_result createNumber(expo_jsi_runtime_handle runtime, double number)
-{
-  expo_jsi_error error{};
-  auto *runtimeHandle = tryRuntimeHandle(runtime, &error);
-  if (runtimeHandle == nullptr) {
-    return expo_jsi_value_result{0, nullptr, error};
-  }
-
-  try {
-    return makeValueResult(
-      expo::dotnet::ValueHandle::owned(runtimeHandle->stateRef(), jsi::Value(number)));
-  } catch (const jsi::JSError &ex) {
-    // @ref docs/specs/runtime-and-abi.md "ABI Entries Report JavaScript Exceptions Distinctly"
-    // jsi::JSError derives from std::exception, so it must be caught first. It means that
-    // JavaScript threw during this entry's JSI work; every entry reports it with one code and the
-    // bare message, so managed code can tell it from a native failure.
-    return makeErrorResult(EXPO_JSI_ERROR_JAVASCRIPT_EXCEPTION,
-                           javaScriptExceptionMessage(runtimeHandle, ex).c_str());
-  } catch (const std::exception &ex) {
-    return makeErrorResult(3, ex.what());
-  } catch (...) {
-    return makeErrorResult(4, "Unknown native exception while creating number.");
-  }
-}
-
-expo_jsi_value_result createBool(expo_jsi_runtime_handle runtime, uint8_t value)
-{
-  expo_jsi_error error{};
-  auto *runtimeHandle = tryRuntimeHandle(runtime, &error);
-  if (runtimeHandle == nullptr) {
-    return expo_jsi_value_result{0, nullptr, error};
-  }
-
-  try {
-    return makeValueResult(
-      expo::dotnet::ValueHandle::owned(runtimeHandle->stateRef(), jsi::Value(value != 0)));
-  } catch (const jsi::JSError &ex) {
-    return makeErrorResult(EXPO_JSI_ERROR_JAVASCRIPT_EXCEPTION,
-                           javaScriptExceptionMessage(runtimeHandle, ex).c_str());
-  } catch (const std::exception &ex) {
-    return makeErrorResult(12, ex.what());
-  } catch (...) {
-    return makeErrorResult(13, "Unknown native exception while creating boolean.");
-  }
 }
 
 expo_jsi_value_result createPrimitiveValue(expo_jsi_runtime_handle runtime,
@@ -1109,12 +1029,13 @@ uint8_t getBool(expo_jsi_runtime_handle runtime, expo_jsi_value_handle value, ex
   }
 
   try {
-    if (!valueHandle->value().isBool()) {
+    const auto &source = valueHandle->value();
+    if (!source.isBool()) {
       writeError(error, 9, "Value is not a boolean.");
       return 0;
     }
     clearError(error);
-    return valueHandle->value().asBool() ? 1 : 0;
+    return source.asBool() ? 1 : 0;
   } catch (const jsi::JSError &ex) {
     writeError(error,
                EXPO_JSI_ERROR_JAVASCRIPT_EXCEPTION,
@@ -1144,12 +1065,13 @@ double getDouble(expo_jsi_runtime_handle runtime,
   }
 
   try {
-    if (!valueHandle->value().isNumber()) {
+    const auto &source = valueHandle->value();
+    if (!source.isNumber()) {
       writeError(error, 9, "Value is not a number.");
       return 0.0;
     }
     clearError(error);
-    return valueHandle->value().asNumber();
+    return source.asNumber();
   } catch (const jsi::JSError &ex) {
     writeError(error,
                EXPO_JSI_ERROR_JAVASCRIPT_EXCEPTION,
@@ -1178,10 +1100,11 @@ expo_jsi_string_result getString(expo_jsi_runtime_handle runtime, expo_jsi_value
 
   try {
     auto &jsRuntime = runtimeHandle->runtime();
-    if (!valueHandle->value().isString()) {
+    const auto &source = valueHandle->value();
+    if (!source.isString()) {
       return makeStringErrorResult(46, "Value is not a string.");
     }
-    return makeStringResult(valueHandle->value().getString(jsRuntime).utf8(jsRuntime));
+    return makeStringResult(source.getString(jsRuntime).utf8(jsRuntime));
   } catch (const jsi::JSError &ex) {
     return makeStringErrorResult(EXPO_JSI_ERROR_JAVASCRIPT_EXCEPTION,
                                  javaScriptExceptionMessage(runtimeHandle, ex).c_str());
@@ -1743,22 +1666,23 @@ expo_jsi_value_result valueRetainAs(expo_jsi_runtime_handle runtime,
 
   try {
     auto &jsRuntime = runtimeHandle->runtime();
+    jsi::Value retained;
     switch (expectation) {
     case EXPO_JSI_EXPECT_OBJECT:
-      (void)checkedObject(jsRuntime, value);
+      retained = checkedObject(jsRuntime, value);
       break;
     case EXPO_JSI_EXPECT_ARRAY:
-      (void)checkedArray(jsRuntime, value);
+      retained = checkedArray(jsRuntime, value);
       break;
     case EXPO_JSI_EXPECT_FUNCTION:
-      (void)checkedFunction(jsRuntime, value);
+      retained = checkedFunction(jsRuntime, value);
       break;
     default:
       return makeErrorResult(39, "Unknown value expectation.");
     }
 
-    return makeValueResult(expo::dotnet::ValueHandle::owned(runtimeHandle->stateRef(),
-                                                            jsi::Value(jsRuntime, value->value())));
+    return makeValueResult(
+      expo::dotnet::ValueHandle::owned(runtimeHandle->stateRef(), std::move(retained)));
   } catch (const jsi::JSError &ex) {
     return makeErrorResult(EXPO_JSI_ERROR_JAVASCRIPT_EXCEPTION,
                            javaScriptExceptionMessage(runtimeHandle, ex).c_str());
@@ -1999,9 +1923,12 @@ uint8_t isInstanceOfGlobalConstructor(expo_jsi_runtime_handle runtime,
   try {
     auto &jsRuntime = runtimeHandle->runtime();
     clearError(error);
-    if (!value->value().isObject()) {
+    const auto &source = value->value();
+    if (!source.isObject()) {
       return 0;
     }
+    // Before the property read, because a getter can end the runtime, which frees the value.
+    auto object = source.asObject(jsRuntime);
 
     auto constructorValue = jsRuntime.global().getProperty(jsRuntime, constructorName);
     if (!constructorValue.isObject()) {
@@ -2013,7 +1940,6 @@ uint8_t isInstanceOfGlobalConstructor(expo_jsi_runtime_handle runtime,
       return 0;
     }
 
-    auto object = value->value().asObject(jsRuntime);
     auto constructor = constructorObject.asFunction(jsRuntime);
     return object.instanceOf(jsRuntime, constructor) ? 1 : 0;
   } catch (const jsi::JSError &ex) {
@@ -2474,42 +2400,6 @@ expo_jsi_value_result callFunctionAsConstructor(expo_jsi_runtime_handle runtime,
   }
 }
 
-class HostFunctionContext final {
-public:
-  HostFunctionContext(expo_jsi_host_function_callback_fn callback,
-                      void *callbackContext,
-                      expo_jsi_release_callback_context_fn releaseCallbackContext,
-                      expo_jsi_runtime_handle runtimeHandle)
-    : callback_(callback),
-      callbackContext_(callbackContext),
-      releaseCallbackContext_(releaseCallbackContext),
-      runtimeHandle_(runtimeHandle)
-  {
-  }
-
-  ~HostFunctionContext()
-  {
-    if (releaseCallbackContext_ != nullptr && callbackContext_ != nullptr) {
-      releaseCallbackContext_(callbackContext_);
-    }
-  }
-
-  expo_jsi_value_result call(expo_jsi_value_handle thisValue,
-                             expo_jsi_arguments_handle arguments) const
-  {
-    if (callback_ == nullptr) {
-      return makeErrorResult(27, "Host function callback is null.");
-    }
-    return callback_(callbackContext_, runtimeHandle_, thisValue, arguments);
-  }
-
-private:
-  expo_jsi_host_function_callback_fn callback_;
-  void *callbackContext_;
-  expo_jsi_release_callback_context_fn releaseCallbackContext_;
-  expo_jsi_runtime_handle runtimeHandle_;
-};
-
 std::string copyAndReleaseErrorMessage(expo_jsi_error error, const char *fallback)
 {
   std::string message;
@@ -2520,6 +2410,26 @@ std::string copyAndReleaseErrorMessage(expo_jsi_error error, const char *fallbac
     error.release(error.release_context);
   }
   return message.empty() ? std::string(fallback) : message;
+}
+
+// Makes a callback result with a borrowed handle a result without a value. The
+// bridge owns borrowed handles, and one can be on the stack of a call that still
+// runs, so nothing may delete it through the result.
+// @ref docs/specs/runtime-and-abi.md "Callback Results Own Their Value Handle"
+expo_jsi_value_result withoutBorrowedValue(expo_jsi_value_result result) noexcept
+{
+  if (result.value != nullptr && !result.value->isOwned()) {
+    result.value = nullptr;
+  }
+  return result;
+}
+
+// Moves the value out of a result and frees its handle. It clears the pointer
+// first, so a catch block that deletes the handle does not delete it twice.
+jsi::Value takeValue(expo_jsi_value_result &result) noexcept
+{
+  return expo::dotnet::ValueHandle::take(
+    std::unique_ptr<expo::dotnet::ValueHandle>(std::exchange(result.value, nullptr)));
 }
 
 class ManagedHostObject final : public jsi::HostObject {
@@ -2548,27 +2458,22 @@ public:
 
   jsi::Value get(jsi::Runtime &runtime, const jsi::PropNameID &name) override
   {
+    expo::dotnet::ActiveRuntimeScope scope(runtime_->stateRef(), runtime);
     auto propertyName = name.utf8(runtime);
-    auto result = get_(
-      callbackContext_, runtime_, propertyName.data(), static_cast<int32_t>(propertyName.size()));
+    auto result = withoutBorrowedValue(get_(
+      callbackContext_, runtime_, propertyName.data(), static_cast<int32_t>(propertyName.size())));
     if (result.ok == 0 || result.value == nullptr) {
       delete result.value;
       throw jsi::JSError(
         runtime, copyAndReleaseErrorMessage(result.error, "Managed host object getter failed."));
     }
 
-    try {
-      auto value = jsi::Value(runtime, result.value->value());
-      delete result.value;
-      return value;
-    } catch (...) {
-      delete result.value;
-      throw;
-    }
+    return takeValue(result);
   }
 
   void set(jsi::Runtime &runtime, const jsi::PropNameID &name, const jsi::Value &value) override
   {
+    expo::dotnet::ActiveRuntimeScope scope(runtime_->stateRef(), runtime);
     auto propertyName = name.utf8(runtime);
     if (set_ == nullptr) {
       throw jsi::JSError(runtime,
@@ -2589,6 +2494,7 @@ public:
 
   std::vector<jsi::PropNameID> getPropertyNames(jsi::Runtime &runtime) override
   {
+    expo::dotnet::ActiveRuntimeScope scope(runtime_->stateRef(), runtime);
     if (getPropertyNames_ == nullptr) {
       return {};
     }
@@ -2656,10 +2562,12 @@ private:
 
 class ScheduledTaskContext final {
 public:
-  ScheduledTaskContext(expo_jsi_task_callback_fn callback,
+  ScheduledTaskContext(expo_jsi_runtime_handle runtime,
+                       expo_jsi_task_callback_fn callback,
                        void *taskContext,
                        expo_jsi_release_task_context_fn releaseTaskContext)
-    : callback_(callback),
+    : runtime_(runtime),
+      callback_(callback),
       taskContext_(taskContext),
       releaseTaskContext_(releaseTaskContext)
   {
@@ -2670,8 +2578,9 @@ public:
     releaseOnce();
   }
 
-  void invoke()
+  void invoke(jsi::Runtime &runtime)
   {
+    expo::dotnet::ActiveRuntimeScope scope(runtime_->stateRef(), runtime);
     try {
       callback_(taskContext_);
       releaseOnce();
@@ -2693,6 +2602,8 @@ private:
     }
   }
 
+  // Null only in a task that fails its handle check, which never runs.
+  expo_jsi_runtime_handle runtime_;
   expo_jsi_task_callback_fn callback_;
   void *taskContext_;
   expo_jsi_release_task_context_fn releaseTaskContext_;
@@ -2700,12 +2611,14 @@ private:
 };
 
 std::shared_ptr<ScheduledTaskContext> makeScheduledTaskContext(
+  expo_jsi_runtime_handle runtime,
   expo_jsi_task_callback_fn callback,
   void *taskContext,
   expo_jsi_release_task_context_fn releaseTaskContext)
 {
   try {
-    return std::make_shared<ScheduledTaskContext>(callback, taskContext, releaseTaskContext);
+    return std::make_shared<ScheduledTaskContext>(
+      runtime, callback, taskContext, releaseTaskContext);
   } catch (...) {
     if (releaseTaskContext != nullptr) {
       releaseTaskContext(taskContext);
@@ -2714,11 +2627,372 @@ std::shared_ptr<ScheduledTaskContext> makeScheduledTaskContext(
   }
 }
 
+// Managed code reads and writes this layout, also on 32-bit targets.
+static_assert(sizeof(expo_jsi_slot) == 16);
+static_assert(offsetof(expo_jsi_slot, as) == 8);
+
+constexpr const char *kHostFunctionFailedMessage = "Managed host function failed.";
+
+// The text that managed code makes for an ABI entry that fails because the runtime ended. A call
+// can need no ABI entry, so the bridge makes the same check and gives the same text.
+// @ref docs/specs/host-functions-and-errors.md "Calls After The Runtime Ended"
+constexpr const char *kRuntimeEndedMessage =
+  "System.InvalidOperationException: Native JSI error 2: Runtime connector is invalid.";
+
+// The arguments of a call that need no heap memory.
+constexpr size_t kInlineArgumentCount = 8;
+
+constexpr uint8_t kParameterFlags = EXPO_JSI_PARAM_ACCEPTS_UNDEFINED | EXPO_JSI_PARAM_ACCEPTS_NULL;
+
+// The string of a STRING slot. No value for invalid data. The bytes are not checked: managed code
+// encodes them strictly.
+// @ref docs/specs/runtime-and-abi.md "UTF-8 String Contract"
+std::optional<jsi::String> stringOfSlot(jsi::Runtime &runtime, const expo_jsi_slot &slot)
+{
+  if (slot.length == 0) {
+    return jsi::String::createFromAscii(runtime, "", 0);
+  }
+  if (slot.as.utf8 == nullptr ||
+      slot.length > static_cast<uint32_t>(std::numeric_limits<int32_t>::max())) {
+    return std::nullopt;
+  }
+  return jsi::String::createFromUtf8(runtime, slot.as.utf8, slot.length);
+}
+
+// The slots of one call and what they point to. It is on the stack of the call, so nested calls
+// share nothing.
+template <bool HasStrings> class ArgumentFrame final {
+public:
+  explicit ArgumentFrame(size_t count)
+  {
+    if (count > kInlineArgumentCount) {
+      heapSlots_ = std::unique_ptr<expo_jsi_slot[]>(new expo_jsi_slot[count]);
+      heapHandles_ = std::unique_ptr<HandleStorage[]>(new HandleStorage[count]);
+      slots_ = heapSlots_.get();
+      handles_ = heapHandles_.get();
+      if constexpr (HasStrings) {
+        heapStrings_ = std::make_unique<std::string[]>(count);
+        strings_ = heapStrings_.get();
+      }
+    }
+  }
+
+  ArgumentFrame(const ArgumentFrame &) = delete;
+  ArgumentFrame &operator=(const ArgumentFrame &) = delete;
+
+  const expo_jsi_slot *slots() const noexcept
+  {
+    return slots_;
+  }
+
+  void setValue(size_t index, const jsi::Value &value) noexcept
+  {
+    auto &slot = slots_[index];
+    slot.tag = EXPO_JSI_SLOT_VALUE;
+    slot.length = 0;
+    slot.as.value = new (&handles_[index])
+      expo::dotnet::ValueHandle(expo::dotnet::ValueHandle::borrowedInPlace(value));
+  }
+
+  // Runs no JavaScript. An argument that is not of the declared kind becomes a VALUE, so managed
+  // code has the only implementation of the type errors.
+  void set(jsi::Runtime &runtime, size_t index, uint8_t parameter, const jsi::Value &value)
+  {
+    auto &slot = slots_[index];
+    const auto kind = parameter & ~kParameterFlags;
+    slot.length = 0;
+    if (kind == EXPO_JSI_SLOT_NUMBER && value.isNumber()) {
+      slot.tag = EXPO_JSI_SLOT_NUMBER;
+      slot.as.number = value.getNumber();
+      return;
+    }
+    if (kind == EXPO_JSI_SLOT_BOOL && value.isBool()) {
+      slot.tag = EXPO_JSI_SLOT_BOOL;
+      slot.as.boolean = value.getBool() ? 1 : 0;
+      return;
+    }
+    if constexpr (HasStrings) {
+      if (kind == EXPO_JSI_SLOT_STRING && value.isString() && setString(runtime, index, value)) {
+        return;
+      }
+    }
+    if ((parameter & EXPO_JSI_PARAM_ACCEPTS_UNDEFINED) != 0 && value.isUndefined()) {
+      slot.tag = EXPO_JSI_SLOT_UNDEFINED;
+      return;
+    }
+    if ((parameter & EXPO_JSI_PARAM_ACCEPTS_NULL) != 0 && value.isNull()) {
+      slot.tag = EXPO_JSI_SLOT_NULL;
+      return;
+    }
+    setValue(index, value);
+  }
+
+private:
+  // Nothing destroys the handles, because a borrowed handle owns nothing. The destructor would cost
+  // time for each argument.
+  struct alignas(expo::dotnet::ValueHandle) HandleStorage {
+    std::byte bytes[sizeof(expo::dotnet::ValueHandle)];
+  };
+
+  // The string stays at a fixed address, because a short string has its bytes inside the object.
+  // Gives false for a string that managed code must read through the ABI, which reports the
+  // failure.
+  bool setString(jsi::Runtime &runtime, size_t index, const jsi::Value &value) noexcept
+  {
+    try {
+      auto &text = strings_[index];
+      text = value.getString(runtime).utf8(runtime);
+      if (text.size() > static_cast<size_t>(std::numeric_limits<int32_t>::max())) {
+        return false;
+      }
+      auto &slot = slots_[index];
+      slot.tag = EXPO_JSI_SLOT_STRING;
+      slot.length = static_cast<uint32_t>(text.size());
+      slot.as.utf8 = reinterpret_cast<const uint8_t *>(text.data());
+      return true;
+    } catch (...) {
+      return false;
+    }
+  }
+
+  // Not initialized: a call writes only the slots and the handles that it uses.
+  expo_jsi_slot inlineSlots_[kInlineArgumentCount];
+  HandleStorage inlineHandles_[kInlineArgumentCount];
+  // A signature without strings does not pay for their construction.
+  std::array<std::string, HasStrings ? kInlineArgumentCount : 0> inlineStrings_;
+  std::unique_ptr<expo_jsi_slot[]> heapSlots_;
+  std::unique_ptr<HandleStorage[]> heapHandles_;
+  std::unique_ptr<std::string[]> heapStrings_;
+  expo_jsi_slot *slots_ = inlineSlots_;
+  HandleStorage *handles_ = inlineHandles_;
+  std::string *strings_ = inlineStrings_.data();
+};
+
+// The result of one call. Releases what the callback gave to the bridge once, also when JSI throws.
+struct HostFunctionResult final {
+  HostFunctionResult() = default;
+  HostFunctionResult(const HostFunctionResult &) = delete;
+  HostFunctionResult &operator=(const HostFunctionResult &) = delete;
+
+  ~HostFunctionResult()
+  {
+    if (raw.slot.tag == EXPO_JSI_SLOT_STRING && raw.release != nullptr) {
+      raw.release(raw.slot.as.utf8, raw.slot.length, raw.capacity);
+    }
+    if (hasOwnedValue()) {
+      delete raw.slot.as.value;
+    }
+    if (raw.error.release != nullptr) {
+      raw.error.release(raw.error.release_context);
+    }
+  }
+
+  // The bridge owns borrowed handles, and one can be on the stack of a call that still runs, so
+  // nothing takes or deletes one through the result.
+  // @ref docs/specs/runtime-and-abi.md "Callback Results Own Their Value Handle"
+  bool hasOwnedValue() const noexcept
+  {
+    return raw.slot.tag == EXPO_JSI_SLOT_VALUE && raw.slot.as.value != nullptr &&
+           raw.slot.as.value->isOwned();
+  }
+
+  jsi::Value takeOwnedValue() noexcept
+  {
+    return expo::dotnet::ValueHandle::take(
+      std::unique_ptr<expo::dotnet::ValueHandle>(std::exchange(raw.slot.as.value, nullptr)));
+  }
+
+  expo_jsi_host_function_result raw{};
+};
+
+class HostFunctionContext final {
+public:
+  HostFunctionContext(const expo_jsi_signature *signature,
+                      expo_jsi_host_function_callback_fn callback,
+                      void *callbackContext,
+                      expo_jsi_release_callback_context_fn releaseCallbackContext,
+                      expo_jsi_runtime_handle runtimeHandle)
+    : callback_(callback),
+      callbackContext_(callbackContext),
+      releaseCallbackContext_(releaseCallbackContext),
+      runtimeHandle_(runtimeHandle)
+  {
+    if (signature != nullptr && signature->param_count > 0) {
+      parameters_.assign(signature->params, signature->params + signature->param_count);
+    }
+  }
+
+  HostFunctionContext(const HostFunctionContext &) = delete;
+  HostFunctionContext &operator=(const HostFunctionContext &) = delete;
+
+  ~HostFunctionContext()
+  {
+    if (releaseCallbackContext_ != nullptr && callbackContext_ != nullptr) {
+      releaseCallbackContext_(callbackContext_);
+    }
+  }
+
+  template <bool HasStrings>
+  jsi::Value callWithSignature(jsi::Runtime &runtime,
+                               const jsi::Value &thisValue,
+                               const jsi::Value *arguments,
+                               size_t count) const
+  {
+    return inCallback(runtime, [&]() {
+      // The callback can work without an ABI entry, so nothing else would stop a call after the end
+      // of the runtime.
+      requireActiveRuntime(runtime);
+      const auto slotCount = std::min(count, parameters_.size());
+      ArgumentFrame<HasStrings> frame(slotCount);
+      for (size_t index = 0; index < slotCount; index++) {
+        frame.set(runtime, index, parameters_[index], arguments[index]);
+      }
+      return invoke(runtime, thisValue, frame.slots(), slotCount, count);
+    });
+  }
+
+  jsi::Value callVariadic(jsi::Runtime &runtime,
+                          const jsi::Value &thisValue,
+                          const jsi::Value *arguments,
+                          size_t count) const
+  {
+    return inCallback(runtime, [&]() {
+      ArgumentFrame<false> frame(count);
+      for (size_t index = 0; index < count; index++) {
+        frame.setValue(index, arguments[index]);
+      }
+      return invoke(runtime, thisValue, frame.slots(), count, count);
+    });
+  }
+
+private:
+  template <typename Body> jsi::Value inCallback(jsi::Runtime &runtime, Body body) const
+  {
+    expo::dotnet::ActiveRuntimeScope scope(runtimeHandle_->stateRef(), runtime);
+    try {
+      return body();
+    } catch (const jsi::JSError &) {
+      throw;
+    } catch (const std::exception &ex) {
+      throw jsi::JSError(runtime, ex.what());
+    }
+  }
+
+  // Makes the check that each ABI entry makes, and also drains the pending releases as an entry
+  // does.
+  void requireActiveRuntime(jsi::Runtime &runtime) const
+  {
+    try {
+      runtimeHandle_->drainDeferredReleases(runtimeHandle_->runtime());
+    } catch (const std::exception &) {
+      throw jsi::JSError(runtime, kRuntimeEndedMessage);
+    }
+  }
+
+  jsi::Value invoke(jsi::Runtime &runtime,
+                    const jsi::Value &thisValue,
+                    const expo_jsi_slot *slots,
+                    size_t slotCount,
+                    size_t argumentCount) const
+  {
+    auto thisHandle = expo::dotnet::ValueHandle::borrowedInPlace(thisValue);
+    HostFunctionResult result;
+    const auto status = callback_(callbackContext_,
+                                  runtimeHandle_,
+                                  &thisHandle,
+                                  slots,
+                                  static_cast<uint32_t>(slotCount),
+                                  static_cast<uint32_t>(argumentCount),
+                                  &result.raw);
+    if (status == EXPO_JSI_HOST_FUNCTION_RETURN) {
+      return toJavaScript(runtime, result);
+    }
+    // @ref docs/specs/runtime-and-abi.md "Host-Function Results Can Carry A Thrown Value"
+    if (status == EXPO_JSI_HOST_FUNCTION_THROW_VALUE && result.hasOwnedValue()) {
+      throw jsi::JSError(runtime, result.takeOwnedValue());
+    }
+    throw jsi::JSError(
+      runtime,
+      copyAndReleaseErrorMessage(std::exchange(result.raw.error, {}), kHostFunctionFailedMessage));
+  }
+
+  jsi::Value toJavaScript(jsi::Runtime &runtime, HostFunctionResult &result) const
+  {
+    if (result.hasOwnedValue()) {
+      return result.takeOwnedValue();
+    }
+    const auto &slot = result.raw.slot;
+    // The callback or another thread can end the runtime during the call.
+    if (slot.tag != EXPO_JSI_SLOT_VALUE) {
+      requireActiveRuntime(runtime);
+    }
+    switch (slot.tag) {
+    case EXPO_JSI_SLOT_UNDEFINED:
+      return jsi::Value::undefined();
+    case EXPO_JSI_SLOT_NULL:
+      return jsi::Value::null();
+    case EXPO_JSI_SLOT_BOOL:
+      return jsi::Value(slot.as.boolean != 0);
+    case EXPO_JSI_SLOT_NUMBER:
+      return jsi::Value(slot.as.number);
+    case EXPO_JSI_SLOT_STRING:
+      if (auto text = stringOfSlot(runtime, slot)) {
+        return std::move(*text);
+      }
+      break;
+    default:
+      break;
+    }
+    throw jsi::JSError(
+      runtime,
+      copyAndReleaseErrorMessage(std::exchange(result.raw.error, {}), kHostFunctionFailedMessage));
+  }
+
+  std::vector<uint8_t> parameters_;
+  expo_jsi_host_function_callback_fn callback_;
+  void *callbackContext_;
+  expo_jsi_release_callback_context_fn releaseCallbackContext_;
+  expo_jsi_runtime_handle runtimeHandle_;
+};
+
+// Selects the call form once, when the function is made.
+jsi::HostFunctionType hostFunctionOf(const expo_jsi_signature *signature,
+                                     std::shared_ptr<HostFunctionContext> context)
+{
+  if (signature == nullptr) {
+    return [context = std::move(context)](jsi::Runtime &runtime,
+                                          const jsi::Value &thisValue,
+                                          const jsi::Value *arguments,
+                                          size_t count) {
+      return context->callVariadic(runtime, thisValue, arguments, count);
+    };
+  }
+  const auto hasStrings = std::any_of(
+    signature->params, signature->params + signature->param_count, [](uint8_t parameter) {
+      return (parameter & ~kParameterFlags) == EXPO_JSI_SLOT_STRING;
+    });
+  if (hasStrings) {
+    return [context = std::move(context)](jsi::Runtime &runtime,
+                                          const jsi::Value &thisValue,
+                                          const jsi::Value *arguments,
+                                          size_t count) {
+      return context->callWithSignature<true>(runtime, thisValue, arguments, count);
+    };
+  }
+  return [context = std::move(context)](jsi::Runtime &runtime,
+                                        const jsi::Value &thisValue,
+                                        const jsi::Value *arguments,
+                                        size_t count) {
+    return context->callWithSignature<false>(runtime, thisValue, arguments, count);
+  };
+}
+
 expo_jsi_value_result createHostFunction(
   expo_jsi_runtime_handle runtime,
   const char *name,
   int32_t name_len,
-  uint32_t parameter_count,
+  uint32_t length,
+  const expo_jsi_signature *signature,
   expo_jsi_host_function_callback_fn callback,
   void *callback_context,
   expo_jsi_release_callback_context_fn release_callback_context)
@@ -2728,65 +3002,36 @@ expo_jsi_value_result createHostFunction(
   if (runtimeHandle == nullptr) {
     return expo_jsi_value_result{0, nullptr, error};
   }
+  if (callback == nullptr) {
+    return makeErrorResult(27, "Host function callback is null.");
+  }
   if (name == nullptr || name_len < 0) {
     return makeErrorResult(28, "Host function name is invalid.");
   }
   if (!isValidUtf8(reinterpret_cast<const uint8_t *>(name), name_len)) {
     return makeErrorResult(141, "Host function name is not valid UTF-8.");
   }
+  if (signature != nullptr) {
+    if (signature->params == nullptr && signature->param_count > 0) {
+      return makeErrorResult(189, "Host function signature has no parameter kinds.");
+    }
+    for (uint32_t index = 0; index < signature->param_count; index++) {
+      const auto kind = signature->params[index] & ~kParameterFlags;
+      if (kind < EXPO_JSI_SLOT_BOOL || kind > EXPO_JSI_SLOT_VALUE) {
+        return makeErrorResult(190, "Host function signature has an unknown parameter kind.");
+      }
+    }
+  }
 
   try {
     auto &jsRuntime = runtimeHandle->runtime();
-    auto functionName = std::string(name, static_cast<size_t>(name_len));
     auto context = std::make_shared<HostFunctionContext>(
-      callback, callback_context, release_callback_context, runtime);
-
+      signature, callback, callback_context, release_callback_context, runtime);
     auto function = jsi::Function::createFromHostFunction(
       jsRuntime,
-      jsi::PropNameID::forUtf8(jsRuntime, functionName),
-      parameter_count,
-      [context](jsi::Runtime &jsRuntime,
-                const jsi::Value &thisValue,
-                const jsi::Value *arguments,
-                size_t count) -> jsi::Value {
-        auto thisHandle = expo::dotnet::ValueHandle::borrowed(thisValue);
-        auto argumentsHandle = expo::dotnet::ArgumentsHandle(arguments, count);
-        expo_jsi_value_result result{};
-        try {
-          result = context->call(thisHandle.get(), &argumentsHandle);
-          // @ref docs/specs/runtime-and-abi.md "Host-Function Results Can Carry A Thrown Value"
-          if (result.ok == 0 && result.value != nullptr) {
-            // ABI 24: a failed host-function result with a value throws that value as is.
-            if (result.error.release != nullptr) {
-              result.error.release(result.error.release_context);
-              result.error.release = nullptr;
-            }
-            auto thrown = jsi::Value(jsRuntime, result.value->value());
-            delete result.value;
-            // The catch blocks below delete only a non-null handle; never delete it twice.
-            result.value = nullptr;
-            throw jsi::JSError(jsRuntime, std::move(thrown));
-          }
-          if (result.ok == 0 || result.value == nullptr) {
-            // The managed message is length-delimited and not NUL-terminated.
-            throw jsi::JSError(
-              jsRuntime, copyAndReleaseErrorMessage(result.error, "Managed host function failed."));
-          }
-          auto jsResult = jsi::Value(jsRuntime, result.value->value());
-          delete result.value;
-          return jsResult;
-        } catch (const jsi::JSError &) {
-          if (result.value != nullptr) {
-            delete result.value;
-          }
-          throw;
-        } catch (const std::exception &ex) {
-          if (result.value != nullptr) {
-            delete result.value;
-          }
-          throw jsi::JSError(jsRuntime, ex.what());
-        }
-      });
+      jsi::PropNameID::forUtf8(jsRuntime, std::string(name, static_cast<size_t>(name_len))),
+      length,
+      hostFunctionOf(signature, std::move(context)));
 
     return makeValueResult(
       expo::dotnet::ValueHandle::owned(runtimeHandle->stateRef(), jsi::Value(jsRuntime, function)));
@@ -2845,44 +3090,497 @@ expo_jsi_value_result createHostObject(expo_jsi_runtime_handle runtime,
   }
 }
 
-uint32_t getArgumentsCount(expo_jsi_runtime_handle runtime,
-                           expo_jsi_arguments_handle arguments,
-                           expo_jsi_error *error)
+uint8_t registerSchema(const expo_jsi_field_desc *fields,
+                       uint32_t field_count,
+                       uint32_t *out_schema_id)
 {
-  if (tryRuntimeHandle(runtime, error) == nullptr) {
+  if (out_schema_id == nullptr || (fields == nullptr && field_count > 0)) {
     return 0;
   }
-  if (arguments == nullptr) {
-    writeError(error, 34, "Arguments handle is null.");
+  try {
+    expo::dotnet::RecordSchema schema;
+    schema.reserve(field_count);
+    for (uint32_t index = 0; index < field_count; ++index) {
+      const auto &field = fields[index];
+      const auto kind = field.kind & ~static_cast<uint32_t>(kParameterFlags);
+      if (kind < EXPO_JSI_SLOT_BOOL || kind > EXPO_JSI_SLOT_VALUE) {
+        return 0;
+      }
+      std::optional<expo_jsi_number_range> range;
+      if (field.range != nullptr) {
+        if (kind != EXPO_JSI_SLOT_NUMBER) {
+          return 0;
+        }
+        range = *field.range;
+      }
+      if (field.name == nullptr ||
+          field.name_length > static_cast<uint32_t>(std::numeric_limits<int32_t>::max()) ||
+          !isValidUtf8(reinterpret_cast<const uint8_t *>(field.name),
+                       static_cast<int32_t>(field.name_length))) {
+        return 0;
+      }
+      schema.push_back({std::string(field.name, field.name_length),
+                        kind,
+                        (field.kind & EXPO_JSI_PARAM_ACCEPTS_UNDEFINED) != 0,
+                        (field.kind & EXPO_JSI_PARAM_ACCEPTS_NULL) != 0,
+                        range});
+    }
+    *out_schema_id = expo::dotnet::RecordSchemaRegistry::shared().add(std::move(schema));
+    return 1;
+  } catch (...) {
     return 0;
   }
-  clearError(error);
-  return static_cast<uint32_t>(arguments->count());
 }
 
-expo_jsi_value_result getArgumentValue(expo_jsi_runtime_handle runtime,
-                                       expo_jsi_arguments_handle arguments,
-                                       uint32_t index)
+bool isInRange(double number, const expo_jsi_number_range &range)
 {
-  expo_jsi_error error{};
-  auto *runtimeHandle = tryRuntimeHandle(runtime, &error);
-  if (runtimeHandle == nullptr) {
-    return expo_jsi_value_result{0, nullptr, error};
+  const auto truncated = std::trunc(number);
+  return truncated >= range.min && truncated < range.end;
+}
+
+// The rest of the text buffer of the caller.
+struct TextBuffer {
+  uint8_t *data;
+  uint32_t capacity;
+};
+
+// Whether the UTF-8 form of a string can fit. No string has fewer bytes than UTF-16 units, so a
+// long string is not converted for nothing. A JSI without String::length gives no answer before the
+// conversion.
+template <typename String>
+bool mayFit(jsi::Runtime &runtime, const String &string, uint32_t capacity)
+{
+  if constexpr (requires { string.length(runtime); }) {
+    return string.length(runtime) <= capacity;
+  } else {
+    return true;
   }
-  if (arguments == nullptr) {
-    return makeErrorResult(35, "Arguments handle is null.");
+}
+
+// Moves a string to the text buffer. Gives false, and keeps the string in `value`, when it does
+// not fit or its conversion fails. Managed code then reads it through a handle, and `get_string`
+// reports a failure. Runs no JavaScript.
+bool lowerText(jsi::Runtime &runtime, jsi::Value &value, TextBuffer &text, expo_jsi_slot &slot)
+{
+  auto string = std::move(value).getString(runtime);
+  try {
+    if (mayFit(runtime, string, text.capacity)) {
+      const auto utf8 = string.utf8(runtime);
+      if (utf8.size() <= text.capacity) {
+        const auto length = static_cast<uint32_t>(utf8.size());
+        std::copy_n(utf8.data(), length, text.data);
+        slot.tag = EXPO_JSI_SLOT_STRING;
+        slot.length = length;
+        slot.as.utf8 = text.data;
+        text.data += length;
+        text.capacity -= length;
+        return true;
+      }
+    }
+  } catch (...) {
+  }
+  value = jsi::Value(std::move(string));
+  return false;
+}
+
+// Whether `value` crosses as a plain value for a field. Only a value that managed code accepts
+// does. Otherwise `value` does not change. Runs no JavaScript.
+bool lowerField(jsi::Runtime &runtime,
+                const expo::dotnet::RecordField &field,
+                jsi::Value &value,
+                TextBuffer &text,
+                expo_jsi_slot &slot)
+{
+  slot.length = 0;
+  if (field.kind == EXPO_JSI_SLOT_NUMBER && value.isNumber()) {
+    const auto number = value.getNumber();
+    if (field.range && !isInRange(number, *field.range)) {
+      return false;
+    }
+    slot.tag = EXPO_JSI_SLOT_NUMBER;
+    slot.as.number = number;
+    return true;
+  }
+  if (field.kind == EXPO_JSI_SLOT_STRING && value.isString()) {
+    return lowerText(runtime, value, text, slot);
+  }
+  if (field.kind == EXPO_JSI_SLOT_BOOL && value.isBool()) {
+    slot.tag = EXPO_JSI_SLOT_BOOL;
+    slot.as.boolean = value.getBool() ? 1 : 0;
+    return true;
+  }
+  if (field.acceptsUndefined && value.isUndefined()) {
+    slot.tag = EXPO_JSI_SLOT_UNDEFINED;
+    return true;
+  }
+  if (field.acceptsNull && value.isNull()) {
+    slot.tag = EXPO_JSI_SLOT_NULL;
+    return true;
+  }
+  return false;
+}
+
+// @ref docs/specs/runtime-and-abi.md "Record Fields Cross In One Entry"
+uint32_t readFields(expo_jsi_runtime_handle runtime,
+                    expo_jsi_value_handle object,
+                    uint32_t schema_id,
+                    uint32_t first_field,
+                    expo_jsi_slot *slots,
+                    uint32_t slot_count,
+                    uint8_t *text,
+                    uint32_t text_capacity,
+                    uint32_t *out_next_field,
+                    expo_jsi_error *error)
+{
+  if (runtime == nullptr || object == nullptr) {
+    return EXPO_JSI_FIELDS_UNAVAILABLE;
+  }
+  auto &state = runtime->stateRef();
+  auto *active = state.tryRuntimeInCallback();
+  if (active == nullptr) {
+    return EXPO_JSI_FIELDS_UNAVAILABLE;
+  }
+  if (slots == nullptr || out_next_field == nullptr) {
+    writeError(error, 198, "Record field output is null.");
+    return EXPO_JSI_FIELDS_FAILED;
   }
 
   try {
-    return makeBorrowedValueResult(arguments->borrowedValueAt(index));
+    auto &jsRuntime = *active;
+    // Once, because a teardown on another thread can take the value out of the handle. It
+    // leaks that value, so this reference stays valid.
+    const auto &source = object->value();
+    if (!source.isObject()) {
+      return EXPO_JSI_FIELDS_UNAVAILABLE;
+    }
+    // A getter can release the handle of the caller, but not this reference.
+    const auto jsObject = source.getObject(jsRuntime);
+    if (first_field == 0 && (jsObject.isFunction(jsRuntime) || jsObject.isArrayBuffer(jsRuntime))) {
+      return EXPO_JSI_FIELDS_UNAVAILABLE;
+    }
+    const auto names = state.recordNames(jsRuntime, schema_id);
+    if (names == nullptr) {
+      return EXPO_JSI_FIELDS_UNAVAILABLE;
+    }
+    const auto &fields = names->fields;
+    if (first_field >= fields.size() || slot_count != fields.size() - first_field) {
+      writeError(error, 199, "Record field range is invalid.");
+      return EXPO_JSI_FIELDS_FAILED;
+    }
+    TextBuffer buffer{text, text != nullptr ? text_capacity : 0};
+    for (uint32_t index = 0; index < slot_count; ++index) {
+      const auto &field = fields[first_field + index];
+      auto &slot = slots[index];
+      auto value = jsObject.getProperty(jsRuntime, field.name);
+      // Managed code must check each other value before the next property is read. After the end
+      // of the runtime it must check each value, because its check then fails.
+      // @ref docs/specs/modules-core-records-and-enums.md "Record Fields Cross In One Call"
+      if (!state.tryAccessInCallback(jsRuntime) ||
+          !lowerField(jsRuntime, field.field, value, buffer, slot)) {
+        slot.as.value = expo::dotnet::ValueHandle::owned(state, std::move(value)).release();
+        slot.tag = EXPO_JSI_SLOT_VALUE;
+        *out_next_field = first_field + index + 1;
+        return EXPO_JSI_FIELDS_OK;
+      }
+    }
+    *out_next_field = first_field + slot_count;
+    return EXPO_JSI_FIELDS_OK;
   } catch (const jsi::JSError &ex) {
-    return makeErrorResult(EXPO_JSI_ERROR_JAVASCRIPT_EXCEPTION,
-                           javaScriptExceptionMessage(runtimeHandle, ex).c_str());
+    writeError(
+      error, EXPO_JSI_ERROR_JAVASCRIPT_EXCEPTION, javaScriptExceptionMessage(runtime, ex).c_str());
   } catch (const std::exception &ex) {
-    return makeErrorResult(36, ex.what());
+    // The codes of objectGetProperty().
+    writeError(error, 52, ex.what());
   } catch (...) {
-    return makeErrorResult(37, "Unknown native exception while reading argument.");
+    writeError(error, 53, "Unknown native exception while getting object property.");
   }
+  return EXPO_JSI_FIELDS_FAILED;
+}
+
+// The value of a slot that the caller filled. Null for an unknown tag, for a VALUE
+// without a handle and for a STRING with invalid data. A handle gives a copy, so a setter can
+// release the handle.
+std::optional<jsi::Value> slotValue(jsi::Runtime &runtime, const expo_jsi_slot &slot)
+{
+  switch (slot.tag) {
+  case EXPO_JSI_SLOT_UNDEFINED:
+    return jsi::Value::undefined();
+  case EXPO_JSI_SLOT_NULL:
+    return jsi::Value::null();
+  case EXPO_JSI_SLOT_BOOL:
+    return jsi::Value(slot.as.boolean != 0);
+  case EXPO_JSI_SLOT_NUMBER:
+    return jsi::Value(slot.as.number);
+  case EXPO_JSI_SLOT_STRING:
+    if (auto text = stringOfSlot(runtime, slot)) {
+      return jsi::Value(std::move(*text));
+    }
+    return std::nullopt;
+  case EXPO_JSI_SLOT_VALUE:
+    if (slot.as.value != nullptr) {
+      return jsi::Value(runtime, slot.as.value->value());
+    }
+    return std::nullopt;
+  default:
+    return std::nullopt;
+  }
+}
+
+// @ref docs/specs/runtime-and-abi.md "Record Fields Cross In One Entry"
+uint32_t writeFields(expo_jsi_runtime_handle runtime,
+                     expo_jsi_value_handle *object,
+                     uint32_t schema_id,
+                     uint32_t first_field,
+                     const expo_jsi_slot *slots,
+                     uint32_t slot_count,
+                     uint32_t *out_next_field,
+                     expo_jsi_error *error)
+{
+  if (runtime == nullptr) {
+    return EXPO_JSI_FIELDS_UNAVAILABLE;
+  }
+  auto &state = runtime->stateRef();
+  auto *active = state.tryRuntimeInCallback();
+  if (active == nullptr) {
+    return EXPO_JSI_FIELDS_UNAVAILABLE;
+  }
+  if (object == nullptr || slots == nullptr || out_next_field == nullptr) {
+    writeError(error, 198, "Record field output is null.");
+    return EXPO_JSI_FIELDS_FAILED;
+  }
+
+  bool makesText = false;
+  try {
+    auto &jsRuntime = *active;
+    const auto names = state.recordNames(jsRuntime, schema_id);
+    if (names == nullptr) {
+      return EXPO_JSI_FIELDS_UNAVAILABLE;
+    }
+    const auto &fields = names->fields;
+    if (first_field > fields.size() || slot_count > fields.size() - first_field) {
+      writeError(error, 199, "Record field range is invalid.");
+      return EXPO_JSI_FIELDS_FAILED;
+    }
+    std::unique_ptr<expo::dotnet::ValueHandle> created;
+    const auto jsObject =
+      *object == nullptr ? jsi::Object(jsRuntime) : checkedObject(jsRuntime, *object);
+    if (*object == nullptr) {
+      // Before the first set, because no handle can be made after a setter ended the runtime.
+      try {
+        created = expo::dotnet::ValueHandle::owned(state, jsi::Value(jsRuntime, jsObject));
+      } catch (const std::exception &ex) {
+        // The code of createObject().
+        writeError(error, 16, ex.what());
+        return EXPO_JSI_FIELDS_FAILED;
+      }
+    }
+    uint32_t next = first_field;
+    for (uint32_t index = 0; index < slot_count; ++index) {
+      // A setter of Object.prototype can end the runtime.
+      if (index > 0 && !state.tryAccessInCallback(jsRuntime)) {
+        break;
+      }
+      makesText = slots[index].tag == EXPO_JSI_SLOT_STRING;
+      auto value = slotValue(jsRuntime, slots[index]);
+      makesText = false;
+      if (!value) {
+        writeError(error, 200, "Record field slot is invalid.");
+        return EXPO_JSI_FIELDS_FAILED;
+      }
+      jsObject.setProperty(jsRuntime, fields[next].name, std::move(*value));
+      ++next;
+    }
+    if (created != nullptr) {
+      *object = created.release();
+    }
+    *out_next_field = next;
+    return EXPO_JSI_FIELDS_OK;
+  } catch (const jsi::JSError &ex) {
+    writeError(
+      error, EXPO_JSI_ERROR_JAVASCRIPT_EXCEPTION, javaScriptExceptionMessage(runtime, ex).c_str());
+  } catch (const std::exception &ex) {
+    // The codes of createString(), or of objectSetProperty().
+    writeError(error, makesText ? 43 : 25, ex.what());
+  } catch (...) {
+    if (makesText) {
+      writeError(error, 44, "Unknown native exception while creating string.");
+    } else {
+      writeError(error, 26, "Unknown native exception while setting object property.");
+    }
+  }
+  return EXPO_JSI_FIELDS_FAILED;
+}
+
+// @ref docs/specs/runtime-and-abi.md "Number Arrays Cross In One Entry"
+uint32_t readNumbers(expo_jsi_runtime_handle runtime,
+                     expo_jsi_value_handle array,
+                     uint32_t first_index,
+                     const expo_jsi_number_range *range,
+                     double *values,
+                     uint32_t count,
+                     uint32_t *out_count,
+                     expo_jsi_value_handle *out_value,
+                     expo_jsi_error *error)
+{
+  if (runtime == nullptr || array == nullptr) {
+    return EXPO_JSI_FIELDS_UNAVAILABLE;
+  }
+  auto &state = runtime->stateRef();
+  auto *active = state.tryRuntimeInCallback();
+  if (active == nullptr) {
+    return EXPO_JSI_FIELDS_UNAVAILABLE;
+  }
+  if (values == nullptr || out_count == nullptr || out_value == nullptr) {
+    writeError(error, 201, "Number array output is null.");
+    return EXPO_JSI_FIELDS_FAILED;
+  }
+  if (count > std::numeric_limits<uint32_t>::max() - first_index) {
+    writeError(error, 202, "Number array range is invalid.");
+    return EXPO_JSI_FIELDS_FAILED;
+  }
+
+  try {
+    auto &jsRuntime = *active;
+    const auto &source = array->value();
+    if (!source.isObject()) {
+      return EXPO_JSI_FIELDS_UNAVAILABLE;
+    }
+    // A getter can release the handle of the caller, but not this reference.
+    auto jsObject = source.getObject(jsRuntime);
+    if (!jsObject.isArray(jsRuntime)) {
+      throw std::invalid_argument("Value is not an array.");
+    }
+    const auto jsArray = std::move(jsObject).getArray(jsRuntime);
+    for (uint32_t index = 0; index < count; ++index) {
+      // Again for each element, as arrayGetValueAtIndex() does, because a getter can revoke a
+      // proxy.
+      if (index > 0 && !jsArray.isArray(jsRuntime)) {
+        throw std::invalid_argument("Value is not an array.");
+      }
+      auto value = jsArray.getValueAtIndex(jsRuntime, first_index + index);
+      // Managed code must check each other element before the next one is read. After the end of
+      // the runtime it must check each element, because its check then fails.
+      // @ref docs/specs/modules-core-nullable-and-collection-codecs.md "Number Lists Cross In One Call"
+      if (!state.tryAccessInCallback(jsRuntime) || !value.isNumber() ||
+          (range != nullptr && !isInRange(value.getNumber(), *range))) {
+        *out_value = expo::dotnet::ValueHandle::owned(state, std::move(value)).release();
+        *out_count = index;
+        return EXPO_JSI_FIELDS_OK;
+      }
+      values[index] = value.getNumber();
+    }
+    *out_value = nullptr;
+    *out_count = count;
+    return EXPO_JSI_FIELDS_OK;
+  } catch (const jsi::JSError &ex) {
+    writeError(
+      error, EXPO_JSI_ERROR_JAVASCRIPT_EXCEPTION, javaScriptExceptionMessage(runtime, ex).c_str());
+  } catch (const std::exception &ex) {
+    // The codes of arrayGetValueAtIndex().
+    writeError(error, 80, ex.what());
+  } catch (...) {
+    writeError(error, 81, "Unknown native exception while reading array value.");
+  }
+  return EXPO_JSI_FIELDS_FAILED;
+}
+
+// Array::push takes several elements in one engine call. The JSI of React Native 0.81 does not have
+// it.
+template <typename Array>
+concept HasPush = requires(Array array, jsi::Runtime &runtime, const jsi::Value *elements) {
+  array.push(runtime, elements, size_t{1});
+};
+
+// Adds the numbers to an empty array. Gives false when the runtime ended.
+template <HasPush Array>
+bool addNumbers(expo::dotnet::RuntimeState &state,
+                jsi::Runtime &runtime,
+                Array &array,
+                const double *values,
+                uint32_t count)
+{
+  constexpr uint32_t kPartSize = 64;
+  std::array<jsi::Value, kPartSize> part;
+  // Only these exact types select the `push` of several elements. Others are elements themselves.
+  const jsi::Value *elements = part.data();
+  for (uint32_t done = 0; done < count;) {
+    const size_t size = std::min(kPartSize, count - done);
+    for (size_t index = 0; index < size; ++index) {
+      part[index] = jsi::Value(values[done + index]);
+    }
+    array.push(runtime, elements, size);
+    // JavaScript runs in a `push` only in an index setter of a prototype. It can end the runtime.
+    if (!state.tryAccessInCallback(runtime)) {
+      return false;
+    }
+    done += static_cast<uint32_t>(size);
+    // Such a setter can also leave out the last element, and the next `push` starts at `length`.
+    if (array.length(runtime) != done) {
+      array.setProperty(runtime, "length", jsi::Value(static_cast<double>(done)));
+    }
+  }
+  return true;
+}
+
+template <typename Array>
+bool addNumbers(expo::dotnet::RuntimeState &state,
+                jsi::Runtime &runtime,
+                Array &array,
+                const double *values,
+                uint32_t count)
+{
+  // setValueAtIndex() accepts only an index below the length.
+  array.setProperty(runtime, "length", jsi::Value(static_cast<double>(count)));
+  for (uint32_t index = 0; index < count; ++index) {
+    array.setValueAtIndex(runtime, index, jsi::Value(values[index]));
+    if (!state.tryAccessInCallback(runtime)) {
+      return false;
+    }
+  }
+  return true;
+}
+
+// @ref docs/specs/runtime-and-abi.md "Number Arrays Cross In One Entry"
+uint32_t createArrayFromNumbers(expo_jsi_runtime_handle runtime,
+                                const double *values,
+                                uint32_t count,
+                                expo_jsi_value_handle *out_array,
+                                expo_jsi_error *error)
+{
+  if (runtime == nullptr) {
+    return EXPO_JSI_FIELDS_UNAVAILABLE;
+  }
+  auto &state = runtime->stateRef();
+  auto *active = state.tryRuntimeInCallback();
+  if (active == nullptr) {
+    return EXPO_JSI_FIELDS_UNAVAILABLE;
+  }
+  if (out_array == nullptr || (values == nullptr && count > 0)) {
+    writeError(error, 201, "Number array output is null.");
+    return EXPO_JSI_FIELDS_FAILED;
+  }
+
+  // The codes of createArray(), then of arraySetValueAtIndex().
+  int32_t exceptionCode = 63;
+  int32_t unknownCode = 64;
+  try {
+    auto &jsRuntime = *active;
+    auto array = jsi::Array(jsRuntime, 0);
+    // Before the first element, because no handle can be made after a setter ended the runtime.
+    auto handle = expo::dotnet::ValueHandle::owned(state, jsi::Value(jsRuntime, array));
+    exceptionCode = 85;
+    unknownCode = 86;
+    *out_array = addNumbers(state, jsRuntime, array, values, count) ? handle.release() : nullptr;
+    return EXPO_JSI_FIELDS_OK;
+  } catch (const jsi::JSError &ex) {
+    writeError(
+      error, EXPO_JSI_ERROR_JAVASCRIPT_EXCEPTION, javaScriptExceptionMessage(runtime, ex).c_str());
+  } catch (const std::exception &ex) {
+    writeError(error, exceptionCode, ex.what());
+  } catch (...) {
+    writeError(error, unknownCode, "Unknown native exception while creating a number array.");
+  }
+  return EXPO_JSI_FIELDS_FAILED;
 }
 
 void releaseValue(expo_jsi_runtime_handle, expo_jsi_value_handle value)
@@ -2933,7 +3631,7 @@ expo_jsi_error scheduleTask(expo_jsi_runtime_handle runtime,
   try {
     // From this point native owns taskContext. If validation fails, the local
     // RAII wrapper releases it before returning the error to managed code.
-    auto task = makeScheduledTaskContext(callback, taskContext, releaseTaskContext);
+    auto task = makeScheduledTaskContext(runtime, callback, taskContext, releaseTaskContext);
 
     expo_jsi_error error{};
     auto *runtimeHandle = tryRuntimeHandleWithoutAccess(runtime, &error);
@@ -2943,7 +3641,7 @@ expo_jsi_error scheduleTask(expo_jsi_runtime_handle runtime,
 
     auto executor = takeExecutor(*runtimeHandle);
     executor->executeAsync(toRuntimeTaskPriority(priority),
-                           [task](jsi::Runtime &) { task->invoke(); });
+                           [task](jsi::Runtime &jsRuntime) { task->invoke(jsRuntime); });
     return makeOk();
   } catch (const std::exception &ex) {
     return makeError(55, ex.what());
@@ -2982,7 +3680,7 @@ expo_jsi_error executeSync(expo_jsi_runtime_handle runtime,
   try {
     // From this point native owns taskContext. This avoids a double-release
     // when shutdown clears queued sync work and executeSync returns an error.
-    auto task = makeScheduledTaskContext(callback, taskContext, releaseTaskContext);
+    auto task = makeScheduledTaskContext(runtime, callback, taskContext, releaseTaskContext);
 
     expo_jsi_error error{};
     auto *runtimeHandle = tryRuntimeHandleWithoutAccess(runtime, &error);
@@ -2994,7 +3692,7 @@ expo_jsi_error executeSync(expo_jsi_runtime_handle runtime,
       return makeError(58, "Synchronous runtime execution is not supported.");
     }
 
-    executor->executeSync([task](jsi::Runtime &) { task->invoke(); });
+    executor->executeSync([task](jsi::Runtime &jsRuntime) { task->invoke(jsRuntime); });
     return makeOk();
   } catch (const std::exception &ex) {
     return makeError(59, ex.what());
@@ -3006,8 +3704,6 @@ expo_jsi_error executeSync(expo_jsi_runtime_handle runtime,
 const expo_jsi_api kApi{
   sizeof(expo_jsi_api),
   kApiVersion,
-  createNumber,
-  createBool,
   getValueKind,
   getBool,
   getDouble,
@@ -3028,8 +3724,6 @@ const expo_jsi_api kApi{
   callFunctionWithThis,
   callFunctionAsConstructor,
   createHostFunction,
-  getArgumentsCount,
-  getArgumentValue,
   releasePromise,
   releaseValue,
   createString,
@@ -3067,6 +3761,11 @@ const expo_jsi_api kApi{
   lockWeakObject,
   releaseWeakObject,
   objectSetExternalMemoryPressure,
+  registerSchema,
+  readFields,
+  writeFields,
+  readNumbers,
+  createArrayFromNumbers,
 };
 
 } // namespace
@@ -3091,6 +3790,7 @@ RuntimeLongLivedCounters getRuntimeLongLivedCounters(expo_jsi_runtime_handle run
     return {};
   }
   auto state = runtime->state();
+  const auto &names = state->propertyNameCounters();
   return RuntimeLongLivedCounters{
     state->arrayBuffersReleased(),
     state->arrayBuffersAbandoned(),
@@ -3102,6 +3802,12 @@ RuntimeLongLivedCounters getRuntimeLongLivedCounters(expo_jsi_runtime_handle run
     state->ownedValues().swept(),
     state->ownedValues().abandoned(),
     state->ownedValues().tracked(),
+    state->lockedAccesses(),
+    state->longLivedObjects().drainVisits(),
+    names.created,
+    names.destroyed,
+    names.tablesReleased,
+    names.tablesAbandoned,
   };
 }
 
@@ -3113,6 +3819,8 @@ void resetRuntimeLongLivedCounters(expo_jsi_runtime_handle runtime) noexcept
     state->resetWeakObjectCounters();
     state->resetPromiseCounters();
     state->ownedValues().resetCounters();
+    state->resetLockedAccesses();
+    state->longLivedObjects().resetDrainVisits();
   }
 }
 

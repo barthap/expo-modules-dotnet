@@ -231,6 +231,18 @@ void installBenchmarkControls(jsi::Runtime &runtime)
 
   define(runtime,
          controls,
+         "sum",
+         0,
+         [](jsi::Runtime &rt, const char *name, const jsi::Value *args, size_t count) {
+           double total = 0;
+           for (size_t index = 0; index < count; index++) {
+             total += readNumber(rt, name, args[index]);
+           }
+           return jsi::Value(total);
+         });
+
+  define(runtime,
+         controls,
          "echoBoolean",
          1,
          [](jsi::Runtime &rt, const char *name, const jsi::Value *args, size_t count) {

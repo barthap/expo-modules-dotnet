@@ -11,7 +11,7 @@ namespace Expo.JSI;
 /// </remarks>
 public readonly unsafe ref struct JavaScriptArrayBufferRef
 {
-  private readonly JavaScriptHandleScope? scope;
+  private readonly JavaScriptHandleScope scope;
   private readonly JavaScriptValueInner inner;
 
   private JavaScriptArrayBufferRef(JavaScriptHandleScope scope, JavaScriptValueInner inner)
@@ -67,7 +67,7 @@ public readonly unsafe ref struct JavaScriptArrayBufferRef
   {
     get
     {
-      _ = Scope;
+      scope.ThrowIfEnded();
       if (inner.Handle == 0)
       {
         throw new ObjectDisposedException(nameof(JavaScriptHandleScope));
@@ -76,6 +76,12 @@ public readonly unsafe ref struct JavaScriptArrayBufferRef
     }
   }
 
-  private JavaScriptHandleScope Scope =>
-      scope ?? throw new ObjectDisposedException(nameof(JavaScriptHandleScope));
+  private JavaScriptHandleScope Scope
+  {
+    get
+    {
+      scope.ThrowIfEnded();
+      return scope;
+    }
+  }
 }

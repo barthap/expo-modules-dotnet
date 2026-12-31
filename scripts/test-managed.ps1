@@ -8,6 +8,10 @@ param(
   [ValidateSet('x64', 'x86', 'arm64', 'arm64ec')]
   [string]$Arch = 'x64',
   [string[]]$Project = @(),
+  # Each argument and each result of the modules in the test projects crosses as a JavaScript value.
+  [switch]$AllValueSlots,
+  # The bridge cannot read or write several record fields or numbers of an array in one call.
+  [switch]$NoBatchEntries,
   [Parameter(ValueFromRemainingArguments = $true)]
   [string[]]$DotNetTestArgs = @()
 )
@@ -37,6 +41,10 @@ function Invoke-Process {
   if ($LASTEXITCODE -ne 0) {
     throw "$FilePath exited with code $LASTEXITCODE"
   }
+}
+
+if ($AllValueSlots) {
+  $DotNetTestArgs += '-p:ExpoModulesTestAllValueSlots=true'
 }
 
 $testProjects = [System.Collections.Generic.List[string]]::new()
@@ -191,6 +199,8 @@ if (!(Test-Path -LiteralPath $testhostDll)) {
 }
 
 $env:EXPO_JSI_TESTHOST_LIBRARY = $testhostDll
+# Set in both cases, because the variable stays in the session after the script.
+$env:EXPO_JSI_TESTHOST_NO_BATCH_ENTRIES = if ($NoBatchEntries) { '1' } else { '0' }
 
 foreach ($testProject in $testProjects) {
   Write-Host

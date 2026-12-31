@@ -12,4 +12,13 @@ public readonly struct DoubleCodec : IJavaScriptCodec<double>
 
   public static JavaScriptValue Encode(double value, JavaScriptRuntime runtime, DotnetRuntimeContext context) =>
       runtime.CreateNumber(value);
+
+  public static JavaScriptSlotKind SlotKind => JavaScriptSlotKind.Number;
+
+  public static double DecodeArgument(
+      JavaScriptArguments arguments, uint index, JavaScriptRuntime runtime, DotnetRuntimeContext context) =>
+      arguments.GetDouble(index);
+
+  public static JavaScriptResult EncodeResult(double value, JavaScriptRuntime runtime, DotnetRuntimeContext context) =>
+      JavaScriptResult.FromNumber(value);
 }

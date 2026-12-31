@@ -12,11 +12,11 @@ public sealed unsafe class HostObjectContextTests
   [Fact]
   public void AReleasedTokenIsUnknownAndASecondReleaseDoesNothing()
   {
-    var first = new HostObjectContext(default, Descriptor()).ToIntPtr();
+    var first = new HostObjectContext(null!, Descriptor()).ToIntPtr();
     HostObjectContext.Release(first);
     Assert.Throws<ObjectDisposedException>(() => HostObjectContext.FromIntPtr(first));
 
-    var other = new HostObjectContext(default, Descriptor());
+    var other = new HostObjectContext(null!, Descriptor());
     var second = other.ToIntPtr();
     HostObjectContext.Release(first);
 

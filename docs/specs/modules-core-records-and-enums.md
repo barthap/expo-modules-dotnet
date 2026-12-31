@@ -38,6 +38,63 @@ Optional In JavaScript" and "Required Record Fields Name The Missing Field".
 - **AND** a nullable field without a default SHALL decode as `null`
 - **AND** a field with a C# default SHALL decode as that default
 
+### Requirement: Record Fields Cross In One Call
+
+A generated codec of a record, of a `record struct`, and of a tuple with names
+SHALL read and write the properties through `JavaScriptRecordReader` and
+`JavaScriptRecordWriter`, with one static `JavaScriptRecordSchema` for each codec.
+The kind of a field SHALL be the `FieldKind` of its codec. A nullable codec has both
+flags in it. A field with a default SHALL add `AcceptsUndefined`, because the
+generated code uses the default before it uses the codec. A required field SHALL NOT
+add it, because `undefined` is an error there and must end the read.
+
+A read SHALL behave as one read and one decode for each field, one after the other:
+
+- Each getter SHALL run at most once, in the order of the fields.
+- The first field that fails SHALL end the decode, with its error. No getter of a
+  later field SHALL run.
+
+The next getter runs before managed code sees a plain value. So the kind of a field
+is a promise: the codec SHALL accept each value that the kind permits. An integer
+type SHALL therefore give the range of the numbers that its conversion accepts, and
+a codec that can reject a value of the JavaScript type SHALL have the kind `Value`.
+
+A write SHALL set the properties in the order of the fields. A field whose codec has
+no plain form can run JavaScript while it encodes, so all earlier properties SHALL
+be set before that. When an encode throws, no object reaches JavaScript.
+
+The generated code SHALL use memory of the stack for the slots and for the text. It
+SHALL reserve text memory only for a record that has a string field.
+
+Reason to keep next to the requirement: with one ABI entry for each property and
+each value, a record with 12 fields needed 50 ABI calls as an argument. The range is
+in the schema because an error of managed code comes after the entry. Without the
+range, `{ a: 2 ** 40, get b() { ... } }` would run the getter `b` before the error
+of the `int` field `a`.
+
+#### Scenario: A record of plain fields
+- **GIVEN** a record with the fields `int`, `string`, `bool`, and `double`
+- **WHEN** JavaScript passes an object with a value for each field
+- **THEN** the decode SHALL use one ABI entry for all fields and create no value
+  handle for a field
+
+#### Scenario: A wrong field ends the decode before the next getter
+- **GIVEN** a record `Point(int X, int Y)` and an object with a getter for each
+  property
+- **WHEN** the getter `x` gives `'a'`, `null`, `undefined`, `NaN`, or `2 ** 31`
+- **THEN** the call SHALL fail with the error of the field `x`
+- **AND** the getter `y` SHALL NOT run
+
+#### Scenario: An integer that the conversion accepts
+- **GIVEN** a `byte` field
+- **WHEN** the property is `-0.5` or `255.9`
+- **THEN** authored code SHALL receive `0` or `255`
+
+#### Scenario: A decode outside of a callback
+- **GIVEN** code that has access to the runtime, and no callback that started it
+- **WHEN** it decodes a record
+- **THEN** the result SHALL be the same as in a callback
+
 ### Requirement: Record Fields With Defaults Are Optional In JavaScript
 
 A generated record codec SHALL treat a positional record constructor parameter
@@ -138,8 +195,8 @@ value, and SHALL NOT emit a codec for the record. A method parameter of type
 #### Scenario: Generated decode inlines the default
 - **GIVEN** a record field `int Count = 5`
 - **WHEN** the generator emits the record codec
-- **THEN** both `Decode` overloads SHALL contain a `JavaScriptValueKind.Undefined`
-  check that yields the literal `5`
+- **THEN** the codec SHALL contain a check for `undefined` that yields the literal
+  `5`, and both `Decode` overloads SHALL use it
 - **AND** the generated source SHALL NOT use reflection to read the default
 
 ### Requirement: Required Record Fields Name The Missing Field

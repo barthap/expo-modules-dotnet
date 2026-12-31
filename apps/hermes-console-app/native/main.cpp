@@ -369,18 +369,18 @@ std::string run_checks(expo::dotnet::HermesConsoleRuntimeConnector &connector,
     try {
       auto value_release_count = release_counter.value_release_count;
       std::cout << "Released owned value handles: " << value_release_count << std::endl;
-      // The rest of the showcase releases 150. The run makes one typed array decode, in
+      // The rest of the showcase releases 143. The run makes one typed array decode, in
       // normalizeSamples. The first decode fills the prototype cache of the context, which releases
       // 56 temporary handles (globalThis 1, 4 for each of the 12 prototype entries, 7 for
       // %TypedArray%). Context teardown releases the 25 cached handles. The decode itself releases
       // the handles of one cached probe (4) and the reads of the buffer fields (4), and installing
-      // the function releases 2. That is 241 with the typed array decode.
-      // The run also calls rangeOf once, which adds 11. Installing the function releases 2.
+      // the function releases 2. That is 234 with the typed array decode.
+      // The run also calls rangeOf once, which adds 9. Installing the function releases 2.
       // Decoding its (int, int) argument releases 3: the array and its two elements. Encoding its
-      // (string Name, (int, int) Range) result releases 6: the result object, the name string, the
-      // range array, its two numbers, and the clone of the range array that SetProperty borrows.
+      // (string Name, (int, int) Range) result releases 4: the result object, the range array and
+      // its two numbers. The name has no handle, because one call writes both fields.
       // The clone of the result object goes back to native as the host function result, which
-      // native frees with delete, so it is not counted. That is 252 with rangeOf.
+      // native frees with delete, so it is not counted. That is 243 with rangeOf.
       // The run also calls echoSettings once with { a: 1 }, which adds 37. Installing the function
       // releases 2. Decoding the argument releases 33: the retained argument object (1); the lookup
       // at the first object of Array.isArray, Array.prototype.slice, ArrayBuffer.isView,
@@ -392,17 +392,18 @@ std::string run_checks(expo::dotnet::HermesConsoleRuntimeConnector &connector,
       // so the slice function is looked up and not called. Encoding the result releases 2: the new
       // object and the number that SetProperty borrows. The clone of the result object goes back
       // to native, so it is not counted.
-      if (value_release_count != 289) {
-        throw std::runtime_error("Expected exactly 289 counted owned value handle releases.");
+      if (value_release_count != 280) {
+        throw std::runtime_error("Expected exactly 280 counted owned value handle releases.");
       }
 
       auto string_release_count = release_counter.string_release_count;
       std::cout << "Released string result buffers: " << string_release_count << std::endl;
-      // Each string read releases one result buffer. The rangeOf call reads one string, its name
-      // argument, so it adds 1 to the 12 of the rest of the showcase. The echoSettings call reads
-      // two strings, the Object.prototype.toString tag and the key a, so it adds 2.
-      if (string_release_count != 15) {
-        throw std::runtime_error("Expected exactly 15 counted string result buffer releases.");
+      // Each string read through the ABI releases one result buffer. A string argument of a
+      // generated function and a string field of a record argument arrive without one. The
+      // echoSettings call reads two strings, the Object.prototype.toString tag and the key a, so it
+      // adds 2 to the 7 of the rest of the showcase.
+      if (string_release_count != 9) {
+        throw std::runtime_error("Expected exactly 9 counted string result buffer releases.");
       }
     } catch (const std::exception &error) {
       failure = error.what();

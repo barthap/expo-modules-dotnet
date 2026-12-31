@@ -26,6 +26,46 @@ public static class GeneratedFunction
       string name,
       uint parameterCount,
       JavaScriptHostFunction callback,
+      object context) =>
+      Define(runtimeContext, module, name, parameterCount, null, ToTyped(callback), context);
+
+  // @ref docs/specs/modules-core-functions.md "Generated Functions Declare A Signature"
+  public static void DefineSync(
+      DotnetRuntimeContext runtimeContext,
+      JavaScriptObject module,
+      string name,
+      uint parameterCount,
+      JavaScriptSlotKind[] signature,
+      JavaScriptTypedHostFunction callback,
+      object context) =>
+      Define(runtimeContext, module, name, parameterCount, signature, callback, context);
+
+  public static void DefineAsync(
+      DotnetRuntimeContext runtimeContext,
+      JavaScriptObject module,
+      string name,
+      uint parameterCount,
+      JavaScriptHostFunction callback,
+      object context) =>
+      Define(runtimeContext, module, name, parameterCount, null, ToTyped(callback), context);
+
+  public static void DefineAsync(
+      DotnetRuntimeContext runtimeContext,
+      JavaScriptObject module,
+      string name,
+      uint parameterCount,
+      JavaScriptSlotKind[] signature,
+      JavaScriptTypedHostFunction callback,
+      object context) =>
+      Define(runtimeContext, module, name, parameterCount, signature, callback, context);
+
+  private static void Define(
+      DotnetRuntimeContext runtimeContext,
+      JavaScriptObject module,
+      string name,
+      uint parameterCount,
+      JavaScriptSlotKind[]? signature,
+      JavaScriptTypedHostFunction callback,
       object context)
   {
     ArgumentNullException.ThrowIfNull(runtimeContext);
@@ -38,6 +78,7 @@ public static class GeneratedFunction
     using var function = runtimeContext.Runtime.CreateHostFunction(
         name,
         parameterCount,
+        signature,
         InvokeGeneratedHostFunction,
         registration,
         null,
@@ -47,31 +88,11 @@ public static class GeneratedFunction
     module.SetProperty(name, functionValue);
   }
 
-  public static void DefineAsync(
-      DotnetRuntimeContext runtimeContext,
-      JavaScriptObject module,
-      string name,
-      uint parameterCount,
-      JavaScriptHostFunction callback,
-      object context)
+  internal static JavaScriptTypedHostFunction ToTyped(JavaScriptHostFunction callback)
   {
-    ArgumentNullException.ThrowIfNull(runtimeContext);
-    ArgumentNullException.ThrowIfNull(module);
-    ArgumentException.ThrowIfNullOrWhiteSpace(name);
     ArgumentNullException.ThrowIfNull(callback);
-    ArgumentNullException.ThrowIfNull(context);
-
-    var registration = runtimeContext.RegisterHostFunction(callback, context);
-    using var function = runtimeContext.Runtime.CreateHostFunction(
-        name,
-        parameterCount,
-        InvokeGeneratedHostFunction,
-        registration,
-        null,
-        CreateJavaScriptError
-    );
-    using var functionValue = function.AsValue();
-    module.SetProperty(name, functionValue);
+    return (runtime, thisValue, arguments, context) =>
+        JavaScriptResult.FromValue(callback(runtime, thisValue, arguments, context));
   }
 
   public static void DefineSync(
@@ -177,7 +198,7 @@ public static class GeneratedFunction
     return builder.ToString();
   }
 
-  internal static JavaScriptValue InvokeGeneratedHostFunction(
+  internal static JavaScriptResult InvokeGeneratedHostFunction(
       JavaScriptRuntime runtime,
       JavaScriptValueRef thisValue,
       JavaScriptArguments arguments,

@@ -139,6 +139,49 @@ public sealed unsafe class HermesRuntimeFixture : IDisposable
   /// <summary>Converts MutableBuffers as a host without MutableBuffer-backed ArrayBuffers does.</summary>
   public void CopyMutableBuffersForTesting() => NativeTestHost.CopyMutableBuffers(testHostRuntime);
 
+  /// <summary>
+  /// Makes the entries that read and write several record fields or numbers of an array available or
+  /// not, whatever the no-batch entries test switch says.
+  /// </summary>
+  public void SetBatchEntries(bool available) => NativeTestHost.SetBatchEntries(testHostRuntime, available);
+
+  internal uint RegisterSchemaRaw(ReadOnlySpan<ExpoJsiFieldDescription> fields) => api->RegisterSchema(fields);
+
+  internal ExpoJsiFieldsStatus ReadObjectFieldsRaw(
+      nint target,
+      uint schemaId,
+      uint firstField,
+      Span<ExpoJsiSlot> slots,
+      Span<byte> text,
+      out uint nextField,
+      out ExpoJsiError error) =>
+      api->ReadObjectFields(runtimeHandle, target, schemaId, firstField, slots, text, out nextField, out error);
+
+  internal ExpoJsiFieldsStatus WriteObjectFieldsRaw(
+      ref nint target,
+      uint schemaId,
+      uint firstField,
+      ReadOnlySpan<ExpoJsiSlot> slots,
+      out uint nextField,
+      out ExpoJsiError error) =>
+      api->WriteObjectFields(runtimeHandle, ref target, schemaId, firstField, slots, out nextField, out error);
+
+  internal ExpoJsiFieldsStatus ReadArrayNumbersRaw(
+      nint array,
+      uint firstIndex,
+      ExpoJsiNumberRange* range,
+      Span<double> values,
+      out uint count,
+      out nint stopped,
+      out ExpoJsiError error) =>
+      api->ReadArrayNumbers(runtimeHandle, array, firstIndex, range, values, out count, out stopped, out error);
+
+  internal ExpoJsiFieldsStatus CreateArrayFromNumbersRaw(
+      ReadOnlySpan<double> values, out nint array, out ExpoJsiError error) =>
+      api->CreateArrayFromNumbers(runtimeHandle, values, out array, out error);
+
+  internal void ReleaseValueRaw(nint value) => api->ReleaseValueHandle(runtimeHandle, value);
+
   public void PrepareRuntimeForInvalidation() =>
       NativeTestHost.PrepareRuntimeForInvalidation(testHostRuntime);
 

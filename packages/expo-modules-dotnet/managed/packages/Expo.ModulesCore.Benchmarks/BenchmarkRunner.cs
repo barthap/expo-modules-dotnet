@@ -13,6 +13,7 @@ internal sealed record BenchmarkRow(
     double OwnedLinkedPerCall,
     double OwnedUnlinkedPerCall,
     double BorrowedPerCall,
+    double AbiCallsPerCall,
     double? ControlMedianNanoseconds,
     double? ControlSpread = null,
     double? ControlStep = null)
@@ -99,6 +100,7 @@ internal static class BenchmarkRunner
         handles.OwnedLinked,
         handles.OwnedUnlinked,
         handles.Borrowed,
+        handles.AbiCalls,
         controlMedian,
         controlSpread,
         controlStep);
@@ -243,21 +245,33 @@ internal static class BenchmarkRunner
   // The evaluate call of the harness creates one result handle of its own. A pass with n = 0 runs the
   // same prelude and the same evaluate call without any loop iteration, so subtracting it leaves only
   // the handles of the calls.
-  private static async Task<(double OwnedLinked, double OwnedUnlinked, double Borrowed)> CountHandlesAsync(
+  private static async Task<(double OwnedLinked, double OwnedUnlinked, double Borrowed, double AbiCalls)> CountHandlesAsync(
       ExpoModuleTestHost host,
       string driverName,
       bool isAsync,
       int calls)
   {
-    var baseline = await HandlePassAsync(host, driverName, isAsync, 0);
-    var pass = await HandlePassAsync(host, driverName, isAsync, calls);
-    return (
-        (double)(pass.Linked - baseline.Linked) / calls,
-        (double)(pass.Unlinked - baseline.Unlinked) / calls,
-        (double)(pass.Borrowed - baseline.Borrowed) / calls);
+    // The counting wrappers slow every ABI call down, so they are on for these two passes only.
+    host.TestRuntime.WaitUntilIdle();
+    host.TestRuntime.SetAbiCallCounting(true);
+    try
+    {
+      var baseline = await HandlePassAsync(host, driverName, isAsync, 0);
+      var pass = await HandlePassAsync(host, driverName, isAsync, calls);
+      return (
+          (double)(pass.Linked - baseline.Linked) / calls,
+          (double)(pass.Unlinked - baseline.Unlinked) / calls,
+          (double)(pass.Borrowed - baseline.Borrowed) / calls,
+          (double)(pass.AbiCalls - baseline.AbiCalls) / calls);
+    }
+    finally
+    {
+      host.TestRuntime.WaitUntilIdle();
+      host.TestRuntime.SetAbiCallCounting(false);
+    }
   }
 
-  private static async Task<(long Linked, long Unlinked, long Borrowed)> HandlePassAsync(
+  private static async Task<(long Linked, long Unlinked, long Borrowed, long AbiCalls)> HandlePassAsync(
       ExpoModuleTestHost host,
       string driverName,
       bool isAsync,
@@ -267,7 +281,11 @@ internal static class BenchmarkRunner
     await RunDriverAsync(host, driverName, isAsync, n);
     host.TestRuntime.WaitUntilIdle();
     var counters = host.TestRuntime.Counters;
-    return (counters.OwnedValuesCreatedLinked, counters.OwnedValuesCreatedUnlinked, counters.BorrowedValuesCreated);
+    return (
+        counters.OwnedValuesCreatedLinked,
+        counters.OwnedValuesCreatedUnlinked,
+        counters.BorrowedValuesCreated,
+        counters.AbiCalls);
   }
 
   // Runs before every timed sample. Work that a previous sample left on the executor (for example

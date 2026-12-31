@@ -302,7 +302,7 @@ public sealed partial class ExpoModulesGeneratorTests
     // Returned buffers are encoded and then released in finally.
     Assert.Contains("__expoResult = module.Echo(__expoArg0);", source);
     Assert.Contains("__expoResult = __expoSpanBuffer0.WithReadOnlyBytes(__expoArg0 => module.Transform(__expoArg0));", source);
-    Assert.Contains("return ArrayBufferCodec.Encode(__expoResult, runtime, __expoRuntimeContext);", source);
+    Assert.Contains("return global::Expo.JSI.JavaScriptResult.FromValue(ArrayBufferCodec.Encode(__expoResult, runtime, __expoRuntimeContext));", source);
     Assert.Contains(
         "CodecRelease.Release<global::Expo.ModulesCore.ArrayBuffer, ArrayBufferCodec>(__expoResult, ref __expoReleaseFailures);",
         source
@@ -688,14 +688,14 @@ public sealed partial class ExpoModulesGeneratorTests
 
     Assert.DoesNotContain(result.Diagnostics, diagnostic => diagnostic.Severity == DiagnosticSeverity.Error);
     var source = Assert.Single(result.GeneratedSources).Text;
-    Assert.Contains("NumberCodec<int>.Decode(arguments.GetValue(0), runtime, __expoRuntimeContext)", source);
-    Assert.Contains("NumberCodec<int>.Encode(module.RoundTripInt(__expoArg0), runtime, __expoRuntimeContext)", source);
+    Assert.Contains("NumberCodec<int>.DecodeArgument(arguments, 0, runtime, __expoRuntimeContext)", source);
+    Assert.Contains("NumberCodec<int>.EncodeResult(module.RoundTripInt(__expoArg0), runtime, __expoRuntimeContext)", source);
     Assert.Contains(
-        "NullableCodec<int, NumberCodec<int>>.Decode(arguments.GetValue(0), runtime, __expoRuntimeContext)",
+        "NullableCodec<int, NumberCodec<int>>.DecodeArgument(arguments, 0, runtime, __expoRuntimeContext)",
         source
     );
     Assert.Contains(
-        "NullableCodec<int, NumberCodec<int>>.Encode(module.RoundTripNullableInt(__expoArg0), runtime, __expoRuntimeContext)",
+        "NullableCodec<int, NumberCodec<int>>.EncodeResult(module.RoundTripNullableInt(__expoArg0), runtime, __expoRuntimeContext)",
         source
     );
   }
@@ -736,11 +736,11 @@ public sealed partial class ExpoModulesGeneratorTests
     Assert.Contains("JavaScriptPromiseResult.Resolve", source);
     Assert.Contains("runtime.CreateUndefined()", source);
     Assert.Contains("NumberCodec<int>.Encode", source);
-    Assert.Contains("var __expoArg0 = NumberCodec<int>.Decode(arguments.GetValue(0), jsRuntime, __expoRuntimeContext);", source);
+    Assert.Contains("var __expoArg0 = NumberCodec<int>.DecodeArgument(arguments, 0, jsRuntime, __expoRuntimeContext);", source);
     Assert.Contains("using var __expoPromiseValue = jsRuntime.CreatePromise(", source);
     Assert.Contains("            await module.CompleteAsync(__expoArg0).ConfigureAwait(false);", source);
     Assert.Contains("            var __expoResult = await module.GetValueAsync(__expoArg0).ConfigureAwait(false);", source);
-    Assert.Contains("return GeneratedFunction.CreateRejectedPromise(jsRuntime, exception);", source);
+    Assert.Contains("return global::Expo.JSI.JavaScriptResult.FromValue(GeneratedFunction.CreateRejectedPromise(jsRuntime, exception));", source);
     Assert.Contains("NumberCodec<int>.Encode(__expoState.Value.Item1, runtime, __expoState.Value.Item2)", source);
     Assert.DoesNotContain("var promiseValue =", source);
     Assert.DoesNotContain("using var promiseValue =", source);
@@ -1111,7 +1111,7 @@ public sealed partial class ExpoModulesGeneratorTests
     var source = Assert.Single(result.GeneratedSources).Text;
     Assert.Contains("__expoArg0 = JavaScriptValueCodec.Decode(arguments.GetValue(0), runtime, __expoRuntimeContext);", source);
     Assert.Contains("__expoResult = module.Echo(__expoArg0);", source);
-    Assert.Contains("return JavaScriptValueCodec.Encode(__expoResult, runtime, __expoRuntimeContext);", source);
+    Assert.Contains("return global::Expo.JSI.JavaScriptResult.FromValue(JavaScriptValueCodec.Encode(__expoResult, runtime, __expoRuntimeContext));", source);
     Assert.DoesNotContain("using var __expoResult = module.Echo(__expoArg0);", source);
     Assert.DoesNotContain("using var __expoArg", source);
     Assert.Contains("__expoArg0 = JavaScriptValueCodec.Decode(arguments.GetValue(0), jsRuntime, __expoRuntimeContext);", source);
@@ -1188,8 +1188,8 @@ public sealed partial class ExpoModulesGeneratorTests
     Assert.DoesNotContain(result.Diagnostics, diagnostic => diagnostic.Severity == DiagnosticSeverity.Error);
     var source = Assert.Single(result.GeneratedSources).Text;
     var modeCodec = EnumCodecName("Mode", "global::Expo.TestModules.Mode");
-    Assert.Contains($"{modeCodec}.Decode(arguments.GetValue(0), runtime, __expoRuntimeContext)", source);
-    Assert.Contains($"{modeCodec}.Encode(module.RoundTripMode(__expoArg0), runtime, __expoRuntimeContext)", source);
+    Assert.Contains($"{modeCodec}.DecodeArgument(arguments, 0, runtime, __expoRuntimeContext)", source);
+    Assert.Contains($"{modeCodec}.EncodeResult(module.RoundTripMode(__expoArg0), runtime, __expoRuntimeContext)", source);
     Assert.Contains("JavaScriptDictionaryCodec<double, NumberCodec<double>>.DecodeToDictionary(arguments.GetValue(0), runtime, __expoRuntimeContext)", source);
     Assert.Contains("JavaScriptDictionaryCodec<string, StringCodec>.Encode(module.Labels(), runtime, __expoRuntimeContext)", source);
   }
@@ -1256,10 +1256,10 @@ public sealed partial class ExpoModulesGeneratorTests
 
     Assert.DoesNotContain(result.Diagnostics, diagnostic => diagnostic.Severity == DiagnosticSeverity.Error);
     var source = Assert.Single(result.GeneratedSources).Text;
-    Assert.Contains("NumberEnumCodec<global::Expo.TestModules.ParameterMode>.Decode(arguments.GetValue(0), runtime, __expoRuntimeContext)", source);
-    Assert.Contains("NumberEnumCodec<global::Expo.TestModules.ParameterMode>.Encode(module.RoundTrip(__expoArg0), runtime, __expoRuntimeContext)", source);
-    Assert.Contains("NumberEnumCodec<global::Expo.TestModules.TypeMode>.Decode(arguments.GetValue(0), runtime, __expoRuntimeContext)", source);
-    Assert.Contains("NumberEnumCodec<global::Expo.TestModules.TypeMode>.Encode(module.RoundTripTypeMode(__expoArg0), runtime, __expoRuntimeContext)", source);
+    Assert.Contains("NumberEnumCodec<global::Expo.TestModules.ParameterMode>.DecodeArgument(arguments, 0, runtime, __expoRuntimeContext)", source);
+    Assert.Contains("NumberEnumCodec<global::Expo.TestModules.ParameterMode>.EncodeResult(module.RoundTrip(__expoArg0), runtime, __expoRuntimeContext)", source);
+    Assert.Contains("NumberEnumCodec<global::Expo.TestModules.TypeMode>.DecodeArgument(arguments, 0, runtime, __expoRuntimeContext)", source);
+    Assert.Contains("NumberEnumCodec<global::Expo.TestModules.TypeMode>.EncodeResult(module.RoundTripTypeMode(__expoArg0), runtime, __expoRuntimeContext)", source);
   }
 
   [Fact]
@@ -1302,13 +1302,15 @@ public sealed partial class ExpoModulesGeneratorTests
     Assert.Contains("return new global::Expo.TestModules.User(name, age);", source);
     Assert.Contains("return new global::Expo.TestModules.UserClass(name, age);", source);
     Assert.Contains("return new global::Expo.TestModules.UserStruct(name, age);", source);
-    Assert.Contains("StringCodec.Decode(nameValue, runtime, context)", source);
-    Assert.Contains("StringCodec.Encode(value.Name, runtime, context)", source);
-    Assert.Contains("obj.SetProperty(\"name\", name);", source);
-    Assert.Contains("obj.GetProperty(\"luckyNumber\")", source);
-    Assert.Contains("obj.SetProperty(\"luckyNumber\", luckyNumber);", source);
-    Assert.DoesNotContain("obj.GetProperty(\"Name\")", source);
-    Assert.DoesNotContain("obj.GetProperty(\"LuckyNumber\")", source);
+    Assert.Contains("JavaScriptRecordField(\"name\", StringCodec.FieldKind)", source);
+    Assert.Contains("JavaScriptRecordField(\"luckyNumber\", NullableCodec<int, NumberCodec<int>>.FieldKind)", source);
+    Assert.Contains("var name = StringCodec.DecodeArgument(__expoFields, 0, runtime, context);", source);
+    Assert.Contains("__expoWriter.Add(StringCodec.EncodeResult(value.Name, runtime, context));", source);
+    Assert.Contains("__expoWriter.Add(NullableCodec<int, NumberCodec<int>>.EncodeResult(value.LuckyNumber, runtime, context));", source);
+    Assert.DoesNotContain("JavaScriptRecordField(\"Name\"", source);
+    Assert.DoesNotContain("JavaScriptRecordField(\"LuckyNumber\"", source);
+    // Only an encode that can run JavaScript sets the earlier properties first.
+    Assert.DoesNotContain("__expoWriter.Flush();", source);
   }
 
   [Fact]
@@ -1344,13 +1346,17 @@ public sealed partial class ExpoModulesGeneratorTests
     var userCodec = RecordCodecName("User", "global::Expo.TestModules.User");
     Assert.Contains($"private readonly struct {addressCodec} : global::Expo.ModulesCore.Codecs.IJavaScriptCodec<global::Expo.TestModules.Address>", source);
     Assert.Contains($"private readonly struct {userCodec} : global::Expo.ModulesCore.Codecs.IJavaScriptCodec<global::Expo.TestModules.User>", source);
-    Assert.Contains($"var address = {addressCodec}.Decode(addressValue, runtime, context);", source);
+    Assert.Contains($"JavaScriptRecordField(\"address\", {Kind}.Value)", source);
+    Assert.Contains($"var address = {addressCodec}.Decode(__expoFields.GetValue(1), runtime, context);", source);
     var statusCodec = EnumCodecName("Status", "global::Expo.TestModules.Status");
-    Assert.Contains($"var status = {statusCodec}.Decode(statusValue, runtime, context);", source);
-    Assert.Contains($"using var address = {addressCodec}.Encode(value.Address, runtime, context);", source);
-    Assert.Contains($"using var status = {statusCodec}.Encode(value.Status, runtime, context);", source);
-    Assert.Contains("obj.SetProperty(\"address\", address);", source);
-    Assert.Contains("obj.SetProperty(\"status\", status);", source);
+    Assert.Contains($"var status = {statusCodec}.DecodeArgument(__expoFields, 2, runtime, context);", source);
+    // The encode of a nested record can run a setter, so the properties before it are set first.
+    var lines = source.ReplaceLineEndings("\n");
+    Assert.Contains(
+        $"        __expoWriter.Flush();\n        __expoWriter.Add(global::Expo.JSI.JavaScriptResult.FromValue({addressCodec}.Encode(value.Address, runtime, context)));\n",
+        lines);
+    Assert.Equal(1, CountOccurrences(lines, "__expoWriter.Flush();"));
+    Assert.Contains($"__expoWriter.Add({statusCodec}.EncodeResult(value.Status, runtime, context));", source);
     Assert.Contains("return new global::Expo.TestModules.User(name, address, status);", source);
   }
 
@@ -1556,7 +1562,7 @@ public sealed partial class ExpoModulesGeneratorTests
     Assert.Contains("? default(global::System.DateTimeOffset) :", source, StringComparison.Ordinal);
     Assert.Contains("? default(global::System.Memory<byte>) :", source, StringComparison.Ordinal);
     // A nullable value type keeps null, which is its default.
-    Assert.Contains("? null : NullableCodec<global::System.TimeSpan, TimeSpanCodec>.Decode(", source, StringComparison.Ordinal);
+    Assert.Contains("? null : NullableCodec<global::System.TimeSpan, TimeSpanCodec>.DecodeArgument(", source, StringComparison.Ordinal);
   }
 
   [Fact]
@@ -1659,7 +1665,7 @@ public sealed partial class ExpoModulesGeneratorTests
   // A defaulted field reads its property once and inlines the default for undefined in both
   // Decode overloads. No reflection reads the default at runtime.
   [Fact]
-  public void GeneratorEmitsDefaultedRecordFieldDecodeInBothOverloads()
+  public void GeneratorEmitsDefaultedRecordFieldDecode()
   {
     var result = GeneratorTestHost.Run(
         ModuleSource(
@@ -1671,25 +1677,26 @@ public sealed partial class ExpoModulesGeneratorTests
     Assert.Empty(GeneratorDiagnosticIds(result));
     AssertNoCompilerDiagnostics(result);
     var source = GeneratedText(result);
-    Assert.Equal(1, CountOccurrences(source, "using var countValue = obj.GetProperty(\"count\");"));
-    Assert.Equal(2, CountOccurrences(source, "var countValue = obj.GetProperty(\"count\");"));
+    // Undefined does not end the read, because the default needs no check of the value.
+    Assert.Contains($"JavaScriptRecordField(\"count\", NumberCodec<int>.FieldKind | {Kind}.AcceptsUndefined)", source, StringComparison.Ordinal);
+    Assert.Contains("JavaScriptRecordField(\"name\", StringCodec.FieldKind)", source, StringComparison.Ordinal);
+    Assert.Equal(1, CountOccurrences(source, "__expoFields = __expoReader.Read(1);"));
     Assert.Equal(
-        2,
+        1,
         CountOccurrences(
             source,
-            "var count = countValue.Kind == global::Expo.JSI.JavaScriptValueKind.Undefined ? 5 : NumberCodec<int>.Decode(countValue, runtime, context);"
+            "var count = __expoFields.IsUndefined(1) ? 5 : NumberCodec<int>.DecodeArgument(__expoFields, 1, runtime, context);"
         )
     );
     Assert.Equal(
-        2,
+        1,
         CountOccurrences(
             source,
-            "var label = labelValue.Kind == global::Expo.JSI.JavaScriptValueKind.Undefined ? \"x\" : NullableReferenceCodec<string, StringCodec>.Decode(labelValue, runtime, context);"
+            "var label = __expoFields.IsUndefined(2) ? \"x\" : NullableReferenceCodec<string, StringCodec>.DecodeArgument(__expoFields, 2, runtime, context);"
         )
     );
-    // Encode is unchanged and writes every field.
-    Assert.Contains("using var count = NumberCodec<int>.Encode(value.Count, runtime, context);", source, StringComparison.Ordinal);
-    Assert.Contains("obj.SetProperty(\"count\", count);", source, StringComparison.Ordinal);
+    // Encode ignores the default and writes every field.
+    Assert.Contains("__expoWriter.Add(NumberCodec<int>.EncodeResult(value.Count, runtime, context));", source, StringComparison.Ordinal);
     Assert.DoesNotContain("ExplicitDefaultValue", source, StringComparison.Ordinal);
     Assert.DoesNotContain("System.Reflection", source, StringComparison.Ordinal);
   }
@@ -1716,8 +1723,8 @@ public sealed partial class ExpoModulesGeneratorTests
     Assert.All(compilerDiagnostics, item => Assert.Equal("CS8625", item.Id));
     var source = GeneratedText(result);
     // The record field path and the method parameter path both forgive the null default.
-    Assert.Contains("nameValue.Kind == global::Expo.JSI.JavaScriptValueKind.Undefined ? null! :", source, StringComparison.Ordinal);
-    Assert.Contains("Kind == global::Expo.JSI.JavaScriptValueKind.Undefined ? null! : StringCodec.Decode(arguments.GetValue(0)", source, StringComparison.Ordinal);
+    Assert.Contains("__expoFields.IsUndefined(0) ? null! :", source, StringComparison.Ordinal);
+    Assert.Contains("arguments.IsUndefined(0) ? null! : StringCodec.DecodeArgument(arguments, 0", source, StringComparison.Ordinal);
   }
 
   [Fact]
@@ -1749,25 +1756,25 @@ public sealed partial class ExpoModulesGeneratorTests
     Assert.Empty(GeneratorDiagnosticIds(result));
     AssertNoCompilerDiagnostics(result);
     var source = GeneratedText(result);
-    Assert.Contains("modeValue.Kind == global::Expo.JSI.JavaScriptValueKind.Undefined ? (global::Expo.TestModules.Mode)(1) :", source, StringComparison.Ordinal);
-    Assert.Contains("delayValue.Kind == global::Expo.JSI.JavaScriptValueKind.Undefined ? default(global::System.TimeSpan) :", source, StringComparison.Ordinal);
-    Assert.Contains("fallbackValue.Kind == global::Expo.JSI.JavaScriptValueKind.Undefined ? (global::Expo.TestModules.Mode)(0) :", source, StringComparison.Ordinal);
+    Assert.Contains("__expoFields.IsUndefined(0) ? (global::Expo.TestModules.Mode)(1) :", source, StringComparison.Ordinal);
+    Assert.Contains("__expoFields.IsUndefined(1) ? default(global::System.TimeSpan) :", source, StringComparison.Ordinal);
+    Assert.Contains("__expoFields.IsUndefined(2) ? (global::Expo.TestModules.Mode)(0) :", source, StringComparison.Ordinal);
     Assert.Contains("? global::System.Double.NaN :", source, StringComparison.Ordinal);
     Assert.Contains("? global::System.Double.PositiveInfinity :", source, StringComparison.Ordinal);
     Assert.Contains("? -0.0 :", source, StringComparison.Ordinal);
     Assert.Contains("? (byte)(7) :", source, StringComparison.Ordinal);
     Assert.Contains("? \"q\\\"b\" :", source, StringComparison.Ordinal);
     // The leaf local is declared before the try and only assigned here.
-    Assert.Contains("data = dataValue.Kind == global::Expo.JSI.JavaScriptValueKind.Undefined ? null : ", source, StringComparison.Ordinal);
+    Assert.Contains("data = __expoFields.IsUndefined(8) ? null : ", source, StringComparison.Ordinal);
     Assert.Contains("? default(global::Expo.TestModules.Pair) :", source, StringComparison.Ordinal);
   }
-  private static string RequiredFieldCheck(string javaScriptName) =>
-      $"if ({javaScriptName}Value.Kind == global::Expo.JSI.JavaScriptValueKind.Undefined) throw new global::System.ArgumentException(\"Value for property '{javaScriptName}' is required, got undefined\");";
+  private static string RequiredFieldCheck(string javaScriptName, int index) =>
+      $"if (__expoFields.IsUndefined({index})) throw new global::System.ArgumentException(\"Value for property '{javaScriptName}' is required, got undefined\");";
 
-  // Required fields throw a named error before their codec runs, in both overloads. Fields that
-  // are optional by type keep today's text and get no check.
+  // Required fields throw a named error before their codec runs. Fields that are optional by type
+  // get no check.
   [Fact]
-  public void GeneratorEmitsRequiredRecordFieldCheckInBothOverloads()
+  public void GeneratorEmitsRequiredRecordFieldCheck()
   {
     var result = GeneratorTestHost.Run(
         ModuleSource(
@@ -1779,21 +1786,20 @@ public sealed partial class ExpoModulesGeneratorTests
     Assert.Empty(GeneratorDiagnosticIds(result));
     AssertNoCompilerDiagnostics(result);
     var source = GeneratedText(result);
-    Assert.Equal(2, CountOccurrences(source, RequiredFieldCheck("name")));
-    Assert.Equal(2, CountOccurrences(source, RequiredFieldCheck("buffer")));
-    Assert.Equal(0, CountOccurrences(source, RequiredFieldCheck("lucky")));
-    Assert.Equal(0, CountOccurrences(source, RequiredFieldCheck("extra")));
+    Assert.Equal(1, CountOccurrences(source, RequiredFieldCheck("name", 0)));
+    Assert.Equal(1, CountOccurrences(source, RequiredFieldCheck("buffer", 3)));
+    Assert.Equal(0, CountOccurrences(source, RequiredFieldCheck("lucky", 1)));
+    Assert.Equal(0, CountOccurrences(source, RequiredFieldCheck("extra", 2)));
     Assert.True(
-        source.IndexOf(RequiredFieldCheck("name"), StringComparison.Ordinal) <
-        source.IndexOf("var name = StringCodec.Decode(nameValue, runtime, context);", StringComparison.Ordinal)
+        source.IndexOf(RequiredFieldCheck("name", 0), StringComparison.Ordinal) <
+        source.IndexOf("var name = StringCodec.DecodeArgument(__expoFields, 0, runtime, context);", StringComparison.Ordinal)
     );
-    Assert.Contains("buffer = ArrayBufferCodec.Decode(bufferValue, runtime, context);", source, StringComparison.Ordinal);
+    Assert.Contains("buffer = ArrayBufferCodec.Decode(__expoFields.GetValue(3), runtime, context);", source, StringComparison.Ordinal);
     Assert.Contains(
-        "var lucky = NullableCodec<int, NumberCodec<int>>.Decode(obj.GetProperty(\"lucky\"), runtime, context);",
+        "var lucky = NullableCodec<int, NumberCodec<int>>.DecodeArgument(__expoFields, 1, runtime, context);",
         source,
         StringComparison.Ordinal
     );
-    Assert.DoesNotContain("StringCodec.Decode(obj.GetProperty(\"name\"), runtime, context)", source, StringComparison.Ordinal);
   }
 
   [Fact]
@@ -4535,11 +4541,11 @@ public sealed partial class ExpoModulesGeneratorTests
     AssertNoCompilerDiagnostics(result);
     var source = GeneratedText(result);
     Assert.Contains(
-        "NullableReferenceCodec<string, StringCodec>.Decode(arguments.GetValue(0), runtime, __expoRuntimeContext)",
+        "NullableReferenceCodec<string, StringCodec>.DecodeArgument(arguments, 0, runtime, __expoRuntimeContext)",
         source
     );
     Assert.Contains(
-        "NullableReferenceCodec<string, StringCodec>.Encode(module.EchoText(__expoArg0), runtime, __expoRuntimeContext)",
+        "NullableReferenceCodec<string, StringCodec>.EncodeResult(module.EchoText(__expoArg0), runtime, __expoRuntimeContext)",
         source
     );
     Assert.Contains("NullableReferenceCodec<global::System.Uri, UriCodec>", source);
@@ -4656,14 +4662,14 @@ public sealed partial class ExpoModulesGeneratorTests
     AssertNoCompilerDiagnostics(result);
     var source = GeneratedText(result);
     Assert.Contains(
-        "var nickname = NullableReferenceCodec<string, StringCodec>.Decode(obj.GetProperty(\"nickname\"), runtime, context)",
+        "var nickname = NullableReferenceCodec<string, StringCodec>.DecodeArgument(__expoFields, 1, runtime, context)",
         source
     );
     Assert.Contains(
-        "var tags = NullableReadOnlyListCodec<string, StringCodec>.Decode(obj.GetProperty(\"tags\"), runtime, context)",
+        "var tags = NullableReadOnlyListCodec<string, StringCodec>.Decode(__expoFields.GetValue(2), runtime, context)",
         source
     );
-    Assert.Contains("var name = StringCodec.Decode(nameValue, runtime, context)", source);
+    Assert.Contains("var name = StringCodec.DecodeArgument(__expoFields, 0, runtime, context)", source);
   }
 
   [Fact]
@@ -4704,7 +4710,7 @@ public sealed partial class ExpoModulesGeneratorTests
     AssertNoCompilerDiagnostics(result);
     var source = GeneratedText(result);
     Assert.Contains(
-        "NullableReferenceCodec<string, StringCodec>.Encode(module.Sync(), runtime, __expoRuntimeContext)",
+        "NullableReferenceCodec<string, StringCodec>.EncodeResult(module.Sync(), runtime, __expoRuntimeContext)",
         source
     );
     Assert.Contains(
@@ -4712,16 +4718,16 @@ public sealed partial class ExpoModulesGeneratorTests
         source
     );
     Assert.Contains(
-        "arguments.GetValue(0).Kind == global::Expo.JSI.JavaScriptValueKind.Undefined ? \"fallback\" : " +
-        "NullableReferenceCodec<string, StringCodec>.Decode(arguments.GetValue(0), runtime, __expoRuntimeContext)",
+        "arguments.IsUndefined(0) ? \"fallback\" : " +
+        "NullableReferenceCodec<string, StringCodec>.DecodeArgument(arguments, 0, runtime, __expoRuntimeContext)",
         source
     );
     Assert.Contains(
-        "NullableReferenceCodec<string, StringCodec>.Encode(module.Text, runtime, __expoRuntimeContext)",
+        "NullableReferenceCodec<string, StringCodec>.EncodeResult(module.Text, runtime, __expoRuntimeContext)",
         source
     );
     Assert.Contains(
-        "__expoValue = NullableReferenceCodec<string, StringCodec>.Decode(arguments.GetValue(0), runtime, __expoRuntimeContext)",
+        "__expoValue = NullableReferenceCodec<string, StringCodec>.DecodeArgument(arguments, 0, runtime, __expoRuntimeContext)",
         source
     );
     Assert.Contains(
@@ -4734,11 +4740,11 @@ public sealed partial class ExpoModulesGeneratorTests
         source
     );
     Assert.Contains(
-        "NullableReferenceCodec<string, StringCodec>.Encode(module.Read(__expoArg0), runtime, __expoRuntimeContext)",
+        "NullableReferenceCodec<string, StringCodec>.EncodeResult(module.Read(__expoArg0), runtime, __expoRuntimeContext)",
         source
     );
     Assert.Contains(
-        "NullableReferenceCodec<string, StringCodec>.Encode(module.Label, runtime, __expoRuntimeContext)",
+        "NullableReferenceCodec<string, StringCodec>.EncodeResult(module.Label, runtime, __expoRuntimeContext)",
         source
     );
   }
@@ -4766,7 +4772,7 @@ public sealed partial class ExpoModulesGeneratorTests
     var annotatedSource = GeneratedText(annotated);
     // A non-nullable reference keeps the strict codec, so JavaScript null still fails at decode
     // time instead of reaching authored code.
-    Assert.Contains("StringCodec.Decode(arguments.GetValue(0), runtime, __expoRuntimeContext)", annotatedSource);
+    Assert.Contains("StringCodec.DecodeArgument(arguments, 0, runtime, __expoRuntimeContext)", annotatedSource);
     Assert.DoesNotContain("NullableReferenceCodec<string", annotatedSource);
     Assert.Contains("NullableCodec<int, NumberCodec<int>>", annotatedSource);
     Assert.DoesNotContain("NullableReferenceCodec<int", annotatedSource);
@@ -4788,7 +4794,7 @@ public sealed partial class ExpoModulesGeneratorTests
 
     AssertNoCompilerDiagnostics(oblivious);
     var obliviousSource = GeneratedText(oblivious);
-    Assert.Contains("StringCodec.Decode(arguments.GetValue(0), runtime, __expoRuntimeContext)", obliviousSource);
+    Assert.Contains("StringCodec.DecodeArgument(arguments, 0, runtime, __expoRuntimeContext)", obliviousSource);
     Assert.DoesNotContain("NullableReferenceCodec", obliviousSource);
   }
 
@@ -5515,7 +5521,7 @@ public sealed partial class ExpoModulesGeneratorTests
     var factoryStart = normalized.IndexOf("SharedObject ConstructSharedObject_", StringComparison.Ordinal);
     Assert.True(factoryStart >= 0);
     var factory = normalized[factoryStart..normalized.IndexOf("\n  }\n", factoryStart, StringComparison.Ordinal)];
-    var memberStart = normalized.IndexOf("JavaScriptValue InvokeSharedObject_", StringComparison.Ordinal);
+    var memberStart = normalized.IndexOf("JavaScriptResult InvokeSharedObject_", StringComparison.Ordinal);
     Assert.True(memberStart >= 0);
     var member = normalized[memberStart..normalized.IndexOf("\n  }\n", memberStart, StringComparison.Ordinal)];
     Assert.Equal(1, CountOccurrences(factory, "CodecRelease.ThrowIfFailed("));
@@ -5567,9 +5573,9 @@ public sealed partial class ExpoModulesGeneratorTests
       Assert.True(declaration < firstTry);
       var outerCatch = body.IndexOf("catch (global::System.Exception exception)", StringComparison.Ordinal);
       var outerRelease = body.IndexOf("(__expoArg0, ref __expoReleaseFailures);", outerCatch, StringComparison.Ordinal);
-      var rejected = body.IndexOf("return GeneratedFunction.CreateRejectedPromise(jsRuntime, exception);", StringComparison.Ordinal);
+      var rejected = body.IndexOf("return global::Expo.JSI.JavaScriptResult.FromValue(GeneratedFunction.CreateRejectedPromise(jsRuntime, exception));", StringComparison.Ordinal);
       Assert.True(outerCatch >= 0 && outerRelease > outerCatch && outerRelease < rejected);
-      var asValue = body.IndexOf("return __expoPromiseValue.AsValue();", StringComparison.Ordinal);
+      var asValue = body.IndexOf("return global::Expo.JSI.JavaScriptResult.FromValue(__expoPromiseValue.AsValue());", StringComparison.Ordinal);
       Assert.True(asValue > rejected);
       // The lambda calls the method inside the try whose finally or catch releases the argument.
       var lambdaTry = body.IndexOf("            try", lambda, StringComparison.Ordinal);
@@ -5618,7 +5624,7 @@ public sealed partial class ExpoModulesGeneratorTests
     var outerCatch = body.IndexOf("catch (global::System.Exception exception)", StringComparison.Ordinal);
     Assert.True(create >= 0 && create < factory && factory < outerCatch);
     // A throw before the task still rejects through CreateRejectedPromise, never synchronously.
-    Assert.Contains("return GeneratedFunction.CreateRejectedPromise(jsRuntime, exception);", body);
+    Assert.Contains("return global::Expo.JSI.JavaScriptResult.FromValue(GeneratedFunction.CreateRejectedPromise(jsRuntime, exception));", body);
   }
 
   // A generated record codec passes the context it receives to each field codec. A record field
@@ -5649,8 +5655,10 @@ public sealed partial class ExpoModulesGeneratorTests
     var source = Assert.Single(result.GeneratedSources).Text.ReplaceLineEndings("\n");
     var codecStart = source.IndexOf("private readonly struct RequestCodec_", StringComparison.Ordinal);
     var codec = source[codecStart..source.IndexOf("\n  }\n", codecStart, StringComparison.Ordinal)];
-    var fieldCalls = CountOccurrences(codec, "StringCodec.") + CountOccurrences(codec, "NumberCodec<int>.");
-    Assert.Equal(6, fieldCalls);
+    var fieldCalls = CountOccurrences(codec, "Codec.DecodeArgument(") + CountOccurrences(codec, "Codec<int>.DecodeArgument(") +
+        CountOccurrences(codec, "Codec.EncodeResult(") + CountOccurrences(codec, "Codec<int>.EncodeResult(");
+    Assert.Equal(4, fieldCalls);
+    Assert.Contains("runtime.Execute(__expoRuntime => Decode(value.Ref, __expoRuntime, context));", codec, StringComparison.Ordinal);
     Assert.Equal(fieldCalls, CountOccurrences(codec, ", runtime, context)"));
     Assert.Equal(3, CountOccurrences(codec, "global::Expo.ModulesCore.DotnetRuntimeContext context)"));
   }
@@ -5667,7 +5675,7 @@ public sealed partial class ExpoModulesGeneratorTests
     var body = HostFunctionBody(GeneratedText(result), "Rejects_add_HostFunction");
     Assert.Equal(1, CountOccurrences(body, "GeneratedFunction.CurrentRuntimeContext"));
     Assert.Contains("var __expoRuntimeContext = GeneratedFunction.CurrentRuntimeContext;", body);
-    var codecCalls = CountOccurrences(body, ".Decode(") + CountOccurrences(body, ".Encode(");
+    var codecCalls = CountOccurrences(body, ".DecodeArgument(") + CountOccurrences(body, ".EncodeResult(");
     Assert.Equal(3, codecCalls);
     Assert.Equal(codecCalls, CountOccurrences(body, ", __expoRuntimeContext)"));
   }
@@ -5832,10 +5840,10 @@ public sealed partial class ExpoModulesGeneratorTests
     Assert.Equal(1, CountOccurrences(release, "CodecRelease.Release<"));
     Assert.DoesNotContain("value.Label", release, StringComparison.Ordinal);
     // Decode and Encode call the ordinary codecs of both fields.
-    Assert.Contains("buffer = ArrayBufferCodec.Decode(bufferValue, runtime, context);", source, StringComparison.Ordinal);
-    Assert.Contains("var label = StringCodec.Decode(labelValue, runtime, context);", source, StringComparison.Ordinal);
-    Assert.Contains("using var buffer = ArrayBufferCodec.Encode(value.Buffer, runtime, context);", source, StringComparison.Ordinal);
-    Assert.Contains("using var label = StringCodec.Encode(value.Label, runtime, context);", source, StringComparison.Ordinal);
+    Assert.Contains("buffer = ArrayBufferCodec.Decode(__expoFields.GetValue(0), runtime, context);", source, StringComparison.Ordinal);
+    Assert.Contains("var label = StringCodec.DecodeArgument(__expoFields, 1, runtime, context);", source, StringComparison.Ordinal);
+    Assert.Contains("FromValue(ArrayBufferCodec.Encode(value.Buffer, runtime, context))", source, StringComparison.Ordinal);
+    Assert.Contains("StringCodec.EncodeResult(value.Label, runtime, context)", source, StringComparison.Ordinal);
   }
 
   [Theory]
@@ -5990,9 +5998,9 @@ public sealed partial class ExpoModulesGeneratorTests
 
   [Theory]
   [InlineData("[JS] public int M(ArrayBuffer? value) => 0;", "__expoArg0 = arguments.Count <= 0 ? default : " + Nabc + ".Decode(arguments.GetValue(0), runtime, __expoRuntimeContext);")]
-  [InlineData("[JS] public int M(ArrayBuffer? value = null) => 0;", "__expoArg0 = arguments.Count <= 0 || arguments.GetValue(0).Kind == global::Expo.JSI.JavaScriptValueKind.Undefined ? null : " + Nabc + ".Decode(arguments.GetValue(0), runtime, __expoRuntimeContext);")]
+  [InlineData("[JS] public int M(ArrayBuffer? value = null) => 0;", "__expoArg0 = arguments.Count <= 0 || arguments.IsUndefined(0) ? null : " + Nabc + ".Decode(arguments.GetValue(0), runtime, __expoRuntimeContext);")]
   [InlineData("[JS] public ArrayBuffer? M() => null;", NabcRelease + "__expoResult, ref __expoReleaseFailures);")]
-  [InlineData("[JS] public ArrayBuffer? M(ArrayBuffer? value) => value;", "return " + Nabc + ".Encode(__expoResult, runtime, __expoRuntimeContext);")]
+  [InlineData("[JS] public ArrayBuffer? M(ArrayBuffer? value) => value;", "return global::Expo.JSI.JavaScriptResult.FromValue(" + Nabc + ".Encode(__expoResult, runtime, __expoRuntimeContext));")]
   [InlineData("[JS] public Task<int> M(ArrayBuffer? value) => Task.FromResult(0);", NabcRelease + "__expoArg0, ref __expoReleaseFailures);")]
   [InlineData("[JS] public Task<ArrayBuffer?> M() => Task.FromResult<ArrayBuffer?>(null);", "StrongBox<(global::Expo.ModulesCore.ArrayBuffer?, global::Expo.ModulesCore.DotnetRuntimeContext)>((__expoResult, __expoRuntimeContext))")]
   public void GeneratorAcceptsNullableArrayBufferParametersAndReturns(string member, string expectedFragment)
@@ -6008,7 +6016,7 @@ public sealed partial class ExpoModulesGeneratorTests
 
   [Theory]
   [InlineData("[JS] public ArrayBuffer? Buffer { get; set; }", "__expoValue = " + Nabc + ".Decode(arguments.GetValue(0), runtime, __expoRuntimeContext);")]
-  [InlineData("[JS] public ArrayBuffer? Buffer => null;", "return " + Nabc + ".Encode(__expoResult, runtime, __expoRuntimeContext);")]
+  [InlineData("[JS] public ArrayBuffer? Buffer => null;", "return global::Expo.JSI.JavaScriptResult.FromValue(" + Nabc + ".Encode(__expoResult, runtime, __expoRuntimeContext));")]
   public void GeneratorAcceptsNullableArrayBufferProperties(string member, string expectedFragment)
   {
     var result = GeneratorTestHost.Run(ModuleSource(string.Empty, member));
@@ -6021,7 +6029,7 @@ public sealed partial class ExpoModulesGeneratorTests
   }
 
   [Theory]
-  [InlineData("public sealed record Holder(ArrayBuffer? Buffer);", "[JS] public Holder M(Holder holder) => holder;", Nabc + ".Decode(obj.GetProperty(\"buffer\"), runtime, context);")]
+  [InlineData("public sealed record Holder(ArrayBuffer? Buffer);", "[JS] public Holder M(Holder holder) => holder;", Nabc + ".DecodeArgument(__expoFields, 0, runtime, context);")]
   [InlineData("public sealed record Holder(ArrayBuffer? Buffer);", "[JS] public Holder M(Holder holder) => holder;", NabcRelease + "value.Buffer, ref __expoReleaseFailures);")]
   [InlineData("public readonly record struct Slot(ArrayBuffer? Buffer);", "[JS] public int M(Slot? slot) => 0;", "CodecRelease.Release<global::Expo.TestModules.Slot?, NullableCodec<global::Expo.TestModules.Slot, ")]
   [InlineData("", "[JS] public int M(IReadOnlyList<ArrayBuffer?> values) => 0;", "JavaScriptArrayCodec<global::Expo.ModulesCore.ArrayBuffer?, " + Nabc + ">.DecodeToArray(arguments.GetValue(0), runtime, __expoRuntimeContext)")]
@@ -6071,16 +6079,16 @@ public sealed partial class ExpoModulesGeneratorTests
   [InlineData("", "[JS] public int M(Uint8Array value) => 0;", "__expoArg0 = Uint8ArrayCodec.Decode(arguments.GetValue(0), runtime, __expoRuntimeContext);")]
   [InlineData("", "[JS] public Task<int> M(Uint8Array value) => Task.FromResult(0);", "__expoArg0 = Uint8ArrayCodec.Decode(arguments.GetValue(0), jsRuntime, __expoRuntimeContext);")]
   [InlineData("", "[JS] public Uint8Array M() => Uint8Array.Allocate(1);", U8Release + "__expoResult, ref __expoReleaseFailures);")]
-  [InlineData("", "[JS] public Uint8Array M(Uint8Array value) => value;", "return Uint8ArrayCodec.Encode(__expoResult, runtime, __expoRuntimeContext);")]
+  [InlineData("", "[JS] public Uint8Array M(Uint8Array value) => value;", "return global::Expo.JSI.JavaScriptResult.FromValue(Uint8ArrayCodec.Encode(__expoResult, runtime, __expoRuntimeContext));")]
   [InlineData("", "[JS] public Task<Uint8Array> M(Uint8Array value) => Task.FromResult(value);", "StrongBox<(" + U8 + ", global::Expo.ModulesCore.DotnetRuntimeContext, " + U8 + ")>((__expoResult, __expoRuntimeContext, __expoArg0))")]
   [InlineData("", "[JS] public Uint8Array Bytes { get; set; } = null!;", "__expoValue = Uint8ArrayCodec.Decode(arguments.GetValue(0), runtime, __expoRuntimeContext);")]
   [InlineData("", "[JS] public Uint8Array Bytes { get; set; } = null!;", U8Release + "__expoResult, ref __expoReleaseFailures);")]
   [InlineData("", "[JS] public int M(IReadOnlyList<Uint8Array> values) => 0;", "JavaScriptArrayCodec<" + U8 + ", Uint8ArrayCodec>.DecodeToArray(arguments.GetValue(0), runtime, __expoRuntimeContext)")]
   [InlineData("", "[JS] public int M(Dictionary<string, Uint8Array> values) => 0;", "JavaScriptDictionaryCodec<" + U8 + ", Uint8ArrayCodec>.DecodeToDictionary(")]
   [InlineData("", "[JS] public IReadOnlyDictionary<string, Uint8Array> M() => new Dictionary<string, Uint8Array>();", "CodecRelease.Release<global::System.Collections.Generic.IReadOnlyDictionary<string, " + U8 + ">, JavaScriptDictionaryCodec<" + U8 + ", Uint8ArrayCodec>>(__expoResult, ref __expoReleaseFailures);")]
-  [InlineData("public sealed record Holder(Uint8Array Bytes, string Label);", "[JS] public Holder M(Holder holder) => holder;", "bytes = Uint8ArrayCodec.Decode(bytesValue, runtime, context);")]
+  [InlineData("public sealed record Holder(Uint8Array Bytes, string Label);", "[JS] public Holder M(Holder holder) => holder;", "bytes = Uint8ArrayCodec.Decode(__expoFields.GetValue(0), runtime, context);")]
   [InlineData("public sealed record Holder(Uint8Array Bytes, string Label);", "[JS] public Holder M(Holder holder) => holder;", U8Release + "value.Bytes, ref __expoReleaseFailures);")]
-  [InlineData("public sealed record Holder(Uint8Array Bytes, string Label);", "[JS] public Holder M(Holder holder) => holder;", "using var bytes = Uint8ArrayCodec.Encode(value.Bytes, runtime, context);")]
+  [InlineData("public sealed record Holder(Uint8Array Bytes, string Label);", "[JS] public Holder M(Holder holder) => holder;", "FromValue(Uint8ArrayCodec.Encode(value.Bytes, runtime, context))")]
   public void GeneratorAcceptsUint8ArrayAtArrayBufferPositions(
       string declarations,
       string member,
@@ -6098,13 +6106,13 @@ public sealed partial class ExpoModulesGeneratorTests
 
   [Theory]
   [InlineData("", "[JS] public int M(Uint8Array? value) => 0;", "__expoArg0 = arguments.Count <= 0 ? default : " + Nu8c + ".Decode(arguments.GetValue(0), runtime, __expoRuntimeContext);")]
-  [InlineData("", "[JS] public int M(Uint8Array? value = null) => 0;", "__expoArg0 = arguments.Count <= 0 || arguments.GetValue(0).Kind == global::Expo.JSI.JavaScriptValueKind.Undefined ? null : " + Nu8c + ".Decode(arguments.GetValue(0), runtime, __expoRuntimeContext);")]
+  [InlineData("", "[JS] public int M(Uint8Array? value = null) => 0;", "__expoArg0 = arguments.Count <= 0 || arguments.IsUndefined(0) ? null : " + Nu8c + ".Decode(arguments.GetValue(0), runtime, __expoRuntimeContext);")]
   [InlineData("", "[JS] public Uint8Array? M() => null;", Nu8cRelease + "__expoResult, ref __expoReleaseFailures);")]
-  [InlineData("", "[JS] public Uint8Array? M(Uint8Array? value) => value;", "return " + Nu8c + ".Encode(__expoResult, runtime, __expoRuntimeContext);")]
+  [InlineData("", "[JS] public Uint8Array? M(Uint8Array? value) => value;", "return global::Expo.JSI.JavaScriptResult.FromValue(" + Nu8c + ".Encode(__expoResult, runtime, __expoRuntimeContext));")]
   [InlineData("", "[JS] public Task<Uint8Array?> M() => Task.FromResult<Uint8Array?>(null);", "StrongBox<(" + U8 + "?, global::Expo.ModulesCore.DotnetRuntimeContext)>((__expoResult, __expoRuntimeContext))")]
   [InlineData("", "[JS] public Uint8Array? Bytes { get; set; }", "__expoValue = " + Nu8c + ".Decode(arguments.GetValue(0), runtime, __expoRuntimeContext);")]
   [InlineData("", "[JS] public int M(IReadOnlyList<Uint8Array?> values) => 0;", "JavaScriptArrayCodec<" + U8 + "?, " + Nu8c + ">.DecodeToArray(arguments.GetValue(0), runtime, __expoRuntimeContext)")]
-  [InlineData("public sealed record Holder(Uint8Array? Bytes);", "[JS] public Holder M(Holder holder) => holder;", Nu8c + ".Decode(obj.GetProperty(\"bytes\"), runtime, context);")]
+  [InlineData("public sealed record Holder(Uint8Array? Bytes);", "[JS] public Holder M(Holder holder) => holder;", Nu8c + ".DecodeArgument(__expoFields, 0, runtime, context);")]
   public void GeneratorAcceptsNullableUint8Array(
       string declarations,
       string member,
@@ -6187,7 +6195,7 @@ public sealed partial class ExpoModulesGeneratorTests
   private const string Nc1 = "NullableJavaScriptCallbackCodec<int, NumberCodec<int>>";
   private const string Nc2 = "NullableJavaScriptCallbackCodec<global::System.ValueTuple<string>, ValueTupleCodec<string, StringCodec>, string, StringCodec>";
   private const string NullableCallbackDefaultPrefix =
-      "var __expoArg0 = arguments.Count <= 0 || arguments.GetValue(0).Kind == global::Expo.JSI.JavaScriptValueKind.Undefined ? null : ";
+      "var __expoArg0 = arguments.Count <= 0 || arguments.IsUndefined(0) ? null : ";
 
   [Theory]
   [InlineData("[JS] public int M(JavaScriptCallback<int>? callback) => 0;", "var __expoArg0 = arguments.Count <= 0 ? default : " + Nc1 + ".Decode(arguments.GetValue(0), runtime, __expoRuntimeContext);")]
@@ -6215,7 +6223,7 @@ public sealed partial class ExpoModulesGeneratorTests
   [InlineData("[JS] public Entry(JavaScriptCallback<ValueTuple<string>, string>? callback = null) { }", "arguments.Length <= 0 || arguments.GetValue(0).Kind == global::Expo.JSI.JavaScriptValueKind.Undefined ? null : " + Nc2 + ".Decode(arguments.GetValue(0), runtime, __expoRuntimeContext)", "ConstructSharedObject_")]
   [InlineData("[JS] public int Run(JavaScriptCallback<int>? callback) => 0;", "var __expoArg0 = arguments.Count <= 0 ? default : " + Nc1 + ".Decode(arguments.GetValue(0), runtime, __expoRuntimeContext);", null)]
   [InlineData("[JS] public Task<string> RunAsync(JavaScriptCallback<ValueTuple<string>, string>? callback) => Task.FromResult(\"\");", "var __expoArg0 = arguments.Count <= 0 ? default : " + Nc2 + ".Decode(arguments.GetValue(0), jsRuntime, __expoRuntimeContext);", null)]
-  [InlineData("[JS] public int Run(JavaScriptCallback<int>? callback = null) => 0;", "arguments.Count <= 0 || arguments.GetValue(0).Kind == global::Expo.JSI.JavaScriptValueKind.Undefined ? null : " + Nc1 + ".Decode(arguments.GetValue(0), runtime, __expoRuntimeContext)", null)]
+  [InlineData("[JS] public int Run(JavaScriptCallback<int>? callback = null) => 0;", "arguments.Count <= 0 || arguments.IsUndefined(0) ? null : " + Nc1 + ".Decode(arguments.GetValue(0), runtime, __expoRuntimeContext)", null)]
   public void GeneratorAcceptsNullableCallbackParametersOnSharedObjects(
       string member,
       string expectedFragment,
@@ -6301,16 +6309,16 @@ public sealed partial class ExpoModulesGeneratorTests
   private const string NullableSharedObjectEncodeAsyncContext = "var __expoRuntimeContext = GeneratedFunction.CurrentRuntimeContext;";
   private const string NullableSharedObjectEncodeAsyncResult = "return $C.Encode(__expoState.Value.Item1, runtime, __expoState.Value.Item2);";
   private const string NullableSharedObjectPropertySetter = "var __expoValue = $C.Decode(arguments.GetValue(0), runtime, __expoRuntimeContext);";
-  private const string NullableSharedObjectOptionalArgDecodeCount = "var __expoArg0 = arguments.Count <= 0 || arguments.GetValue(0).Kind == global::Expo.JSI.JavaScriptValueKind.Undefined ? null : $C.Decode(arguments.GetValue(0), runtime, __expoRuntimeContext);";
+  private const string NullableSharedObjectOptionalArgDecodeCount = "var __expoArg0 = arguments.Count <= 0 || arguments.IsUndefined(0) ? null : $C.Decode(arguments.GetValue(0), runtime, __expoRuntimeContext);";
   private const string NullableSharedObjectOptionalArgDecodeLength = "var __expoArg0 = arguments.Length <= 0 || arguments.GetValue(0).Kind == global::Expo.JSI.JavaScriptValueKind.Undefined ? null : $C.Decode(arguments.GetValue(0), runtime, __expoRuntimeContext);";
 
   [Theory]
   [InlineData("[JS] public int M($T? value) => 0;", new[] { NullableSharedObjectArgDecode })]
   [InlineData("[JS] public int M($T? value = null) => 0;", new[] { NullableSharedObjectOptionalArgDecodeCount })]
-  [InlineData("[JS] public $T? M($T? value) => value;", new[] { NullableSharedObjectArgDecode, "return $C.Encode(module.M(__expoArg0), runtime, __expoRuntimeContext);" })]
+  [InlineData("[JS] public $T? M($T? value) => value;", new[] { NullableSharedObjectArgDecode, "return global::Expo.JSI.JavaScriptResult.FromValue($C.Encode(module.M(__expoArg0), runtime, __expoRuntimeContext));" })]
   [InlineData("[JS] public Task<$T?> M($T? value) => Task.FromResult(value);", new[] { NullableSharedObjectArgDecodeAsync, NullableSharedObjectEncodeAsyncContext, NullableSharedObjectEncodeAsyncResult })]
-  [InlineData("[JS] public $T? Value { get; set; }", new[] { "return $C.Encode(module.Value, runtime, __expoRuntimeContext);", NullableSharedObjectPropertySetter })]
-  [InlineData("[JS] public $T? Current => null;", new[] { "return $C.Encode(module.Current, runtime, __expoRuntimeContext);" })]
+  [InlineData("[JS] public $T? Value { get; set; }", new[] { "return global::Expo.JSI.JavaScriptResult.FromValue($C.Encode(module.Value, runtime, __expoRuntimeContext));", NullableSharedObjectPropertySetter })]
+  [InlineData("[JS] public $T? Current => null;", new[] { "return global::Expo.JSI.JavaScriptResult.FromValue($C.Encode(module.Current, runtime, __expoRuntimeContext));" })]
   public void GeneratorAcceptsNullableConcreteSharedObjects(string member, string[] fragments)
   {
     foreach (var type in new[] { "Entry", "Handle" })
@@ -6330,9 +6338,9 @@ public sealed partial class ExpoModulesGeneratorTests
   [InlineData("[JS] public Entry($T? source) { }", new[] { NullableSharedObjectArgDecodeLength, "ConstructSharedObject_" })]
   [InlineData("[JS] public Entry($T? source = null) { }", new[] { NullableSharedObjectOptionalArgDecodeLength })]
   [InlineData("[JS] public int Take($T? value) => 0;", new[] { NullableSharedObjectArgDecode })]
-  [InlineData("[JS] public $T? Give() => null;", new[] { "return $C.Encode(module.Give(), runtime, __expoRuntimeContext);" })]
+  [InlineData("[JS] public $T? Give() => null;", new[] { "return global::Expo.JSI.JavaScriptResult.FromValue($C.Encode(module.Give(), runtime, __expoRuntimeContext));" })]
   [InlineData("[JS] public Task<$T?> GiveAsync() => Task.FromResult<$T?>(null);", new[] { NullableSharedObjectEncodeAsyncContext, NullableSharedObjectEncodeAsyncResult })]
-  [InlineData("[JS] public $T? Related { get; set; }", new[] { "return $C.Encode(module.Related, runtime, __expoRuntimeContext);", NullableSharedObjectPropertySetter })]
+  [InlineData("[JS] public $T? Related { get; set; }", new[] { "return global::Expo.JSI.JavaScriptResult.FromValue($C.Encode(module.Related, runtime, __expoRuntimeContext));", NullableSharedObjectPropertySetter })]
   public void GeneratorAcceptsNullableConcreteSharedObjectsOnSharedObjects(string member, string[] fragments)
   {
     foreach (var type in new[] { "Entry", "Handle" })
@@ -6760,7 +6768,7 @@ public sealed partial class ExpoModulesGeneratorTests
   private static string HostFunctionBody(string source, string hostFunctionName)
   {
     var normalized = source.Replace("\r\n", "\n", StringComparison.Ordinal);
-    var start = normalized.IndexOf($"JavaScriptValue {hostFunctionName}(", StringComparison.Ordinal);
+    var start = normalized.IndexOf($"JavaScriptResult {hostFunctionName}(", StringComparison.Ordinal);
     Assert.True(start >= 0);
     var end = normalized.IndexOf("\n  private static ", start, StringComparison.Ordinal);
     return end < 0 ? normalized[start..] : normalized[start..end];

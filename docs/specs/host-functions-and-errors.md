@@ -23,6 +23,69 @@ functions through native JSI.
 - **THEN** managed code SHALL receive a `JavaScriptRuntime`, scoped `this`
   value, `JavaScriptArguments`, and callback state
 
+### Requirement: One Host Function Entry With An Optional Signature
+
+`JavaScriptRuntime.CreateHostFunction` SHALL have an overload that takes an
+optional signature, `JavaScriptSlotKind[]?`, and a `JavaScriptTypedHostFunction`
+callback, which returns a `JavaScriptResult`. Each other overload SHALL create its
+function through it, with no signature. The ABI form is in `### Requirement: Host
+Function Calls Pass Slots` (`runtime-and-abi.md`).
+
+`JavaScriptArguments` SHALL read an argument with `GetBool`, `GetDouble`,
+`GetString`, `IsUndefined`, `IsNullish`, and `GetValue`. For the same argument,
+each reader SHALL give the same result or the same exception with each signature
+and without one. So a signature changes the cost of a read and not its meaning.
+`GetValue` SHALL work for each argument; for a plain slot it creates the value.
+
+`Count` SHALL be the number of arguments that JavaScript passed. With a
+signature, an argument after the last declared parameter cannot be read, and the
+read SHALL fail like the read of a missing argument.
+
+`JavaScriptResult` SHALL carry `undefined`, `null`, a boolean, a number, or a
+string without a `JavaScriptValue` object, or an owned `JavaScriptValue`, whose
+ownership passes to the bridge.
+
+#### Scenario: A plain argument is read
+- **GIVEN** a function with the signature `String`, `Number`
+- **WHEN** JavaScript passes a string and a number
+- **THEN** `GetString(0)` and `GetDouble(1)` SHALL return them with no ABI call
+
+#### Scenario: An argument has the wrong type
+- **GIVEN** a function with the signature `Number`
+- **WHEN** JavaScript passes `'text'` and the callback calls `GetDouble(0)`
+- **THEN** the exception SHALL be the one that a function without a signature gives
+
+#### Scenario: A plain argument outlives the call
+- **GIVEN** a function with the signature `String`
+- **WHEN** the callback calls `GetValue(0).Retain()`
+- **THEN** the retained value SHALL stay usable after the call
+
+### Requirement: Calls After The Runtime Ended
+
+After the end of the runtime, a call of a host function with a signature SHALL
+throw a JavaScript `Error` with the message `System.InvalidOperationException:
+Native JSI error 2: Runtime connector is invalid.`, and its callback SHALL NOT
+run. When the runtime ends during the call, a result that is not a `VALUE` SHALL
+become the same error.
+
+A plain call can use no ABI entry, and an ABI entry is what fails after the end.
+Without this check in the bridge, such a call would run module code for a runtime
+that no longer exists.
+
+The callback of a function without a signature SHALL run also after the end, and
+each ABI entry that it uses SHALL fail.
+
+#### Scenario: The runtime ended before the call
+- **GIVEN** a host function with a signature and a runtime that is prepared for
+  invalidation
+- **WHEN** JavaScript calls the function
+- **THEN** JavaScript SHALL get the error, and the callback SHALL NOT run
+
+#### Scenario: The runtime ends during the call
+- **GIVEN** a callback that returns a number or a string
+- **WHEN** the runtime is prepared for invalidation before the callback returns
+- **THEN** JavaScript SHALL get the error
+
 ### Requirement: Callback Context Lifetime
 
 Managed callback state SHALL be rooted while native owns the host function or
@@ -31,9 +94,19 @@ host object, and released exactly once when native destroys it.
 Each callback context SHALL be rooted in an active-context registry behind a
 nonzero opaque token. Terminal release SHALL atomically remove the registry
 entry before cleanup, so repeated or concurrent release attempts are safe
-no-ops. A token SHALL NOT be a `GCHandle` value, because the runtime reuses the
+no-ops. A release can come late, on any thread, and also after a failed
+creation. A token SHALL NOT be a `GCHandle` value, because the runtime reuses the
 slot of a freed handle, and a second release would then free the handle of an
 unrelated object.
+
+A token SHALL hold the index of a registry slot and the generation of that slot,
+so a lookup needs no hash and no lock. A slot SHALL hold one reference to an
+immutable pair of the token and the context. A reader SHALL read that reference
+once and compare the whole token, so it can never pair a token with the context
+of another one. No two contexts of a process SHALL have the same token. A slot
+whose generations are used up SHALL NOT be used again. In a 32-bit process a
+token has 20 bits for the index and 12 bits for the generation, and an attempt to
+add a context when no token is left SHALL throw.
 
 When creation fails, managed code SHALL always run the terminal release. Native
 code releases the context itself when the failure occurs after it took
@@ -70,6 +143,29 @@ ownership, and managed code cannot see which case occurred.
 - **THEN** exactly one attempt SHALL remove and clean up the active context
 - **AND** every later attempt SHALL be a safe no-op
 
+#### Scenario: Another context took the slot
+- **GIVEN** a released token whose slot now has another context
+- **WHEN** a callback or a release uses the released token
+- **THEN** the callback SHALL fail and the release SHALL be a no-op
+- **AND** the other context SHALL stay active
+
+### Requirement: Plain Calls Allocate No Managed Memory
+
+A call of a host function with a signature, plain arguments, and a plain result
+SHALL allocate no managed memory in `Expo.JSI` or in the glue of
+`Expo.ModulesCore`. The only exception is the `string` object that a read of a
+string argument returns.
+
+#### Scenario: A function adds two numbers
+- **GIVEN** a host function with two `Number` parameters and a number result
+- **WHEN** JavaScript calls it many times
+- **THEN** the managed bytes that the thread allocated SHALL NOT change
+
+#### Scenario: A call with numbers only runs managed work
+- **GIVEN** a callback whose arguments are all plain
+- **WHEN** it calls `JavaScriptRuntime.Execute`
+- **THEN** `HasExclusiveRuntimeAccess` SHALL be true and the body SHALL run inline
+
 ### Requirement: Owned Callback-State Overload
 
 `CreateHostFunction` SHALL preserve its exact four-parameter method for source
@@ -84,7 +180,8 @@ object's type.
 six-parameter overload, not through an optional parameter on the five-parameter
 overload. An optional parameter would change the five-parameter signature and
 break binary compatibility with existing callers. The five-parameter overload
-SHALL call the six-parameter overload with no factory.
+SHALL call the six-parameter overload with no factory. The overload with a
+signature is a separate one for the same reason.
 
 The same terminal operation SHALL cover managed creation failure, JavaScript
 collection of the function, and runtime teardown of a still-live function.
@@ -149,12 +246,23 @@ created without an error factory SHALL report a failure as a message. A host
 function created with an error factory SHALL report a failure as a JavaScript
 value that the factory built.
 
+Managed code SHALL NOT write an exception that reaches JavaScript to stderr. This
+covers host functions and the getter, the setter, and the property-name callback
+of a HostObject. JavaScript has the error, and the module decides what it logs.
+An exception that reaches nobody SHALL be reported to stderr: the exception of an
+error factory, and the exception of a context release.
+
+#### Scenario: Module error is thrown
+- **GIVEN** a host function or a HostObject callback throws
+- **WHEN** JavaScript catches the error
+- **THEN** managed code SHALL have written nothing to stderr
+
 #### Scenario: Callback throws
 - **GIVEN** a managed host-function callback created without an error factory
   throws an exception
 - **WHEN** control returns to native
-- **THEN** managed code SHALL return `ok = 0` with an error captured through
-  the callback context
+- **THEN** managed code SHALL return `EXPO_JSI_HOST_FUNCTION_THROW_ERROR` with an
+  error captured through the callback context
 - **AND** the captured error message SHALL include managed exception stack-trace
   context
 
@@ -164,8 +272,8 @@ value that the factory built.
 - **WHEN** control returns to native
 - **THEN** managed code SHALL call the factory once with the runtime and the
   original exception, under a handle scope
-- **AND** it SHALL return `ok = 0` with the detached factory value and an empty
-  `expo_jsi_error`
+- **AND** it SHALL return `EXPO_JSI_HOST_FUNCTION_THROW_VALUE` with the detached
+  factory value and an empty `expo_jsi_error`
 - **AND** JavaScript SHALL catch that same value
 
 #### Scenario: Error factory throws

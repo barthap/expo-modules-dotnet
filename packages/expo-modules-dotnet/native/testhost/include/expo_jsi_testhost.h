@@ -32,8 +32,6 @@ typedef struct expo_jsi_testhost_counters {
   uint32_t released_task_contexts;
   uint32_t sync_execute_calls;
   uint32_t primitive_value_creates;
-  uint32_t deprecated_number_creates;
-  uint32_t deprecated_bool_creates;
   uint32_t released_native_states;
   uint32_t released_promises_off_runtime_thread;
   uint32_t long_lived_array_buffers_released;
@@ -51,6 +49,16 @@ typedef struct expo_jsi_testhost_counters {
   uint32_t borrowed_values_created;
   uint32_t external_memory_pressure_calls;
   uint64_t external_memory_pressure_last_amount;
+  // Calls of API table entries while ABI call counting was on.
+  uint32_t abi_calls;
+  uint32_t locked_runtime_accesses;
+  uint32_t release_drain_visits;
+  // The property names of the record schemas, and the tables that hold them, since the runtime was
+  // created. A reset does not change these counts.
+  uint32_t property_names_created;
+  uint32_t property_names_destroyed;
+  uint32_t property_name_tables_released;
+  uint32_t property_name_tables_abandoned;
 } expo_jsi_testhost_counters;
 
 typedef struct expo_jsi_testhost_react_native_report {
@@ -105,6 +113,11 @@ expo_jsi_testhost_get_counters(expo_jsi_testhost_runtime_handle testhost_runtime
 EXPO_JSI_TESTHOST_EXPORT void expo_jsi_testhost_reset_counters(
   expo_jsi_testhost_runtime_handle testhost_runtime);
 
+// Turns the counting of API table calls on or off for this runtime. Call it only while the runtime
+// is idle. Resetting the counters clears the count.
+EXPO_JSI_TESTHOST_EXPORT void expo_jsi_testhost_set_abi_call_counting(
+  expo_jsi_testhost_runtime_handle testhost_runtime, uint8_t enabled);
+
 EXPO_JSI_TESTHOST_EXPORT void expo_jsi_testhost_drain_tasks(
   expo_jsi_testhost_runtime_handle testhost_runtime);
 
@@ -156,6 +169,19 @@ EXPO_JSI_TESTHOST_EXPORT void expo_jsi_testhost_invalidate_runtime(
 // running can return. Controls that need the connector then fail or do nothing.
 EXPO_JSI_TESTHOST_EXPORT void expo_jsi_testhost_destroy_connector(
   expo_jsi_testhost_runtime_handle testhost_runtime);
+// Runs `hook` before and after each read of a value from a handle, in each runtime of the
+// process. Null stops it.
+EXPO_JSI_TESTHOST_EXPORT void expo_jsi_testhost_set_value_read_hook(void (*hook)(void));
+// Makes the entries that read and write several record fields or numbers of an array available, or
+// makes them return EXPO_JSI_FIELDS_UNAVAILABLE. A new runtime has them, unless the environment
+// variable EXPO_JSI_TESTHOST_NO_BATCH_ENTRIES is "1".
+EXPO_JSI_TESTHOST_EXPORT void expo_jsi_testhost_set_batch_entries(
+  expo_jsi_testhost_runtime_handle testhost_runtime, uint8_t available);
+// Makes the property names of a schema, ends and destroys the runtime and then the bridge state,
+// and returns 1 when the names are still in memory. The end is that of React Native or of a plain
+// host.
+EXPO_JSI_TESTHOST_EXPORT uint8_t
+expo_jsi_testhost_property_names_outlive_state(uint8_t react_native);
 EXPO_JSI_TESTHOST_EXPORT void expo_jsi_testhost_prepare_runtime_for_invalidation(
   expo_jsi_testhost_runtime_handle testhost_runtime);
 EXPO_JSI_TESTHOST_EXPORT void expo_jsi_testhost_fail_next_promise_handle_allocation(

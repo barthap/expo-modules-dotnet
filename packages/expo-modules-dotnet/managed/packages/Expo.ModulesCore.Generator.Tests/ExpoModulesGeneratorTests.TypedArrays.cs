@@ -36,7 +36,7 @@ public sealed partial class ExpoModulesGeneratorTests
     var text = GeneratedText(result);
     Assert.Contains($"__expoArg0 = {type}Codec.Decode(arguments.GetValue(0), runtime, __expoRuntimeContext);", text, StringComparison.Ordinal);
     Assert.Contains($"CodecRelease.Release<{qualified}, {type}Codec>(__expoArg0, ref __expoReleaseFailures);", text, StringComparison.Ordinal);
-    Assert.Contains($"return {type}Codec.Encode(__expoResult, runtime, __expoRuntimeContext);", text, StringComparison.Ordinal);
+    Assert.Contains($"return global::Expo.JSI.JavaScriptResult.FromValue({type}Codec.Encode(__expoResult, runtime, __expoRuntimeContext));", text, StringComparison.Ordinal);
     Assert.Contains($"StrongBox<({qualified}, global::Expo.ModulesCore.DotnetRuntimeContext)>((__expoResult, __expoRuntimeContext))", text, StringComparison.Ordinal);
     Assert.Contains($"NullableReferenceCodec<{qualified}, {type}Codec>", text, StringComparison.Ordinal);
   }
@@ -162,7 +162,7 @@ public sealed partial class ExpoModulesGeneratorTests
   [InlineData(
       "public sealed record SpanSummary(int Length);",
       "[JS] public SpanSummary Summarize(ReadOnlySpan<byte> bytes) => new(bytes.Length);",
-      ".Encode(__expoSpanBuffer0.WithReadOnlyBytes(__expoArg0 => module.Summarize(__expoArg0)), runtime, __expoRuntimeContext);")]
+      ".Encode(__expoSpanBuffer0.WithReadOnlyBytes(__expoArg0 => module.Summarize(__expoArg0)), runtime, __expoRuntimeContext));")]
   [InlineData(
       "",
       "[JS] public Uint8Array CopyView(ReadOnlySpan<byte> bytes) => Uint8Array.CopyFrom(bytes);",
@@ -170,7 +170,7 @@ public sealed partial class ExpoModulesGeneratorTests
   [InlineData(
       "",
       "[JS] public string Label(Span<byte> bytes) => \"x\";",
-      "return StringCodec.Encode(__expoSpanBuffer0.WithBytes(__expoArg0 => module.Label(__expoArg0)), runtime, __expoRuntimeContext);")]
+      "return StringCodec.EncodeResult(__expoSpanBuffer0.WithBytes(__expoArg0 => module.Label(__expoArg0)), runtime, __expoRuntimeContext);")]
   public void SpanMethodEncodesItsCodecReturnAfterTheBorrow(string declarations, string member, string expectedFragment)
   {
     var result = GeneratorTestHost.Run(ModuleSource(declarations, member));
@@ -185,8 +185,8 @@ public sealed partial class ExpoModulesGeneratorTests
   // A span return cannot leave the callback, and a void method returns undefined; both keep the
   // callback body.
   [Theory]
-  [InlineData("[JS] public ReadOnlySpan<byte> Echo(ReadOnlySpan<byte> bytes) => bytes;", "return ArrayBufferCodec.EncodeCopy(module.Echo(__expoArg0), runtime);")]
-  [InlineData("[JS] public void Fill(Span<byte> bytes) => bytes.Fill(1);", "return runtime.CreateUndefined();")]
+  [InlineData("[JS] public ReadOnlySpan<byte> Echo(ReadOnlySpan<byte> bytes) => bytes;", "return global::Expo.JSI.JavaScriptResult.FromValue(ArrayBufferCodec.EncodeCopy(module.Echo(__expoArg0), runtime));")]
+  [InlineData("[JS] public void Fill(Span<byte> bytes) => bytes.Fill(1);", "return global::Expo.JSI.JavaScriptResult.Undefined;")]
   public void SpanMethodWithASpanOrVoidReturnKeepsItsCallbackBody(string member, string expectedFragment)
   {
     var result = GeneratorTestHost.Run(ModuleSource(string.Empty, member));

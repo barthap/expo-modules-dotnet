@@ -58,10 +58,10 @@ replaces its accessor with a cached data property on its first successful read
 
 Generated property glue SHALL use compile-time codecs and direct C# property
 access. It SHALL NOT use runtime reflection, dynamic invocation, thread
-scheduling, or an ABI extension. Generated consumer assemblies SHALL install
-accessors through the public generated-glue-only `GeneratedProperty` entry
-point in `Expo.ModulesCore`; ordinary module author code SHALL NOT need to
-construct JSI descriptors or host functions.
+scheduling, or an ABI entry that exists only for properties. Generated consumer
+assemblies SHALL install accessors through the public generated-glue-only
+`GeneratedProperty` entry point in `Expo.ModulesCore`; ordinary module author code
+SHALL NOT need to construct JSI descriptors or host functions.
 
 #### Scenario: Getter returns a module-convertible value
 - **GIVEN** a generated property getter returns a type with a supported codec

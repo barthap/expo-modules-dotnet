@@ -5,7 +5,13 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <IsPackable>false</IsPackable>
+    <DefineConstants Condition="'$(ExpoModulesTestAllValueSlots)' == 'true'">$(DefineConstants);ALL_VALUE_SLOTS</DefineConstants>
   </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Lets the generator read the all-value slots test switch of `scripts/test-managed.sh`. -->
+    <CompilerVisibleProperty Include="ExpoModulesTestAllValueSlots" />
+  </ItemGroup>
 
   <ItemGroup>
     <PackageReference Include="Microsoft.NET.Test.Sdk" Version="18.0.0" />

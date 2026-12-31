@@ -39,6 +39,73 @@ internal enum ExpoJsiPromiseSettlement : int
   Reject = 1,
 }
 
+internal enum ExpoJsiSlotTag : uint
+{
+  Undefined = 0,
+  Null = 1,
+  Bool = 2,
+  Number = 3,
+  String = 4,
+  Value = 5,
+}
+
+internal enum ExpoJsiHostFunctionStatus : int
+{
+  Return = 0,
+  ThrowValue = 1,
+  ThrowError = 2,
+}
+
+internal enum ExpoJsiFieldsStatus : uint
+{
+  Ok = 0,
+  Failed = 1,
+  Unavailable = 2,
+}
+
+[StructLayout(LayoutKind.Sequential)]
+internal struct ExpoJsiNumberRange
+{
+  public double Min;
+  public double End;
+}
+
+[StructLayout(LayoutKind.Sequential)]
+internal unsafe struct ExpoJsiFieldDescription
+{
+  public byte* Name;
+  public uint NameLength;
+  public uint Kind;
+  public ExpoJsiNumberRange* Range;
+}
+
+[StructLayout(LayoutKind.Explicit, Size = 16)]
+internal unsafe struct ExpoJsiSlot
+{
+  [FieldOffset(0)] public ExpoJsiSlotTag Tag;
+  [FieldOffset(4)] public uint Length;
+  [FieldOffset(8)] public double Number;
+  [FieldOffset(8)] public uint Boolean;
+  [FieldOffset(8)] public byte* Utf8;
+  [FieldOffset(8)] public ExpoJsiValueHandle Value;
+}
+
+[StructLayout(LayoutKind.Sequential)]
+internal unsafe struct ExpoJsiSignature
+{
+  public JavaScriptSlotKind* Parameters;
+  public uint ParameterCount;
+}
+
+[StructLayout(LayoutKind.Sequential)]
+internal unsafe struct ExpoJsiHostFunctionResult
+{
+  public ExpoJsiSlot Slot;
+  public nuint Capacity;
+  public delegate* unmanaged[Cdecl]<byte*, nuint, nuint, void> Release;
+  public ExpoJsiError Error;
+}
+
 [StructLayout(LayoutKind.Sequential)]
 internal readonly unsafe struct ExpoJsiError
 {

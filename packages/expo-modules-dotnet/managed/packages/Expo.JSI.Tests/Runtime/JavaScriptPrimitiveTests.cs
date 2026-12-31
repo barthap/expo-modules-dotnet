@@ -65,10 +65,7 @@ public sealed class JavaScriptPrimitiveTests
       return true;
     });
 
-    var counters = fixture.Counters;
-    Assert.Equal(3u, counters.PrimitiveValueCreates);
-    Assert.Equal(0u, counters.DeprecatedNumberCreates);
-    Assert.Equal(0u, counters.DeprecatedBoolCreates);
+    Assert.Equal(3u, fixture.Counters.PrimitiveValueCreates);
   }
 
   [Fact]

@@ -8,6 +8,9 @@ build_dir="$repo_root/build/jsi-testhost-bench"
 hermes_root="${HERMES_PREBUILT_ROOT:-$repo_root/build/hermes/source/destroot}"
 benchmark_project="$repo_root/packages/expo-modules-dotnet/managed/packages/Expo.ModulesCore.Benchmarks/Expo.ModulesCore.Benchmarks.csproj"
 benchmark_args=()
+aot=false
+# The NativeAOT build of the benchmark program. Each run publishes over it.
+aot_dir="$repo_root/build/benchmark-aot"
 
 if [[ "$(uname)" == "Darwin" ]]; then
   testhost_library="$build_dir/libexpo_jsi_testhost.dylib"
@@ -36,11 +39,14 @@ build_step() {
 
 if [[ "${1:-}" == "--help" || "${1:-}" == "-h" ]]; then
 	cat <<'EOF'
-Usage: scripts/bench-managed.sh [-- <benchmark args...>]
+Usage: scripts/bench-managed.sh [--aot] [-- <benchmark args...>]
 
 Builds everything in Release, then runs the call-path benchmark against the
 Hermes-backed native JSI testhost. Stdout carries only the header, the table, the footer
 line "async rows use the testhost executor", and the warning lines. Build output and progress go to stderr.
+
+  --aot              Publish the benchmark program as NativeAOT and run that binary.
+                     Without it, the program runs on the .NET JIT.
 
 Benchmark arguments (after --):
   --filter <regex>   Run only the cases whose "<name> (<direction>)" matches
@@ -67,6 +73,11 @@ Exit codes (the benchmark's own code is passed through):
   70   This script: a build step failed
 EOF
 	exit 0
+fi
+
+if [[ "${1:-}" == "--aot" ]]; then
+	aot=true
+	shift
 fi
 
 if (($#)); then
@@ -101,8 +112,15 @@ echo "==> Building Expo.ModulesCore.Generator" >&2
 build_step dotnet build "$repo_root/packages/expo-modules-dotnet/managed/packages/Expo.ModulesCore.Generator/Expo.ModulesCore.Generator.csproj" -c Release >&2
 
 echo >&2
-echo "==> Building Expo.ModulesCore.Benchmarks" >&2
-build_step dotnet build "$benchmark_project" -c Release >&2
+if [[ "$aot" == true ]]; then
+	echo "==> Publishing Expo.ModulesCore.Benchmarks as NativeAOT" >&2
+	build_step dotnet publish "$benchmark_project" -c Release -p:BenchmarkNativeAot=true -o "$aot_dir" >&2
+	benchmark_command=("$aot_dir/Expo.ModulesCore.Benchmarks")
+else
+	echo "==> Building Expo.ModulesCore.Benchmarks" >&2
+	build_step dotnet build "$benchmark_project" -c Release >&2
+	benchmark_command=(dotnet run --no-build -c Release --project "$benchmark_project" --)
+fi
 
 echo >&2
 echo "==> Configuring native testhost" >&2
@@ -140,5 +158,5 @@ echo >&2
 echo "==> Running Expo.ModulesCore.Benchmarks" >&2
 exit_code=0
 EXPO_JSI_TESTHOST_LIBRARY="$testhost_library" \
-	dotnet run --no-build -c Release --project "$benchmark_project" -- ${benchmark_args[@]+"${benchmark_args[@]}"} || exit_code=$?
+	"${benchmark_command[@]}" ${benchmark_args[@]+"${benchmark_args[@]}"} || exit_code=$?
 exit "$exit_code"

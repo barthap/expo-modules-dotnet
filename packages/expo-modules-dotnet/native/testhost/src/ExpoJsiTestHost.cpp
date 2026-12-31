@@ -4,6 +4,7 @@
 
 #include <atomic>
 #include <condition_variable>
+#include <cstdlib>
 #include <cstring>
 #include <exception>
 #include <memory>
@@ -12,6 +13,7 @@
 #include <string>
 #include <unordered_map>
 
+#include "AbiCallCounting.h"
 #include "BenchmarkControls.h"
 #include "ExpoJsiBridge.h"
 #include "ExpoJsiBridgeTestHooks.h"
@@ -19,6 +21,7 @@
 #include "HermesConsoleRuntimeConnector.h"
 #include "HermesConsoleRuntimeTestControl.h"
 #include "ReactNativeRuntimeConnector.h"
+#include "RecordSchemas.h"
 #include "ValueHandle.h"
 
 // Test-only deterministic gate for blocking a single promise or task call
@@ -54,7 +57,9 @@ struct expo_jsi_testhost_runtime_t {
   // continues only when the testhost is released, and the release must wait for it.
   std::mutex reactNativeEndMutex;
   expo_jsi_runtime_handle runtime = nullptr;
-  expo_jsi_api countedApi{};
+  // Never freed, as the table of the bridge: a worker thread can call an entry after the test
+  // released the runtime.
+  expo_jsi_api &countedApi = *new expo_jsi_api{};
   const expo_jsi_api *innerApi = nullptr;
   expo_jsi_testhost_counters counters{};
   // Task calls update these from the calling thread, the runtime thread, and the
@@ -184,8 +189,11 @@ expo_jsi_error countErrorRelease(expo_jsi_testhost_runtime_t *testhost, expo_jsi
   return error;
 }
 
-std::mutex counterRuntimesMutex;
-std::unordered_map<expo_jsi_runtime_handle, expo_jsi_testhost_runtime_t *> counterRuntimes;
+// Never destroyed: a worker thread can call a counted entry while static destructors run at process
+// exit. A lock of a destroyed mutex throws, and .NET aborts when the exception reaches it.
+auto &counterRuntimesMutex = *new std::mutex();
+auto &counterRuntimes =
+  *new std::unordered_map<expo_jsi_runtime_handle, expo_jsi_testhost_runtime_t *>();
 
 void registerRuntimeForCounters(expo_jsi_testhost_runtime_t &runtime)
 {
@@ -211,10 +219,10 @@ expo_jsi_testhost_runtime_t *runtimeFor(expo_jsi_runtime_handle runtime)
 
 // Counts a value handle that a table entry or the testhost hands back. Mirrors
 // ValueHandle::owned: an owned handle that holds undefined, null, a boolean, or
-// a number is not linked into the runtime's owned-value list. Two borrowed handles that the bridge
+// a number is not linked into the runtime's owned-value list. The borrowed handles that the bridge
 // makes inside its own trampolines never reach this table, so they are not counted: the `this`
-// handle of a host-function call, and the value handle that the host-object property setter
-// passes to managed code.
+// handle and the argument handles of a host-function call, and the value handle that the
+// host-object property setter passes to managed code.
 // @ref docs/specs/hermes-testhost.md "Value Handle Creation Counters"
 void countCreatedValue(expo_jsi_testhost_runtime_t *testhost, const expo_jsi_value_result &result)
 {
@@ -225,36 +233,18 @@ void countCreatedValue(expo_jsi_testhost_runtime_t *testhost, const expo_jsi_val
     testhost->counters.borrowed_values_created++;
     return;
   }
-  const auto &value = result.value->value();
+  const auto *source = result.value->tryValue();
+  if (source == nullptr) {
+    // A teardown on another thread took a linked value.
+    testhost->counters.owned_values_created_linked++;
+    return;
+  }
+  const auto &value = *source;
   if (value.isUndefined() || value.isNull() || value.isBool() || value.isNumber()) {
     testhost->counters.owned_values_created_unlinked++;
   } else {
     testhost->counters.owned_values_created_linked++;
   }
-}
-
-expo_jsi_value_result countedCreateNumber(expo_jsi_runtime_handle runtime, double value)
-{
-  auto *testhost = runtimeFor(runtime);
-  if (testhost != nullptr) {
-    testhost->counters.deprecated_number_creates++;
-  }
-  const auto *api = testhost != nullptr ? testhost->innerApi : expo::dotnet::api();
-  auto result = api->create_number(runtime, value);
-  countCreatedValue(testhost, result);
-  return result;
-}
-
-expo_jsi_value_result countedCreateBool(expo_jsi_runtime_handle runtime, uint8_t value)
-{
-  auto *testhost = runtimeFor(runtime);
-  if (testhost != nullptr) {
-    testhost->counters.deprecated_bool_creates++;
-  }
-  const auto *api = testhost != nullptr ? testhost->innerApi : expo::dotnet::api();
-  auto result = api->create_bool(runtime, value);
-  countCreatedValue(testhost, result);
-  return result;
 }
 
 expo_jsi_value_result countedCreatePrimitiveValue(expo_jsi_runtime_handle runtime,
@@ -724,15 +714,22 @@ expo_jsi_value_result countedCreateHostFunction(
   expo_jsi_runtime_handle runtime,
   const char *name,
   int32_t nameLength,
-  uint32_t parameterCount,
+  uint32_t length,
+  const expo_jsi_signature *signature,
   expo_jsi_host_function_callback_fn callback,
   void *callbackContext,
   expo_jsi_release_callback_context_fn releaseCallbackContext)
 {
   auto *testhost = runtimeFor(runtime);
   const auto *api = testhost != nullptr ? testhost->innerApi : expo::dotnet::api();
-  auto result = api->create_host_function(
-    runtime, name, nameLength, parameterCount, callback, callbackContext, releaseCallbackContext);
+  auto result = api->create_host_function(runtime,
+                                          name,
+                                          nameLength,
+                                          length,
+                                          signature,
+                                          callback,
+                                          callbackContext,
+                                          releaseCallbackContext);
   countCreatedValue(testhost, result);
   return result;
 }
@@ -749,17 +746,6 @@ expo_jsi_value_result countedCreateHostObject(
   const auto *api = testhost != nullptr ? testhost->innerApi : expo::dotnet::api();
   auto result = api->create_host_object(
     runtime, get, set, getPropertyNames, callbackContext, releaseCallbackContext);
-  countCreatedValue(testhost, result);
-  return result;
-}
-
-expo_jsi_value_result countedGetArgumentValue(expo_jsi_runtime_handle runtime,
-                                              expo_jsi_arguments_handle arguments,
-                                              uint32_t index)
-{
-  auto *testhost = runtimeFor(runtime);
-  const auto *api = testhost != nullptr ? testhost->innerApi : expo::dotnet::api();
-  auto result = api->get_argument_value(runtime, arguments, index);
   countCreatedValue(testhost, result);
   return result;
 }
@@ -852,12 +838,162 @@ expo_jsi_error countedSetExternalMemoryPressure(expo_jsi_runtime_handle runtime,
   return api->object_set_external_memory_pressure(runtime, object, amount);
 }
 
+void countFieldsError(expo_jsi_testhost_runtime_t *testhost, expo_jsi_error *error)
+{
+  if (error != nullptr) {
+    *error = countErrorRelease(testhost, *error);
+  }
+}
+
+// Counts the handle that the read put in its last slot.
+uint32_t countedReadFields(expo_jsi_runtime_handle runtime,
+                           expo_jsi_value_handle object,
+                           uint32_t schemaId,
+                           uint32_t firstField,
+                           expo_jsi_slot *slots,
+                           uint32_t slotCount,
+                           uint8_t *text,
+                           uint32_t textCapacity,
+                           uint32_t *nextField,
+                           expo_jsi_error *error)
+{
+  auto *testhost = runtimeFor(runtime);
+  const auto *api = testhost != nullptr ? testhost->innerApi : expo::dotnet::api();
+  const auto status = api->object_read_fields(
+    runtime, object, schemaId, firstField, slots, slotCount, text, textCapacity, nextField, error);
+  countFieldsError(testhost, error);
+  if (status == EXPO_JSI_FIELDS_OK) {
+    const auto &last = slots[*nextField - firstField - 1];
+    if (last.tag == EXPO_JSI_SLOT_VALUE) {
+      countCreatedValue(testhost, expo_jsi_value_result{1, last.as.value, makeOk()});
+    }
+  }
+  return status;
+}
+
+uint32_t countedWriteFields(expo_jsi_runtime_handle runtime,
+                            expo_jsi_value_handle *object,
+                            uint32_t schemaId,
+                            uint32_t firstField,
+                            const expo_jsi_slot *slots,
+                            uint32_t slotCount,
+                            uint32_t *nextField,
+                            expo_jsi_error *error)
+{
+  auto *testhost = runtimeFor(runtime);
+  const auto *api = testhost != nullptr ? testhost->innerApi : expo::dotnet::api();
+  const auto creates = object != nullptr && *object == nullptr;
+  const auto status = api->object_write_fields(
+    runtime, object, schemaId, firstField, slots, slotCount, nextField, error);
+  countFieldsError(testhost, error);
+  if (creates && status == EXPO_JSI_FIELDS_OK) {
+    countCreatedValue(testhost, expo_jsi_value_result{1, *object, makeOk()});
+  }
+  return status;
+}
+
+uint32_t countedReadNumbers(expo_jsi_runtime_handle runtime,
+                            expo_jsi_value_handle array,
+                            uint32_t firstIndex,
+                            const expo_jsi_number_range *range,
+                            double *values,
+                            uint32_t count,
+                            uint32_t *outCount,
+                            expo_jsi_value_handle *outValue,
+                            expo_jsi_error *error)
+{
+  auto *testhost = runtimeFor(runtime);
+  const auto *api = testhost != nullptr ? testhost->innerApi : expo::dotnet::api();
+  const auto status = api->array_read_numbers(
+    runtime, array, firstIndex, range, values, count, outCount, outValue, error);
+  countFieldsError(testhost, error);
+  if (status == EXPO_JSI_FIELDS_OK) {
+    countCreatedValue(testhost, expo_jsi_value_result{1, *outValue, makeOk()});
+  }
+  return status;
+}
+
+uint32_t countedCreateArrayFromNumbers(expo_jsi_runtime_handle runtime,
+                                       const double *values,
+                                       uint32_t count,
+                                       expo_jsi_value_handle *outArray,
+                                       expo_jsi_error *error)
+{
+  auto *testhost = runtimeFor(runtime);
+  const auto *api = testhost != nullptr ? testhost->innerApi : expo::dotnet::api();
+  const auto status = api->array_create_from_numbers(runtime, values, count, outArray, error);
+  countFieldsError(testhost, error);
+  if (status == EXPO_JSI_FIELDS_OK) {
+    countCreatedValue(testhost, expo_jsi_value_result{1, *outArray, makeOk()});
+  }
+  return status;
+}
+
+// @ref docs/specs/hermes-testhost.md "No-Batch Entries Test Switch"
+uint32_t unavailableReadFields(expo_jsi_runtime_handle,
+                               expo_jsi_value_handle,
+                               uint32_t,
+                               uint32_t,
+                               expo_jsi_slot *,
+                               uint32_t,
+                               uint8_t *,
+                               uint32_t,
+                               uint32_t *,
+                               expo_jsi_error *)
+{
+  return EXPO_JSI_FIELDS_UNAVAILABLE;
+}
+
+uint32_t unavailableWriteFields(expo_jsi_runtime_handle,
+                                expo_jsi_value_handle *,
+                                uint32_t,
+                                uint32_t,
+                                const expo_jsi_slot *,
+                                uint32_t,
+                                uint32_t *,
+                                expo_jsi_error *)
+{
+  return EXPO_JSI_FIELDS_UNAVAILABLE;
+}
+
+uint32_t unavailableReadNumbers(expo_jsi_runtime_handle,
+                                expo_jsi_value_handle,
+                                uint32_t,
+                                const expo_jsi_number_range *,
+                                double *,
+                                uint32_t,
+                                uint32_t *,
+                                expo_jsi_value_handle *,
+                                expo_jsi_error *)
+{
+  return EXPO_JSI_FIELDS_UNAVAILABLE;
+}
+
+uint32_t unavailableCreateArrayFromNumbers(
+  expo_jsi_runtime_handle, const double *, uint32_t, expo_jsi_value_handle *, expo_jsi_error *)
+{
+  return EXPO_JSI_FIELDS_UNAVAILABLE;
+}
+
+bool batchEntriesAreOff()
+{
+  const auto *value = std::getenv("EXPO_JSI_TESTHOST_NO_BATCH_ENTRIES");
+  return value != nullptr && std::strcmp(value, "1") == 0;
+}
+
+void setBatchEntries(expo_jsi_testhost_runtime_t &runtime, bool available)
+{
+  runtime.countedApi.object_read_fields = available ? countedReadFields : unavailableReadFields;
+  runtime.countedApi.object_write_fields = available ? countedWriteFields : unavailableWriteFields;
+  runtime.countedApi.array_read_numbers = available ? countedReadNumbers : unavailableReadNumbers;
+  runtime.countedApi.array_create_from_numbers =
+    available ? countedCreateArrayFromNumbers : unavailableCreateArrayFromNumbers;
+}
+
 const expo_jsi_api *makeCountedApi(expo_jsi_testhost_runtime_t &runtime)
 {
   runtime.innerApi = expo::dotnet::api();
   runtime.countedApi = *runtime.innerApi;
-  runtime.countedApi.create_number = countedCreateNumber;
-  runtime.countedApi.create_bool = countedCreateBool;
   runtime.countedApi.create_primitive_value = countedCreatePrimitiveValue;
   runtime.countedApi.get_bool = countedGetBool;
   runtime.countedApi.release_value = countedReleaseValue;
@@ -883,7 +1019,6 @@ const expo_jsi_api *makeCountedApi(expo_jsi_testhost_runtime_t &runtime)
   runtime.countedApi.function_call_as_constructor = countedFunctionCallAsConstructor;
   runtime.countedApi.create_host_function = countedCreateHostFunction;
   runtime.countedApi.create_host_object = countedCreateHostObject;
-  runtime.countedApi.get_argument_value = countedGetArgumentValue;
   runtime.countedApi.create_object_with_prototype = countedCreateObjectWithPrototype;
   runtime.countedApi.create_class = countedCreateClass;
   runtime.countedApi.create_class_with_superclass = countedCreateClassWithSuperclass;
@@ -891,6 +1026,8 @@ const expo_jsi_api *makeCountedApi(expo_jsi_testhost_runtime_t &runtime)
   runtime.countedApi.mutable_buffer_as_value = countedMutableBufferAsValue;
   runtime.countedApi.weak_object_lock = countedWeakObjectLock;
   runtime.countedApi.object_set_external_memory_pressure = countedSetExternalMemoryPressure;
+  setBatchEntries(runtime, !batchEntriesAreOff());
+  expo::dotnet::testhost::wrapCopiedAbiEntries(runtime.countedApi);
   return &runtime.countedApi;
 }
 
@@ -916,6 +1053,12 @@ void forgetBridgeRuntimeHandle(expo_jsi_testhost_runtime_t &testhost,
   testhost.counters.owned_values_swept = longLived.ownedValuesSwept;
   testhost.counters.owned_values_abandoned = longLived.ownedValuesAbandoned;
   testhost.counters.owned_values_tracked = longLived.ownedValuesTracked;
+  testhost.counters.locked_runtime_accesses = longLived.lockedAccesses;
+  testhost.counters.release_drain_visits = longLived.drainVisits;
+  testhost.counters.property_names_created = longLived.propertyNamesCreated;
+  testhost.counters.property_names_destroyed = longLived.propertyNamesDestroyed;
+  testhost.counters.property_name_tables_released = longLived.propertyNameTablesReleased;
+  testhost.counters.property_name_tables_abandoned = longLived.propertyNameTablesAbandoned;
   testhost.runtime = nullptr;
 }
 
@@ -1153,6 +1296,7 @@ extern "C" expo_jsi_testhost_counters expo_jsi_testhost_get_counters(
   auto counters = testhost->counters;
   counters.released_task_contexts = testhost->releasedTaskContexts;
   counters.sync_execute_calls = testhost->syncExecuteCalls;
+  counters.abi_calls = expo::dotnet::testhost::abiCallCount();
   if (testhost->runtime != nullptr) {
     auto longLived = expo::dotnet::getRuntimeLongLivedCounters(testhost->runtime);
     counters.long_lived_array_buffers_released = longLived.arrayBuffersReleased;
@@ -1165,6 +1309,12 @@ extern "C" expo_jsi_testhost_counters expo_jsi_testhost_get_counters(
     counters.owned_values_swept = longLived.ownedValuesSwept;
     counters.owned_values_abandoned = longLived.ownedValuesAbandoned;
     counters.owned_values_tracked = longLived.ownedValuesTracked;
+    counters.locked_runtime_accesses = longLived.lockedAccesses;
+    counters.release_drain_visits = longLived.drainVisits;
+    counters.property_names_created = longLived.propertyNamesCreated;
+    counters.property_names_destroyed = longLived.propertyNamesDestroyed;
+    counters.property_name_tables_released = longLived.propertyNameTablesReleased;
+    counters.property_name_tables_abandoned = longLived.propertyNameTablesAbandoned;
   }
   return counters;
 }
@@ -1176,7 +1326,22 @@ extern "C" void expo_jsi_testhost_reset_counters(expo_jsi_testhost_runtime_handl
     testhost->counters = expo_jsi_testhost_counters{};
     testhost->releasedTaskContexts = 0;
     testhost->syncExecuteCalls = 0;
+    expo::dotnet::testhost::resetAbiCallCount();
     expo::dotnet::resetRuntimeLongLivedCounters(testhost->runtime);
+  }
+}
+
+extern "C" void expo_jsi_testhost_set_abi_call_counting(
+  expo_jsi_testhost_runtime_handle testhostRuntime, uint8_t enabled)
+{
+  auto *testhost = static_cast<expo_jsi_testhost_runtime_t *>(testhostRuntime);
+  if (testhost == nullptr) {
+    return;
+  }
+  if (enabled != 0) {
+    expo::dotnet::testhost::startAbiCallCounting(testhost->countedApi);
+  } else {
+    expo::dotnet::testhost::stopAbiCallCounting(testhost->countedApi);
   }
 }
 
@@ -1399,6 +1564,46 @@ extern "C" void expo_jsi_testhost_destroy_connector(
   } else {
     testhost->reactNativeConnector.reset();
   }
+}
+
+extern "C" void expo_jsi_testhost_set_value_read_hook(void (*hook)(void))
+{
+  expo::dotnet::valueReadHookForTesting.store(hook, std::memory_order_release);
+}
+
+extern "C" void expo_jsi_testhost_set_batch_entries(
+  expo_jsi_testhost_runtime_handle testhostRuntime, uint8_t available)
+{
+  auto *testhost = static_cast<expo_jsi_testhost_runtime_t *>(testhostRuntime);
+  if (testhost != nullptr) {
+    setBatchEntries(*testhost, available != 0);
+  }
+}
+
+extern "C" uint8_t expo_jsi_testhost_property_names_outlive_state(uint8_t reactNative)
+{
+  const auto schema = expo::dotnet::RecordSchemaRegistry::shared().add(
+    {{"x", EXPO_JSI_SLOT_NUMBER, false, false, std::nullopt}});
+  expo_jsi_testhost_runtime_t testhost;
+  if (reactNative != 0) {
+    createReactNativeConnector(testhost);
+  }
+  auto state = reactNative != 0 ? expo::dotnet::RuntimeState::create(*testhost.reactNativeConnector)
+                                : expo::dotnet::RuntimeState::create(*testhost.connector);
+  std::weak_ptr<const expo::dotnet::RecordNames> names;
+  testhost.connector->runtimeExecutor()->executeSync(
+    [&](jsi::Runtime &runtime) { names = state->recordNames(runtime, schema); });
+
+  // The order of endReactNativeRuntime(). The Hermes connector is still valid in the preparation.
+  if (reactNative != 0) {
+    testhost.reactNativeConnector->invalidate();
+  }
+  state->prepareForInvalidation();
+  testhost.reactNativeConnector.reset();
+  testhost.connector->invalidate();
+  testhost.connector.reset();
+  state.reset();
+  return names.expired() ? 0 : 1;
 }
 
 extern "C" void expo_jsi_testhost_prepare_runtime_for_invalidation(

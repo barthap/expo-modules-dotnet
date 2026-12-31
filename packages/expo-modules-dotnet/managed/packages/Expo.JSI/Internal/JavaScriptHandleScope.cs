@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using Expo.JSI.Interop;
 
 namespace Expo.JSI.Internal;
@@ -24,21 +25,29 @@ namespace Expo.JSI.Internal;
 /// object property or converting a scoped value ref to a scoped object/array ref. Those temporary
 /// handles are released when the scope is disposed.
 /// </para>
+/// <para>
+/// A scope is a view of a frame that its thread reuses for each later scope of the same depth, so a
+/// scope allocates nothing after the first use of its depth. The version of the frame changes when a
+/// scope ends. So a scope, or a ref that keeps one, knows that it ended, also when a later scope uses
+/// its frame.
+/// </para>
 /// </remarks>
-internal sealed unsafe class JavaScriptHandleScope : IDisposable
+// @ref docs/specs/ownership-and-scoped-refs.md "Scoped Refs Are Temporary"
+internal readonly unsafe ref struct JavaScriptHandleScope
 {
+  // A larger list is not kept for the next scope.
+  private const int MaxKeptCapacity = 1024;
+
   [ThreadStatic]
-  private static JavaScriptHandleScope? current;
+  private static FrameStack? threadFrames;
 
-  private readonly JsiContext context;
-  private readonly JavaScriptHandleScope? previous;
-  private List<ExpoJsiValueHandle>? values;
-  private bool disposed;
+  private readonly Frame? frame;
+  private readonly long version;
 
-  private JavaScriptHandleScope(JsiContext context, JavaScriptHandleScope? previous)
+  private JavaScriptHandleScope(Frame frame)
   {
-    this.context = context;
-    this.previous = previous;
+    this.frame = frame;
+    version = frame.Version;
   }
 
   /// <summary>
@@ -48,12 +57,8 @@ internal sealed unsafe class JavaScriptHandleScope : IDisposable
   /// Scopes are thread-local and must be disposed in strict stack order. The returned scope should
   /// be used with <c>using</c> around the runtime access frame that creates scoped refs.
   /// </remarks>
-  public static JavaScriptHandleScope Enter(JsiContext context)
-  {
-    var scope = new JavaScriptHandleScope(context, current);
-    current = scope;
-    return scope;
-  }
+  public static JavaScriptHandleScope Enter(JsiContext context) =>
+      new((threadFrames ??= new FrameStack()).Push(context));
 
   /// <summary>
   /// Gets the current handle scope for a runtime context.
@@ -65,18 +70,10 @@ internal sealed unsafe class JavaScriptHandleScope : IDisposable
   /// <exception cref="InvalidOperationException">
   /// Thrown when there is no active scope for <paramref name="context" />.
   /// </exception>
-  public static JavaScriptHandleScope CurrentFor(JsiContext context)
-  {
-    var scope = current;
-    if (scope is null || scope.disposed || scope.context.Api != context.Api
-        || scope.context.RuntimeHandle != context.RuntimeHandle)
-    {
-      throw new InvalidOperationException(
-          "Scoped JavaScript refs require active runtime access."
-      );
-    }
-    return scope;
-  }
+  public static JavaScriptHandleScope CurrentFor(JsiContext context) =>
+      threadFrames?.Top is { } frame && frame.IsFor(context)
+          ? new(frame)
+          : throw new InvalidOperationException("Scoped JavaScript refs require active runtime access.");
 
   /// <summary>
   /// Gets whether this managed call stack already has exclusive access to the supplied runtime.
@@ -88,14 +85,8 @@ internal sealed unsafe class JavaScriptHandleScope : IDisposable
   /// external sync entry may be supported, but re-entering it from a host-function callback can
   /// deadlock.
   /// </remarks>
-  public static bool IsCurrentFor(JsiContext context)
-  {
-    var scope = current;
-    return scope is not null &&
-        !scope.disposed &&
-        scope.context.Api == context.Api &&
-        scope.context.RuntimeHandle == context.RuntimeHandle;
-  }
+  public static bool IsCurrentFor(JsiContext context) =>
+      threadFrames?.Top is { } frame && frame.IsFor(context);
 
   /// <summary>
   /// Registers a temporary value handle to release when the scope exits.
@@ -106,50 +97,109 @@ internal sealed unsafe class JavaScriptHandleScope : IDisposable
   /// </remarks>
   public ExpoJsiValueHandle TrackValue(ExpoJsiValueHandle handle)
   {
-    ThrowIfDisposed();
+    ThrowIfEnded();
     if (handle != 0)
     {
-      values ??= [];
-      values.Add(handle);
+      (frame!.Values ??= []).Add(handle);
     }
     return handle;
+  }
+
+  /// <summary>Throws when this is a default scope or a scope that ended.</summary>
+  public void ThrowIfEnded()
+  {
+    if (frame is null || frame.Version != version)
+    {
+      ThrowEnded();
+    }
   }
 
   /// <summary>
   /// Leaves the current handle scope and releases all tracked temporary handles.
   /// </summary>
   /// <remarks>
-  /// Handles are released in reverse tracking order. Disposing out of stack order is an error
-  /// because it would make scoped ref lifetimes ambiguous.
+  /// Handles are released in reverse tracking order. Disposing out of stack order, or twice, is an
+  /// error because it would make scoped ref lifetimes ambiguous.
   /// </remarks>
   public void Dispose()
   {
-    if (!ReferenceEquals(current, this))
+    if (frame is null || frame.Version != version || frame.Stack.Top != frame)
     {
       throw new InvalidOperationException("JavaScript handle scopes must be disposed in stack order.");
     }
 
-    current = previous;
-    if (disposed)
+    // Before the pop, so no other scope can use the frame while its handles are released.
+    if (frame.Values is { Count: > 0 } values)
     {
-      return;
+      ReleaseValues(frame, values);
+    }
+    frame.Version++;
+    frame.Stack.Pop();
+  }
+
+  private static void ReleaseValues(Frame frame, List<ExpoJsiValueHandle> values)
+  {
+    for (var index = values.Count - 1; index >= 0; index--)
+    {
+      frame.Api->ReleaseValueHandle(frame.RuntimeHandle, values[index]);
+    }
+    values.Clear();
+    if (values.Capacity > MaxKeptCapacity)
+    {
+      frame.Values = null;
+    }
+  }
+
+  [DoesNotReturn]
+  private static void ThrowEnded() => throw new ObjectDisposedException(nameof(JavaScriptHandleScope));
+
+  // The frames of one thread. The frames after the depth are free.
+  private sealed class FrameStack
+  {
+    private Frame[] frames;
+    private int depth;
+
+    public FrameStack()
+    {
+      frames = new Frame[4];
+      AddFrames(0);
     }
 
-    disposed = true;
-    if (values is not null)
+    public Frame? Top => depth == 0 ? null : frames[depth - 1];
+
+    public Frame Push(JsiContext context)
     {
-      for (var index = values.Count - 1; index >= 0; index--)
+      if (depth == frames.Length)
       {
-        context.Api->ReleaseValueHandle(context.RuntimeHandle, values[index]);
+        Array.Resize(ref frames, depth * 2);
+        AddFrames(depth);
+      }
+      var frame = frames[depth++];
+      frame.Api = context.Api;
+      frame.RuntimeHandle = context.RuntimeHandle;
+      return frame;
+    }
+
+    public void Pop() => depth--;
+
+    private void AddFrames(int start)
+    {
+      for (var index = start; index < frames.Length; index++)
+      {
+        frames[index] = new Frame(this);
       }
     }
   }
 
-  private void ThrowIfDisposed()
+  private sealed class Frame(FrameStack stack)
   {
-    if (disposed)
-    {
-      throw new ObjectDisposedException(nameof(JavaScriptHandleScope));
-    }
+    public readonly FrameStack Stack = stack;
+    public ExpoJsiApi* Api;
+    public ExpoJsiRuntimeHandle RuntimeHandle;
+    // Counts the scopes that used this frame and ended.
+    public long Version;
+    public List<ExpoJsiValueHandle>? Values;
+
+    public bool IsFor(JsiContext context) => Api == context.Api && RuntimeHandle == context.RuntimeHandle;
   }
 }

@@ -1,6 +1,7 @@
 #pragma once
 
 #include <array>
+#include <atomic>
 #include <condition_variable>
 #include <cstddef>
 #include <cstdint>
@@ -37,6 +38,9 @@ public:
   // Passive lifecycle check used by ABI validation paths that must not touch
   // Hermes from the caller thread.
   bool isRuntimeValid() const noexcept;
+
+  // See JsiRuntimeConnector::runtimeValidFlag().
+  std::shared_ptr<const std::atomic<bool>> runtimeValidFlag() const noexcept;
 
   // Thread-affinity predicate for reentrant executor calls. The thread id is
   // published during threadMain startup and remains stable until shutdown.
@@ -145,6 +149,9 @@ private:
   // and defer the microtask checkpoint to the outermost runtime task.
   bool isExecuting_ = false;
   State state_ = State::Created;
+  // Written with mutex_ held, together with state_. It is true only while state_
+  // is Running.
+  const std::shared_ptr<std::atomic<bool>> valid_ = std::make_shared<std::atomic<bool>>(false);
   std::exception_ptr startupException_;
 };
 
@@ -156,6 +163,7 @@ public:
   jsi::Runtime &runtime() override;
   std::shared_ptr<JsiRuntimeExecutor> runtimeExecutor() override;
   bool isRuntimeValid() const override;
+  std::shared_ptr<const std::atomic<bool>> runtimeValidFlag() const override;
   void waitUntilIdle();
   void invalidate() override;
 

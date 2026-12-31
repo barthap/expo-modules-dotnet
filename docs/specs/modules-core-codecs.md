@@ -21,9 +21,58 @@ conversion decision.
   `rg -n '\.\w*CodecExpression\b|\.Expression *(==|!=| is )|Expression\.(StartsWith|EndsWith|Contains)|StartsWith\("(JavaScriptArrayCodec|JavaScriptDictionaryCodec|SharedObjectCodec)|is "(JavaScriptValueCodec|ArrayBufferCodec)"' packages/expo-modules-dotnet/managed/packages/Expo.ModulesCore.Generator`
 - **THEN** it SHALL print no matches
 
+### Requirement: Codecs For Plain Values Use Slots
+
+`IJavaScriptCodec<T>` SHALL declare the static virtual members `SlotKind`, with
+the default `Value`, `DecodeArgument(JavaScriptArguments, uint,
+JavaScriptRuntime, DotnetRuntimeContext)`, and `EncodeResult(T, JavaScriptRuntime,
+DotnetRuntimeContext)`. A codec whose value is one JavaScript boolean, number, or
+string SHALL override all three. These are the codecs for `bool`, the numeric
+types, `string`, enums, `Guid`, `Uri`, `DateTimeOffset`, and `TimeSpan`. `NullableCodec` and
+`NullableReferenceCodec` SHALL use the kind of their child and add both flags.
+Only generated glue calls the two methods, and only for a codec with a plain slot.
+For each other codec it calls `Decode` and `Encode`, so the default body of the
+two methods SHALL throw.
+
+`DecodeArgument` SHALL give the same value or the same exception as `Decode` for
+each JavaScript value. The slot kind promises only the JavaScript type. The codec
+SHALL make each other check itself, for example the range of an integer, because
+a plain number slot can hold `NaN`, a fraction, or a number that is too large.
+`EncodeResult` SHALL give the same JavaScript value as `Encode`.
+
+A codec SHALL have a plain result slot only when its encoding runs no JavaScript.
+The slot of a result becomes a JavaScript value after the module code and the
+release of the leaves, so JavaScript that ran in the encoding would run at another
+time.
+
+`FieldKind` is a static virtual member too, with the default `Value`. It is the kind
+of a record field with this codec. It SHALL have a plain kind only for the values
+that the codec always accepts, for the reason in "Record Fields Cross In One Call".
+So `bool`, `string`, `double`, and `float` have the kind of their slot. A `float` takes
+each number, because the conversion rounds and gives `Infinity` for a number that is too
+large. An integer type has a number range. Each other number type, such as `decimal`,
+`Half`, `Int128`, and `BigInteger`, and `Guid`, `Uri`, `DateTimeOffset`, `TimeSpan`, and
+enums have the kind `Value`. A nullable codec SHALL use the `FieldKind` of its child and
+add both flags. A codec SHALL have a plain `FieldKind` only when it overrides
+`DecodeArgument`.
+
+`JavaScriptArrayCodec` uses the `FieldKind` of its element codec too. A codec whose
+`FieldKind` permits numbers and nothing else SHALL also override `DecodeNumbers` and
+`EncodeNumbers`. They convert several numbers with the results of `Decode` and `Encode`.
+
+#### Scenario: Numbers that the type cannot hold
+- **GIVEN** a `byte` parameter
+- **WHEN** JavaScript passes `NaN`, `-0.5`, `255.5`, `256`, or `2 ** 63`
+- **THEN** the result or the exception SHALL be that of `Decode`
+
+#### Scenario: Nullable plain value
+- **GIVEN** an `int?` parameter and result
+- **WHEN** JavaScript passes `null`, `undefined`, or `5`
+- **THEN** each SHALL arrive in a plain slot, and a `null` result SHALL return in one
+
 ### Requirement: Codecs Release Leaves Through One Protocol
 
-The leaf and the codec contract are defined in `### Requirement: Boundary Leaf
+The leaf and the ownership contract of a codec are defined in `### Requirement: Boundary Leaf
 Ownership Is Explicit` in `ownership-and-scoped-refs.md`.
 
 `IJavaScriptCodec<T>` SHALL declare

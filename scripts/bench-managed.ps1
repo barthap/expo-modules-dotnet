@@ -1,6 +1,7 @@
 [CmdletBinding(PositionalBinding = $false)]
 param(
   [switch]$Help,
+  [switch]$Aot,
   [ValidateSet('x64', 'x86', 'arm64', 'arm64ec')]
   [string]$Arch = 'x64',
   [string]$HermesPrebuiltRoot = $env:HERMES_PREBUILT_ROOT,
@@ -12,11 +13,15 @@ $ErrorActionPreference = 'Stop'
 
 if ($Help) {
   @'
-Usage: scripts\bench-managed.ps1 [-Arch <x64|x86|arm64|arm64ec>] [-- <benchmark args...>]
+Usage: scripts\bench-managed.ps1 [-Aot] [-Arch <x64|x86|arm64|arm64ec>] [-- <benchmark args...>]
 
 Builds everything in Release, then runs the call-path benchmark against the
 Hermes-backed native JSI testhost. Stdout carries only the header, the table, the footer
 line "async rows use the testhost executor", and the warning lines. Build output and progress go to the host.
+
+  -Aot               Publish the benchmark program as NativeAOT and run that binary.
+                     Without it, the program runs on the .NET JIT. Not for arm64ec,
+                     which is not a .NET runtime identifier.
 
 Benchmark arguments (after --):
   --filter <regex>   Run only the cases whose "<name> (<direction>)" matches
@@ -81,6 +86,11 @@ if ($forwardedArgs.Count -gt 0 -and !([string]$forwardedArgs[0]).StartsWith('--'
   exit 64
 }
 
+if ($Aot -and $Arch -eq 'arm64ec') {
+  [Console]::Error.WriteLine('NativeAOT has no arm64ec target. Use -Aot with x64, x86, or arm64.')
+  exit 64
+}
+
 if (!(Test-Path -LiteralPath (Join-Path $HermesPrebuiltRoot 'include\hermes\hermes.h'))) {
   [Console]::Error.WriteLine("Hermes prebuilt was not found at $HermesPrebuiltRoot. Run scripts\build-hermes-windows.ps1 first.")
   exit 1
@@ -126,13 +136,31 @@ Invoke-BuildStep -FilePath 'dotnet' -ArgumentList @(
 )
 
 Write-Host
-Write-Host '==> Building Expo.ModulesCore.Benchmarks'
-Invoke-BuildStep -FilePath 'dotnet' -ArgumentList @(
-  'build',
-  $benchmarkProject,
-  '-c',
-  'Release'
-)
+# The NativeAOT build of the benchmark program. Each run publishes over it.
+$aotDir = Join-Path $repoRoot 'build\benchmark-aot-windows'
+if ($Aot) {
+  Write-Host '==> Publishing Expo.ModulesCore.Benchmarks as NativeAOT'
+  Invoke-BuildStep -FilePath 'dotnet' -ArgumentList @(
+    'publish',
+    $benchmarkProject,
+    '-c',
+    'Release',
+    '-r',
+    "win-$Arch",
+    '-p:BenchmarkNativeAot=true',
+    '-o',
+    $aotDir
+  )
+}
+else {
+  Write-Host '==> Building Expo.ModulesCore.Benchmarks'
+  Invoke-BuildStep -FilePath 'dotnet' -ArgumentList @(
+    'build',
+    $benchmarkProject,
+    '-c',
+    'Release'
+  )
+}
 
 Write-Host
 Write-Host '==> Configuring native testhost'
@@ -171,5 +199,10 @@ $env:EXPO_JSI_TESTHOST_LIBRARY = $testhostDll
 
 Write-Host
 Write-Host '==> Running Expo.ModulesCore.Benchmarks'
-& dotnet run --no-build -c Release --project $benchmarkProject -- @forwardedArgs
+if ($Aot) {
+  & (Join-Path $aotDir 'Expo.ModulesCore.Benchmarks.exe') @forwardedArgs
+}
+else {
+  & dotnet run --no-build -c Release --project $benchmarkProject -- @forwardedArgs
+}
 exit $LASTEXITCODE

@@ -8,13 +8,12 @@ using Xunit;
 
 namespace Expo.JSI.Tests.Interop;
 
-// ABI 24: a host-function callback result with ok = 0 and a non-null value means "throw this
-// value". Upstream iOS relays a jsi::JSError built from a value the same way. These tests use raw
+// A host-function callback can return a status that means "throw this value". Upstream iOS relays a jsi::JSError built from a value the same way. These tests use raw
 // callbacks, so they pin the native meaning without the managed trampoline.
 public sealed unsafe class HostFunctionThrownValueAbiTests
 {
   [Fact]
-  public void FailedResultWithValueThrowsThatValue()
+  public void ThrowValueStatusThrowsThatValue()
   {
     using var fixture = HermesRuntimeFixture.Create();
     using var state = fixture.Runtime.Execute(runtime =>
@@ -37,7 +36,7 @@ public sealed unsafe class HostFunctionThrownValueAbiTests
   }
 
   [Fact]
-  public void FailedResultWithValueReleasesTheErrorOnce()
+  public void ThrowValueStatusReleasesTheErrorOnce()
   {
     using var fixture = HermesRuntimeFixture.Create();
     using var state = fixture.Runtime.Execute(runtime =>
@@ -58,8 +57,8 @@ public sealed unsafe class HostFunctionThrownValueAbiTests
     Assert.Equal(0u, fixture.Counters.OwnedValuesTracked);
   }
 
-  // HostObject getters keep the old meaning: a value with ok = 0 is deleted and native throws the
-  // message. This test passes before and after the change; it guards the scope of the new meaning.
+  // HostObject getters have no such status: a value with ok = 0 is deleted and native throws the
+  // message.
   [Fact]
   public void HostObjectGetterFailureWithValueStillThrowsTheMessage()
   {
@@ -88,7 +87,8 @@ public sealed unsafe class HostFunctionThrownValueAbiTests
         jsi.RuntimeHandle,
         Encoding.UTF8.GetBytes(name),
         0,
-        &ReturnStateValueAsFailure,
+        null,
+        &ThrowStateValue,
         context,
         &ReleaseStateHandle
     );
@@ -127,18 +127,23 @@ public sealed unsafe class HostFunctionThrownValueAbiTests
   }
 
   [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
-  private static ExpoJsiValueResult ReturnStateValueAsFailure(
+  private static ExpoJsiHostFunctionStatus ThrowStateValue(
       nint context,
       nint runtime,
       nint thisValue,
-      nint arguments
+      ExpoJsiSlot* slots,
+      uint slotCount,
+      uint argumentCount,
+      ExpoJsiHostFunctionResult* result
   )
   {
     var state = (RawState)GCHandle.FromIntPtr(context).Target!;
-    var error = state.WithReleasableError
+    result->Error = state.WithReleasableError
         ? new ExpoJsiError(100, state.Message, state.MessageLength, context, &CountErrorRelease)
         : default;
-    return new ExpoJsiValueResult(0, state.Value.AsValue().Detach(), error);
+    result->Slot.Value = state.Value.AsValue().Detach();
+    result->Slot.Tag = ExpoJsiSlotTag.Value;
+    return ExpoJsiHostFunctionStatus.ThrowValue;
   }
 
   [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]

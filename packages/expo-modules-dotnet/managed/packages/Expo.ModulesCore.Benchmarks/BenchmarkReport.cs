@@ -20,6 +20,7 @@ internal static class BenchmarkReport
     "owned linked",
     "owned unlinked",
     "borrowed",
+    "abi calls",
     "native ns/call",
     "bridge ns/call",
   ];
@@ -32,9 +33,9 @@ internal static class BenchmarkReport
     builder.AppendLine($"configuration: {Configuration}");
     builder.AppendLine($"runtime: {RuntimeInformation.FrameworkDescription}");
     builder.AppendLine($"jit: {(RuntimeFeature.IsDynamicCodeCompiled ? "RyuJIT (dynamic code compiled)" : "NativeAOT (no JIT)")}");
-    builder.AppendLine($"tiered compilation: {TieredCompilation}");
-    builder.AppendLine($"tiered PGO: {RuntimeSetting("System.Runtime.TieredPGO", "TieredPGO")}");
-    builder.AppendLine($"quick JIT for loops: {RuntimeSetting("System.Runtime.TieredCompilation.QuickJitForLoops", "TC_QuickJitForLoops")}");
+    builder.AppendLine($"tiered compilation: {JitSetting(TieredCompilation)}");
+    builder.AppendLine($"tiered PGO: {JitSetting(RuntimeSetting("System.Runtime.TieredPGO", "TieredPGO"))}");
+    builder.AppendLine($"quick JIT for loops: {JitSetting(RuntimeSetting("System.Runtime.TieredCompilation.QuickJitForLoops", "TC_QuickJitForLoops"))}");
     builder.AppendLine($"native testhost: {(HermesTestRuntime.NativeTestHostIsOptimized ? "optimized" : "not optimized")}");
     builder.AppendLine($"platform: {RuntimeInformation.RuntimeIdentifier}");
     builder.AppendLine($"logical processors: {Environment.ProcessorCount.ToString(CultureInfo.InvariantCulture)}");
@@ -111,8 +112,17 @@ internal static class BenchmarkReport
 
   private static string TieredCompilation => RuntimeSetting(TieredCompilationSwitch, "TieredCompilation");
 
-  /// <summary>Whether tiered compilation is explicitly off in this process. The default is on.</summary>
-  public static bool TieredCompilationIsOff() => ReadSetting(TieredCompilationSwitch, "TieredCompilation").Enabled == false;
+  // A NativeAOT build has no JIT, so a JIT setting from the config or the environment has no effect.
+  private static string JitSetting(string setting) =>
+      RuntimeFeature.IsDynamicCodeCompiled ? setting : "not applicable (NativeAOT)";
+
+  /// <summary>
+  /// Whether no method is recompiled during the run: a NativeAOT build, or tiered compilation that is
+  /// explicitly off. The default of the JIT is on.
+  /// </summary>
+  public static bool TieredCompilationIsOff() =>
+      !RuntimeFeature.IsDynamicCodeCompiled
+      || ReadSetting(TieredCompilationSwitch, "TieredCompilation").Enabled == false;
 
   /// <summary>
   /// One line per setting that makes the medians unreliable: tiered compilation that is not off, and a
@@ -191,6 +201,7 @@ internal static class BenchmarkReport
     yield return hasCall ? Handles(row.OwnedLinkedPerCall) : "-";
     yield return hasCall ? Handles(row.OwnedUnlinkedPerCall) : "-";
     yield return hasCall ? Handles(row.BorrowedPerCall) : "-";
+    yield return hasCall ? Handles(row.AbiCallsPerCall) : "-";
     yield return row.ControlMedianNanoseconds is { } control
         ? Nanoseconds(control) + (row.IsControlNoisy ? " (noisy)" : "")
         : "-";

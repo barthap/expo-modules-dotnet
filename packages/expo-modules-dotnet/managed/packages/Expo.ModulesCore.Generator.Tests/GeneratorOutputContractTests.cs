@@ -64,7 +64,7 @@ public sealed class GeneratorOutputContractTests
     Assert.Equal(
         new[]
         {
-          "ExpoModulesProvider_Expo_TestModules.g.cs:E6CE271FC071EDB0B2D6814A5B0A62A8056CAD1B8E19C5FD70CCFC55C9C00854",
+          "ExpoModulesProvider_Expo_TestModules.g.cs:7A8A2B33A35F7E269BC07CB3D970E5CB14D0BE9513F19D5AAAEA43DD7CEACFDA",
           "global__Expo_TestModules_ContractModule_DFCB3B03.Events.g.cs:5EDF4B279587289BFFB6A548BD0C43AF76CA8EF3440A2DB17C6C973139943F79",
         },
         result.GetOutputContract()
@@ -100,7 +100,7 @@ public sealed class GeneratorOutputContractTests
     Assert.Equal(
         new[]
         {
-          "ExpoModulesProvider_Expo_TestModules.g.cs:7F1A6B1338D596556BE8134C3CFF28D1AEA5B53B30323FAD155C7643C3D00222",
+          "ExpoModulesProvider_Expo_TestModules.g.cs:27AEEA60EDEB9F26CD87E70521DE97A1213449093381F69A98DEB22A239AC32D",
         },
         result.GetOutputContract()
     );
@@ -203,7 +203,7 @@ public sealed class GeneratorOutputContractTests
     Assert.Equal(
         new[]
         {
-          "ExpoModulesProvider_Expo_TestModules.g.cs:0816EED24A1BC3B6B2D7884F9E9A078AB26236F79C9E624C10F0D6E78B0C2CEF",
+          "ExpoModulesProvider_Expo_TestModules.g.cs:B2471923FB023FB3F60EB44B4752548D0A3265A17AAE476852C9E771EF2B5B19",
           "global__Expo_TestModules_PolicyLeafFreeModule_8D511E8D.Events.g.cs:EB0CCDFABDF861EE54188FA227D628F2A6534E012C2B43EAEF6AFB0C0CA9DE8A",
         },
         result.GetOutputContract()
@@ -258,7 +258,7 @@ public sealed class GeneratorOutputContractTests
     Assert.Equal(
         new[]
         {
-          "ExpoModulesProvider_Expo_TestModules.g.cs:C55C0C67A05F40011882D4A3682BB2DD1047A108570D6E99125A89993E113BE6",
+          "ExpoModulesProvider_Expo_TestModules.g.cs:1C98AE6CCB5D630D471A6F5B8F186A9892F19308841B6F68D750FD74A4D84374",
         },
         result.GetOutputContract()
     );
@@ -316,7 +316,7 @@ public sealed class GeneratorOutputContractTests
     Assert.Equal(
         new[]
         {
-          "ExpoModulesProvider_Expo_TestModules.g.cs:7E4EE7933F0578AA66094DCEF2A83FFE39A3A4B96E62C83AEC3D6779D128A75D",
+          "ExpoModulesProvider_Expo_TestModules.g.cs:4FF5BB9076615172D7FFE7625D01D739445EFD4E01586B583A2B55A130A5273D",
           "global__Expo_TestModules_PolicyEntry_7B42955D.SharedObjectEvents.g.cs:7350FE94400C181F149408B9E9810B59C0B87573FD669DAB1B5D5C808A9A2A92",
         },
         result.GetOutputContract()
@@ -355,7 +355,7 @@ public sealed class GeneratorOutputContractTests
     Assert.Equal(
         new[]
         {
-          "ExpoModulesProvider_Expo_TestModules.g.cs:2D9269761804CF753749FE42D647B1D4CFABFE073E05CD4D4CC18B25CFD12DAB",
+          "ExpoModulesProvider_Expo_TestModules.g.cs:BD2F5286A662C090A2727B202D31B267EEA54B35DDAD83733EC361D54F5B686D",
         },
         result.GetOutputContract()
     );
@@ -414,7 +414,7 @@ public sealed class GeneratorOutputContractTests
     Assert.Equal(
         new[]
         {
-          "ExpoModulesProvider_Expo_TestModules.g.cs:5525CE38CB4F3245E10B713FE22C2C787E75CF2ABEEBDF071E80922BACB44AA5",
+          "ExpoModulesProvider_Expo_TestModules.g.cs:E2563BDEF356E55EFF99E23072EE5237CF6124E902CE83B74B4ACFA31B5D2A5B",
         },
         result.GetOutputContract()
     );
@@ -465,7 +465,7 @@ public sealed class GeneratorOutputContractTests
     Assert.Equal(
         new[]
         {
-          "ExpoModulesProvider_Expo_TestModules.g.cs:76DE60349B56FD82AB783B683F3079218B7F9C2CB90B53C9899F9D7275B4E170",
+          "ExpoModulesProvider_Expo_TestModules.g.cs:FB2690AF3653FF94B25B237F8425317E0E3878E75F73EFA983F219970AFE5651",
         },
         result.GetOutputContract()
     );

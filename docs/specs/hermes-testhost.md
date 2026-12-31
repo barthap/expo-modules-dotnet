@@ -112,6 +112,53 @@ testhost and run the same managed test projects. All runners SHALL pass
 - **AND** it SHALL build the shared native testhost path once and run only the
   selected test projects
 
+### Requirement: All-Value Slots Test Switch
+
+`scripts/test-managed.sh --all-value-slots` and `scripts/test-managed.ps1
+-AllValueSlots` SHALL set the MSBuild property `ExpoModulesTestAllValueSlots` to
+`true`. The project `Expo.ModulesCore.Tests` SHALL make this property visible to
+the generator. With it, generated glue SHALL give each parameter the kind `Value`
+without flags, and SHALL return each result as a `Value`. Each field of a record
+SHALL have the kind `Value` too, in a read and in a write.
+
+A call with a plain argument never runs the code for a `Value` argument of the
+same parameter. So the suite SHALL pass in both modes, with the same JavaScript
+results and errors. A test that asserts a handle count MAY expect another number
+in each mode, through the constant `ALL_VALUE_SLOTS`.
+
+A product project SHALL NOT make the property visible, so it has no effect on an
+app or on an authored module package.
+
+#### Scenario: The suite runs in both modes
+- **GIVEN** a change to the call path
+- **WHEN** a developer runs the test runner without the switch and with it
+- **THEN** both runs SHALL pass
+
+### Requirement: No-Batch Entries Test Switch
+
+`scripts/test-managed.sh --no-batch-entries` and `scripts/test-managed.ps1
+-NoBatchEntries` SHALL set the environment variable
+`EXPO_JSI_TESTHOST_NO_BATCH_ENTRIES` to `1`. With it, `object_read_fields`,
+`object_write_fields`, `array_read_numbers`, and `array_create_from_numbers` of the
+testhost SHALL do nothing and give the status `EXPO_JSI_FIELDS_UNAVAILABLE`. So managed
+code uses its production path for a bridge that cannot read or set several properties
+or elements. The testhost SHALL also offer a control
+that selects this for one runtime, so a test can compare both paths.
+
+The suite SHALL pass with and without the switch, with the same JavaScript results
+and errors. The switch is independent of the all-value slots switch, so there are
+four combinations. A test that asserts a handle count or an ABI call count MAY
+expect another number in each of them.
+
+The switch SHALL be in the testhost only. The production bridge and managed code
+SHALL NOT read the variable.
+
+#### Scenario: The suite runs in each combination
+- **GIVEN** a change to the call path
+- **WHEN** a developer runs the test runner with each combination of the two
+  switches
+- **THEN** the four runs SHALL pass
+
 ### Requirement: Canonical Benchmark Runners
 
 The repository SHALL provide platform-paired call-path benchmark runners:
@@ -124,6 +171,15 @@ through the generator like an authored module. The output SHALL NOT name the
 machine. The benchmark project SHALL run with tiered compilation off, so every
 sample runs fully optimized code. The test runners SHALL build the benchmark
 project, because `Expo.ModulesCore.Tests` references it, and SHALL NOT run it.
+
+Each runner SHALL also offer a NativeAOT lane, `--aot` in the sh script and
+`-Aot` in the PowerShell script. That lane SHALL publish the benchmark program
+itself as NativeAOT and run the binary against the same testhost, so both lanes
+run the same cases. A case that cannot run in one lane SHALL be listed with its
+reason. The NativeAOT setting SHALL belong to the benchmark project, not to a
+global `PublishAot` property. The header SHALL name the code generator, `RyuJIT`
+or `NativeAOT`, and a NativeAOT header SHALL say that the JIT settings do not
+apply.
 
 Before each timed sample the benchmark SHALL collect garbage in .NET and in
 Hermes and wait until the testhost executor is idle, so deferred work of one
@@ -168,7 +224,14 @@ Reasons to keep these as they are:
 - **GIVEN** a developer runs a benchmark runner
 - **WHEN** the run completes
 - **THEN** it SHALL print one row per case with time, managed bytes, handle
-  counts, the native control, and the bridge cost
+  counts, ABI calls, the native control, and the bridge cost
+
+#### Scenario: A developer runs the NativeAOT lane
+
+- **GIVEN** a developer runs a benchmark runner with its NativeAOT option
+- **WHEN** the run completes
+- **THEN** the header SHALL name NativeAOT
+- **AND** the table SHALL have the same cases as the JIT lane
 
 #### Scenario: A sample set is noisy
 
@@ -484,18 +547,18 @@ count each value handle at the point where the counted API table, or the
 testhost's own script evaluation, returns it to managed code. A handle is
 linked when the bridge links it into the per-runtime owned-value list, which it
 does for every owned handle that does not hold undefined, null, a boolean, or a
-number. Two borrowed handles that the bridge creates inside its own trampolines
+number. Three borrowed handles that the bridge creates inside its own trampolines
 SHALL NOT be counted, because the counted API table does not see them: the
-`this` handle of a host-function call, and the value handle that the
-host-object property setter passes to managed code. The benchmark documentation
-SHALL state both. Every entry of the counted API table that returns a value
+`this` handle of a host-function call, the handle in each `VALUE` slot of its
+arguments, and the value handle that the host-object property setter passes to
+managed code. The benchmark documentation SHALL state them. Every entry of the counted API table that returns a value
 handle SHALL be counted, including a handle that a result struct other than a
 value result carries, such as the weak-object lock result.
 
 Reason to keep next to the requirement: counting in the testhost table keeps
 the production bridge free of diagnostics. Counting in the bridge looks more
-complete, but it adds test-only code to production for one constant handle per
-call. The classification in the testhost mirrors the bridge, so a test compares
+complete, but it adds test-only code to production for handles whose number
+follows from the call. The classification in the testhost mirrors the bridge, so a test compares
 the linked counter with the tracked-owned-values counter, while an object, a
 string, and a number are held, to catch drift in any part of the rule.
 
@@ -505,8 +568,8 @@ string, and a number are held, to catch drift in any part of the rule.
 - **WHEN** one call decodes the record
 - **THEN** the counters SHALL report an exact, asserted number of handles of
   each kind
-- **AND** a record with one more field SHALL create exactly one more owned
-  handle
+- **AND** a record with one more number field SHALL create one more owned handle only
+  when a test switch makes each field a handle
 
 #### Scenario: Created handles match released values
 
@@ -570,6 +633,79 @@ that the entry reaches Hermes.
 - **WHEN** the test requests collection and waits for the executor to become
   idle
 - **THEN** the external byte count SHALL be `B`
+
+### Requirement: Runtime Access Counters
+
+The testhost counters SHALL report how many times the runtime state took its
+locks to give an access, to check the release of an owned value, or to drain the
+pending releases. They SHALL also report how many pending releases those drains
+looked at. The bridge counts both, because a test must see a callback that opens
+no access frame: such a callback works, but it takes locks. The lock of the
+owned-value lists SHALL NOT be counted.
+
+The testhost SHALL offer a hook that runs before and after each read of a value
+from a value handle, so a test can end the runtime at a chosen read. The hook
+SHALL NOT be compiled into apps.
+
+A worker thread can call an entry after the test released its runtime, also while
+the process exits. So the testhost SHALL NOT free the API table of a runtime, and
+SHALL NOT destroy the lock and the map that its counting entries use.
+
+#### Scenario: A callback opens no access frame
+
+- **GIVEN** a callback site of the bridge that enters managed code without an
+  access frame
+- **WHEN** the runtime access tests run
+- **THEN** the lock count of that callback SHALL be above zero, and the test
+  SHALL fail
+
+#### Scenario: The runtime ends at each read of an entry
+
+- **GIVEN** an entry that reads owned value handles
+- **WHEN** a test ends the runtime at each of its reads in turn
+- **THEN** the entry SHALL succeed, or fail with an error that says that the
+  runtime ended
+
+### Requirement: Property Name Counters
+
+The testhost counters SHALL report how many property names the bridge made and
+destroyed for the record schemas of a runtime, and how many name tables it released
+and abandoned. The testhost SHALL offer a control that destroys a runtime state with
+abandoned names and reports if the names are still intact, because a test cannot see
+that from JavaScript.
+
+#### Scenario: A runtime ends with names
+- **GIVEN** a runtime that read a record with two fields
+- **WHEN** the runtime ends on the JavaScript thread while JSI is valid
+- **THEN** the counters SHALL report two destroyed names and one released table
+- **AND** after the end of a React Native runtime without JSI they SHALL report no
+  destroyed name and one abandoned table
+
+### Requirement: ABI Call Counter
+
+The testhost SHALL report how many times managed code called an entry of the API
+table while counting was on. It SHALL offer a test-only export that turns the
+counting on and off for one runtime while that runtime is idle, and resetting the
+counters SHALL clear the count. The counter SHALL cover every entry of
+`expo_jsi_api`, and the testhost SHALL fail to compile when an entry is missing.
+While counting is off, the entries that managed code calls through the live table
+SHALL be the ones without the counting wrapper. An entry that managed code calls
+through its own copy of the table MAY keep a wrapper that counts only while
+counting is on. The benchmark SHALL turn counting on only for its count passes,
+never for a timed sample. The production bridge SHALL NOT count calls.
+
+Reason to keep next to the requirement: a change to the call path is often a
+change of the number of ABI calls, and the time alone does not show it. One
+typed wrapper per entry is needed, which C++ templates generate and managed code
+cannot without a hand-written function per signature.
+
+#### Scenario: A record argument is counted
+
+- **GIVEN** a benchmark case passes a record with four fields
+- **WHEN** the benchmark counts it
+- **THEN** its ABI call count SHALL be one above the count of a call with no
+  argument when one entry reads all fields
+- **AND** it SHALL be at least four above with the no-batch entries switch
 
 ### Requirement: Native Benchmark Controls
 

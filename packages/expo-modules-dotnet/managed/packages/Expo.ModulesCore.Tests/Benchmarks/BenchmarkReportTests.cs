@@ -23,7 +23,7 @@ public sealed class BenchmarkReportTests
   {
     return new BenchmarkRow(
         new BenchmarkCase(name, direction, "", call, control is null ? null : "n.f()", "true", isAsync),
-        median, median - 1, spread, step, 8, 2, 1, 3, control,
+        median, median - 1, spread, step, 8, 2, 1, 3, 5, control,
         control is null ? null : controlSpread,
         control is null ? null : controlStep);
   }
@@ -33,18 +33,18 @@ public sealed class BenchmarkReportTests
       [.. line.Trim().Trim('|').Split('|').Select(cell => cell.Trim())];
 
   [Fact]
-  public void Table_HasTheElevenColumnsInOrder()
+  public void Table_HasTheTwelveColumnsInOrder()
   {
     var lines = BenchmarkReport.Table([Row(median: 100)]).Split('\n');
 
     Assert.Equal(
         [
           "case", "direction", "median ns/call", "min ns/call", "spread", "bytes/call",
-          "owned linked", "owned unlinked", "borrowed", "native ns/call", "bridge ns/call",
+          "owned linked", "owned unlinked", "borrowed", "abi calls", "native ns/call", "bridge ns/call",
         ],
         Cells(lines[0]));
     Assert.Equal(
-        ["case", "round trip", "100.0", "99.0", "1.10", "8.0", "2", "1", "3", "40.0", "60.0"],
+        ["case", "round trip", "100.0", "99.0", "1.10", "8.0", "2", "1", "3", "5", "40.0", "60.0"],
         Cells(lines[2]));
   }
 
@@ -64,7 +64,7 @@ public sealed class BenchmarkReportTests
     var cells = Cells(BenchmarkReport.Table([Row(controlSpread: 1.5)]).Split('\n')[2]);
 
     Assert.Equal("1.10", cells[4]);
-    Assert.Equal("40.0 (noisy)", cells[9]);
+    Assert.Equal("40.0 (noisy)", cells[10]);
   }
 
   [Fact]
@@ -73,16 +73,16 @@ public sealed class BenchmarkReportTests
     var cells = Cells(BenchmarkReport.Table([Row(spread: 1.0, step: 1.5)]).Split('\n')[2]);
 
     Assert.Equal("1.00 (noisy)", cells[4]);
-    Assert.Equal("40.0", cells[9]);
+    Assert.Equal("40.0", cells[10]);
   }
 
   // The floor row makes no call, so it creates no handle. A zero would read as a measured result.
   [Fact]
-  public void Table_PrintsDashesInTheHandleColumnsOfTheFloorRow()
+  public void Table_PrintsDashesInTheCountColumnsOfTheFloorRow()
   {
     var cells = Cells(BenchmarkReport.Table([Row(direction: BenchmarkDirection.None, control: null, call: "")]).Split('\n')[2]);
 
-    Assert.Equal(["-", "-", "-"], cells[6..9]);
+    Assert.Equal(["-", "-", "-", "-"], cells[6..10]);
     Assert.Equal("8.0", cells[5]);
   }
 
@@ -92,8 +92,8 @@ public sealed class BenchmarkReportTests
     var row = Cells(BenchmarkReport.Table([Row(direction: BenchmarkDirection.None, control: null)]).Split('\n')[2]);
 
     Assert.Equal("-", row[1]);
-    Assert.Equal("-", row[9]);
     Assert.Equal("-", row[10]);
+    Assert.Equal("-", row[11]);
   }
 
   [Fact]

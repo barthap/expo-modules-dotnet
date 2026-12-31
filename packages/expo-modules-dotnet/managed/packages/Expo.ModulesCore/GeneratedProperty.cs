@@ -35,6 +35,36 @@ public static class GeneratedProperty
       JavaScriptHostFunction getter,
       JavaScriptHostFunction? setter,
       object context
+  ) =>
+      Define(
+          runtimeContext,
+          module,
+          name,
+          GeneratedFunction.ToTyped(getter),
+          JavaScriptSlotKind.Value,
+          setter is null ? null : GeneratedFunction.ToTyped(setter),
+          context
+      );
+
+  /// <summary>
+  /// Defines an accessor property whose getter can return a plain result and whose setter can take a
+  /// plain argument.
+  /// </summary>
+  /// <param name="runtimeContext">The active context that owns the accessor registrations.</param>
+  /// <param name="module">The object that receives the own property.</param>
+  /// <param name="name">The JavaScript property name.</param>
+  /// <param name="getter">The zero-argument getter callback.</param>
+  /// <param name="setterKind">How the argument of the setter reaches the callback.</param>
+  /// <param name="setter">The optional one-argument setter callback.</param>
+  /// <param name="context">The generated callback state.</param>
+  public static void Define(
+      DotnetRuntimeContext runtimeContext,
+      JavaScriptObject module,
+      string name,
+      JavaScriptTypedHostFunction getter,
+      JavaScriptSlotKind setterKind,
+      JavaScriptTypedHostFunction? setter,
+      object context
   )
   {
     ArgumentNullException.ThrowIfNull(runtimeContext);
@@ -61,6 +91,7 @@ public static class GeneratedProperty
     using var getterFunction = runtime.CreateHostFunction(
         $"{name} getter",
         0,
+        [],
         GeneratedFunction.InvokeGeneratedHostFunction,
         getterRegistration,
         null,
@@ -77,6 +108,7 @@ public static class GeneratedProperty
       using var setterFunction = runtime.CreateHostFunction(
           $"{name} setter",
           1,
+          [setterKind],
           GeneratedFunction.InvokeGeneratedHostFunction,
           setterRegistration,
           null,

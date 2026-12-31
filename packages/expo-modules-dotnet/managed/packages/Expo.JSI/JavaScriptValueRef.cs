@@ -13,7 +13,7 @@ namespace Expo.JSI;
 /// </remarks>
 public readonly ref struct JavaScriptValueRef
 {
-  private readonly JavaScriptHandleScope? scope;
+  private readonly JavaScriptHandleScope scope;
   private readonly JavaScriptValueInner inner;
 
   private JavaScriptValueRef(JavaScriptHandleScope scope, JavaScriptValueInner inner)
@@ -164,11 +164,11 @@ public readonly ref struct JavaScriptValueRef
   public JavaScriptValue Retain() =>
     JavaScriptValue.FromOwnedHandle(Inner.Context, Inner.Retain());
 
-  private JavaScriptValueInner Inner
+  internal JavaScriptValueInner Inner
   {
     get
     {
-      _ = Scope;
+      scope.ThrowIfEnded();
       if (inner.Handle == 0)
       {
         throw new ObjectDisposedException(nameof(JavaScriptHandleScope));
@@ -177,6 +177,12 @@ public readonly ref struct JavaScriptValueRef
     }
   }
 
-  private JavaScriptHandleScope Scope =>
-    scope ?? throw new ObjectDisposedException(nameof(JavaScriptHandleScope));
+  private JavaScriptHandleScope Scope
+  {
+    get
+    {
+      scope.ThrowIfEnded();
+      return scope;
+    }
+  }
 }

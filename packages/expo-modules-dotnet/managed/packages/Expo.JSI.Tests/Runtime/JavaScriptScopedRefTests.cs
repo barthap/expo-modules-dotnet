@@ -1,3 +1,4 @@
+using Expo.JSI.Internal;
 using Expo.JSI.Tests.Fixtures;
 using Xunit;
 
@@ -187,5 +188,138 @@ public sealed class JavaScriptScopedRefTests
       Assert.Equal(1u, counters.OwnedValuesCreatedLinked + counters.OwnedValuesCreatedUnlinked);
       return true;
     });
+  }
+
+  // A thread uses the same scope memory again, so a ref must see that its own scope ended.
+  [Fact]
+  public void EachRefThrowsAfterItsScopeEnded()
+  {
+    using var fixture = HermesRuntimeFixture.Create();
+
+    fixture.Runtime.Execute(runtime =>
+    {
+      using var array = fixture.Evaluate("[1]", "scoped-ref-ended-array.js");
+      using var buffer = fixture.Evaluate("new ArrayBuffer(1)", "scoped-ref-ended-buffer.js");
+      JavaScriptValueRef valueRef;
+      JavaScriptObjectRef objectRef;
+      JavaScriptArrayRef arrayRef;
+      JavaScriptArrayBufferRef bufferRef;
+      using (JavaScriptHandleScope.Enter(runtime.Context))
+      {
+        valueRef = array.Ref;
+        objectRef = valueRef.AsObject();
+        arrayRef = valueRef.AsArray();
+        bufferRef = buffer.Ref.AsArrayBuffer();
+        Assert.Equal("1", valueRef.CoerceToString());
+        Assert.Equal(1u, arrayRef.Length);
+      }
+
+      AssertEnded(valueRef, objectRef, arrayRef, bufferRef);
+      using (JavaScriptHandleScope.Enter(runtime.Context))
+      {
+        AssertEnded(valueRef, objectRef, arrayRef, bufferRef);
+      }
+      return true;
+    });
+  }
+
+  private static void AssertEnded(
+      JavaScriptValueRef valueRef,
+      JavaScriptObjectRef objectRef,
+      JavaScriptArrayRef arrayRef,
+      JavaScriptArrayBufferRef bufferRef)
+  {
+    var ended = 0;
+    try { _ = valueRef.Kind; } catch (ObjectDisposedException) { ended++; }
+    try { valueRef.AsObject(); } catch (ObjectDisposedException) { ended++; }
+    try { objectRef.GetProperty("0"); } catch (ObjectDisposedException) { ended++; }
+    try { _ = arrayRef.Length; } catch (ObjectDisposedException) { ended++; }
+    try { bufferRef.Retain(); } catch (ObjectDisposedException) { ended++; }
+    Assert.Equal(5, ended);
+  }
+
+  [Fact]
+  public void ARefOfAnOuterScopeStaysValidAfterInnerScopes()
+  {
+    using var fixture = HermesRuntimeFixture.Create();
+
+    fixture.Runtime.Execute(runtime =>
+    {
+      using var value = fixture.Evaluate("({ a: 'outer' })", "scoped-ref-outer.js");
+      var outer = value.Ref.AsObject();
+      for (var index = 0; index < 3; index++)
+      {
+        Assert.Equal(10, Nest(runtime, 10));
+      }
+      Assert.Equal("outer", outer.GetProperty("a").AsString());
+      return true;
+    });
+
+    static int Nest(JavaScriptRuntime runtime, int depth) =>
+        depth == 0 ? 0 : runtime.Execute(inner => Nest(inner, depth - 1) + 1);
+  }
+
+  // The scopes of one thread use one list of handles for each depth.
+  [Fact]
+  public void EachScopeReleasesItsOwnHandlesOnce()
+  {
+    using var fixture = HermesRuntimeFixture.Create();
+
+    fixture.Runtime.Execute(runtime =>
+    {
+      using var array = fixture.Evaluate("Array.from({ length: 2000 }, (_, i) => i)", "scoped-ref-many.js");
+      foreach (var count in new uint[] { 2000, 3, 0, 5 })
+      {
+        fixture.ResetCounters();
+        runtime.Execute(_ =>
+        {
+          var elements = array.Ref.AsArray();
+          for (uint index = 0; index < count; index++)
+          {
+            Assert.Equal(index, elements.GetValue(index).AsDouble());
+          }
+          Assert.Equal(0u, fixture.Counters.ReleasedValues);
+          return true;
+        });
+        // The elements and the array handle.
+        Assert.Equal(count + 1, fixture.Counters.ReleasedValues);
+      }
+      return true;
+    });
+  }
+
+  [Fact]
+  public void AScopeEndsOnceAndInStackOrder()
+  {
+    using var fixture = HermesRuntimeFixture.Create();
+
+    fixture.Runtime.Execute(runtime =>
+    {
+      var outer = JavaScriptHandleScope.Enter(runtime.Context);
+      var inner = JavaScriptHandleScope.Enter(runtime.Context);
+      Assert.True(DisposeThrows(outer));
+      Assert.False(DisposeThrows(inner));
+
+      var next = JavaScriptHandleScope.Enter(runtime.Context);
+      Assert.True(DisposeThrows(inner));
+      Assert.False(DisposeThrows(next));
+      Assert.False(DisposeThrows(outer));
+      Assert.True(runtime.HasExclusiveRuntimeAccess);
+      return true;
+    });
+    Assert.False(fixture.Runtime.HasExclusiveRuntimeAccess);
+
+    static bool DisposeThrows(JavaScriptHandleScope scope)
+    {
+      try
+      {
+        scope.Dispose();
+        return false;
+      }
+      catch (InvalidOperationException)
+      {
+        return true;
+      }
+    }
   }
 }

@@ -560,6 +560,10 @@ public sealed partial class LeafReleaseModuleTests
     Assert.Equal(1u, leaf.Fixture.Counters.LongLivedArrayBuffersReleased);
   }
 
+  // Each leaf field that is read or written has one handle, which the record codec releases. The text
+  // field of the twin has a handle only when it crosses as a JavaScript value.
+  private static uint LeafFieldHandles(uint fields) => BoundaryMode.PlainFieldsHaveNoHandle ? fields : 0;
+
   [Fact]
   public void AliasInTwoReturnedLeavesReleasesSourceOnce()
   {
@@ -577,7 +581,8 @@ public sealed partial class LeafReleaseModuleTests
     var leafReleases = leaf.Fixture.Counters.ReleasedValues;
 
     // The decoded input and the one retained copy, which both fields alias and Release disposes once.
-    Assert.Equal(twinReleases + 2, leafReleases);
+    // The result writes two leaf fields.
+    Assert.Equal(twinReleases + 2 + LeafFieldHandles(2), leafReleases);
   }
 
   [Fact]
@@ -709,7 +714,8 @@ public sealed partial class LeafReleaseModuleTests
     var leafReleases = leaf.Fixture.Counters.ReleasedValues;
 
     // The decoded value and the returned slot's Retain() copy, which only the result release disposes.
-    Assert.Equal(twinReleases + 2, leafReleases);
+    // The call reads one leaf field and writes one.
+    Assert.Equal(twinReleases + 2 + LeafFieldHandles(2), leafReleases);
   }
 
   [Fact]
@@ -734,8 +740,8 @@ public sealed partial class LeafReleaseModuleTests
     Assert.Equal("true:true", result);
     Assert.Equal(1u, leaf.Fixture.Counters.LongLivedArrayBuffersReleased);
     // The decoded value field and its returned Retain() copy; encode makes a new JavaScript value
-    // and leaves both wrappers for the release.
-    Assert.Equal(twinReleases + 2, leafReleases);
+    // and leaves both wrappers for the release. The call reads two leaf fields and writes two.
+    Assert.Equal(twinReleases + 2 + LeafFieldHandles(4), leafReleases);
   }
 
   [Fact]
@@ -876,8 +882,9 @@ public sealed partial class LeafReleaseModuleTests
     var leafReleases = leaf.Fixture.Counters.ReleasedValues;
 
     Assert.Equal("true:Object", result);
-    // The decoded argument releases once, after the callback returns.
-    Assert.Equal(twinReleases + 1, leafReleases);
+    // The decoded argument releases once, after the callback returns. The callback argument writes
+    // two leaf fields.
+    Assert.Equal(twinReleases + 1 + LeafFieldHandles(2), leafReleases);
   }
 
   [Fact]

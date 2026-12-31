@@ -60,11 +60,83 @@ invoke JSI.
   without queuing work on the runtime executor
 - **AND** the release SHALL NOT overlap a concurrent preparation sweep
 
+### Requirement: An Entry Reads An Owned Handle Once
+
+A teardown on another thread can take the value of an owned handle while an ABI
+entry runs. An entry SHALL read the value of each handle once and SHALL use that
+value until it returns. When the value is already gone at that read, the entry
+SHALL fail with "Runtime connector is invalid.". It SHALL NOT report a wrong
+type, and SHALL NOT use `undefined` for the missing value.
+
+The pointer to the value SHALL be atomic. A teardown that does not run on the
+runtime thread SHALL abandon the value and SHALL NOT free it, so an entry that
+already read the pointer can still use it. A sweep frees the value on the runtime
+thread. An entry that runs JavaScript SHALL therefore take its own reference to
+each value that it uses after that JavaScript. The checks for a `Promise` and an
+`Error` SHALL take the object before they read the global constructor, because a
+getter of that property can end the runtime.
+
+#### Scenario: The runtime ends before the read
+- **GIVEN** an entry got its runtime access
+- **WHEN** another thread ends the runtime before the entry reads its handle
+- **THEN** the entry SHALL fail with "Runtime connector is invalid."
+
+#### Scenario: The runtime ends after the read
+- **GIVEN** an entry read its handle
+- **WHEN** another thread ends the runtime before the entry returns
+- **THEN** the entry SHALL work with the value that it read, or fail because the
+  runtime ended
+
+#### Scenario: A constructor getter ends the runtime
+- **GIVEN** a getter for the global `Error` that ends the runtime and returns the
+  constructor
+- **WHEN** managed code checks if an error object is an `Error`
+- **THEN** the check SHALL answer `true`
+
+### Requirement: Property Names Belong To Their Runtime
+
+The bridge SHALL make the property names of a record schema at the first use of the
+schema in a runtime, and SHALL keep them until the end of that runtime. The names
+of a runtime SHALL be one long-lived object of its state. The end of the runtime
+SHALL release them on the JavaScript thread while JSI is valid, or abandon them
+without a JSI call. No name SHALL be in a static, a thread-local, or a closure,
+because a name of one runtime is not valid in another one, and two runtimes can
+live at the same time.
+
+A read or a write of a record can run JavaScript, which can end the runtime or use
+more schemas. The names that the read or the write uses SHALL stay valid until it
+returns.
+
+**Implementation note**: a running entry has a shared pointer to the names of its
+schema. After a release it can be the last owner, and then it destroys them on the
+JavaScript thread. Abandoned names are never destroyed and their memory is never
+freed, because the teardown can run on another thread while an entry uses them. So
+each ended React Native runtime leaves its names in memory: one row for each schema
+that it used. The schemas have no JSI value, and live until the process ends.
+
+#### Scenario: Two runtimes use one record type
+- **GIVEN** two runtimes that used the same record type
+- **WHEN** one of them ends
+- **THEN** the record type SHALL still work in the other one
+
+#### Scenario: A getter ends the runtime
+- **GIVEN** a record whose first property has a getter that ends the runtime
+- **WHEN** managed code reads the record
+- **THEN** no name SHALL be used after it was destroyed
+
 ### Requirement: Scoped Refs Are Temporary
 
 Scoped refs SHALL be valid only during an active runtime access frame, such as
 `JavaScriptRuntime.Execute`, scheduled runtime work, or a host-function
 callback.
+
+Each access frame SHALL enter one handle scope, also when no argument has a
+handle, because the scope is also what shows that managed code has runtime
+access. A thread SHALL reuse the memory of its scopes, one for each nesting
+depth, so a scope allocates nothing after the first use of its depth. A ref SHALL
+hold the version of its scope and SHALL compare it at each use. So it fails after
+its scope ended, also when a later scope uses the same memory. A scope SHALL end
+once and in stack order.
 
 #### Scenario: Host function reads an argument
 - **GIVEN** a managed host-function callback receives `JavaScriptArguments`
@@ -92,11 +164,20 @@ handle scope and released when that scope exits.
 #### Scenario: Invalid ref is used
 - **GIVEN** a default ref or a ref whose scope has ended
 - **WHEN** managed code tries to use it
-- **THEN** managed code SHALL fail loudly before touching native memory
+- **THEN** managed code SHALL throw `ObjectDisposedException` before touching
+  native memory
+
+#### Scenario: A later scope uses the memory of an ended scope
+- **GIVEN** a ref whose scope has ended
+- **WHEN** another scope of the same depth is active on the thread and managed
+  code uses the ref
+- **THEN** managed code SHALL throw `ObjectDisposedException`
 
 ### Requirement: Runtime Handles Are Borrowed
 
-`JavaScriptRuntime` SHALL NOT own the native runtime handle.
+`JavaScriptRuntime` SHALL NOT own the native runtime handle. It SHALL hold no
+state of a call. An access frame SHALL get the `JavaScriptRuntime` object that
+created its host function, host object, or scheduled work, and not a new object.
 
 #### Scenario: Runtime wrapper is created
 - **GIVEN** native creates or owns a JavaScript runtime

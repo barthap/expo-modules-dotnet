@@ -1,5 +1,6 @@
 #pragma once
 
+#include <atomic>
 #include <functional>
 #include <memory>
 
@@ -47,6 +48,12 @@ public:
   // @ref docs/specs/runtime-and-abi.md "Native runtime lifetime ownership"
   virtual std::shared_ptr<JsiRuntimeExecutor> runtimeExecutor() = 0;
   virtual bool isRuntimeValid() const = 0;
+  // The answer of isRuntimeValid(), readable with no lock. The connector writes it
+  // in the critical section that changes that answer, so an access that starts
+  // after invalidate() returned sees false. Shared, because the reader can live
+  // longer than the connector.
+  // @ref docs/specs/runtime-and-abi.md "Runtime Access Inside A Callback Takes No Lock"
+  virtual std::shared_ptr<const std::atomic<bool>> runtimeValidFlag() const = 0;
   virtual void invalidate() = 0;
 };
 

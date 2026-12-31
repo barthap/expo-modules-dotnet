@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Text;
 
@@ -8,24 +9,6 @@ internal readonly unsafe struct ExpoJsiApi
 {
   public readonly uint Size;
   public readonly uint Version;
-
-  /// <summary>
-  /// Native function pointer for creating an owned JavaScript number value.
-  /// Signature: (runtimeHandle, value) => result.
-  /// </summary>
-  private readonly delegate* unmanaged[Cdecl]<
-    ExpoJsiRuntimeHandle,
-    double,
-    ExpoJsiValueResult> CreateNumber;
-
-  /// <summary>
-  /// Native function pointer for creating an owned JavaScript boolean value.
-  /// Signature: (runtimeHandle, value) => result.
-  /// </summary>
-  private readonly delegate* unmanaged[Cdecl]<
-    ExpoJsiRuntimeHandle,
-    byte,
-    ExpoJsiValueResult> CreateBool;
 
   /// <summary>
   /// Native function pointer for getting the kind of a JavaScript value.
@@ -155,27 +138,19 @@ internal readonly unsafe struct ExpoJsiApi
     byte*,
     int,
     uint,
+    ExpoJsiSignature*,
     delegate* unmanaged[Cdecl]<
       nint,
       ExpoJsiRuntimeHandle,
       ExpoJsiValueHandle,
-      ExpoJsiArgumentsHandle,
-    ExpoJsiValueResult>,
+      ExpoJsiSlot*,
+      uint,
+      uint,
+      ExpoJsiHostFunctionResult*,
+      ExpoJsiHostFunctionStatus>,
     nint,
     delegate* unmanaged[Cdecl]<nint, void>,
     ExpoJsiValueResult> CreateHostFunction;
-
-  private readonly delegate* unmanaged[Cdecl]<
-    ExpoJsiRuntimeHandle,
-    ExpoJsiArgumentsHandle,
-    ExpoJsiError*,
-    uint> GetArgumentsCount;
-
-  private readonly delegate* unmanaged[Cdecl]<
-    ExpoJsiRuntimeHandle,
-    ExpoJsiArgumentsHandle,
-    uint,
-    ExpoJsiValueResult> GetArgumentValue;
 
   private readonly delegate* unmanaged[Cdecl]<
     ExpoJsiRuntimeHandle,
@@ -327,12 +302,12 @@ internal readonly unsafe struct ExpoJsiApi
   private readonly delegate* unmanaged[Cdecl]<ExpoJsiRuntimeHandle, ExpoJsiArrayBufferHandle, ExpoJsiValueResult> ArrayBufferAsValue;
   private readonly delegate* unmanaged[Cdecl]<ExpoJsiArrayBufferHandle, void> ArrayBufferRelease;
   private readonly delegate* unmanaged[Cdecl]<ExpoJsiRuntimeHandle, ExpoJsiValueHandle, ExpoJsiMutableBufferResult> ArrayBufferTryGetMutableBuffer;
-  private readonly delegate* unmanaged[Cdecl]<int, ExpoJsiMutableBufferResult> MutableBufferAllocate;
-  private readonly delegate* unmanaged[Cdecl]<byte*, int, ExpoJsiMutableBufferResult> MutableBufferCopy;
-  private readonly delegate* unmanaged[Cdecl]<ExpoJsiMutableBufferHandle, ExpoJsiMutableBufferResult> MutableBufferCloneHandle;
-  private readonly delegate* unmanaged[Cdecl]<ExpoJsiMutableBufferHandle, ExpoJsiByteSpanResult> MutableBufferGetBytes;
+  internal readonly delegate* unmanaged[Cdecl]<int, ExpoJsiMutableBufferResult> MutableBufferAllocate;
+  internal readonly delegate* unmanaged[Cdecl]<byte*, int, ExpoJsiMutableBufferResult> MutableBufferCopy;
+  internal readonly delegate* unmanaged[Cdecl]<ExpoJsiMutableBufferHandle, ExpoJsiMutableBufferResult> MutableBufferCloneHandle;
+  internal readonly delegate* unmanaged[Cdecl]<ExpoJsiMutableBufferHandle, ExpoJsiByteSpanResult> MutableBufferGetBytes;
   private readonly delegate* unmanaged[Cdecl]<ExpoJsiRuntimeHandle, ExpoJsiMutableBufferHandle, ExpoJsiValueResult> MutableBufferAsValue;
-  private readonly delegate* unmanaged[Cdecl]<ExpoJsiMutableBufferHandle, void> MutableBufferRelease;
+  internal readonly delegate* unmanaged[Cdecl]<ExpoJsiMutableBufferHandle, void> MutableBufferRelease;
   private readonly delegate* unmanaged[Cdecl]<
     ExpoJsiRuntimeHandle,
     ExpoJsiValueHandle,
@@ -352,6 +327,52 @@ internal readonly unsafe struct ExpoJsiApi
     ExpoJsiValueHandle,
     ulong,
     ExpoJsiError> ObjectSetExternalMemoryPressure;
+
+  private readonly delegate* unmanaged[Cdecl]<ExpoJsiFieldDescription*, uint, uint*, byte> SchemaRegister;
+
+  private readonly delegate* unmanaged[Cdecl]<
+    ExpoJsiRuntimeHandle,
+    ExpoJsiValueHandle,
+    uint,
+    uint,
+    ExpoJsiSlot*,
+    uint,
+    byte*,
+    uint,
+    uint*,
+    ExpoJsiError*,
+    ExpoJsiFieldsStatus> ObjectReadFields;
+
+  private readonly delegate* unmanaged[Cdecl]<
+    ExpoJsiRuntimeHandle,
+    ExpoJsiValueHandle*,
+    uint,
+    uint,
+    ExpoJsiSlot*,
+    uint,
+    uint*,
+    ExpoJsiError*,
+    ExpoJsiFieldsStatus> ObjectWriteFields;
+
+  private readonly delegate* unmanaged[Cdecl]<
+    ExpoJsiRuntimeHandle,
+    ExpoJsiValueHandle,
+    uint,
+    ExpoJsiNumberRange*,
+    double*,
+    uint,
+    uint*,
+    ExpoJsiValueHandle*,
+    ExpoJsiError*,
+    ExpoJsiFieldsStatus> ArrayReadNumbers;
+
+  private readonly delegate* unmanaged[Cdecl]<
+    ExpoJsiRuntimeHandle,
+    double*,
+    uint,
+    ExpoJsiValueHandle*,
+    ExpoJsiError*,
+    ExpoJsiFieldsStatus> ArrayCreateFromNumbers;
 
   private static readonly UTF8Encoding StrictUtf8 = new(
     encoderShouldEmitUTF8Identifier: false,
@@ -377,9 +398,7 @@ internal readonly unsafe struct ExpoJsiApi
       );
     }
     if (
-      this.CreateNumber is null
-      || this.CreateBool is null
-      || this.GetValueKind is null
+      this.GetValueKind is null
       || this.GetBool is null
       || this.GetDouble is null
       || this.GetGlobalObject is null
@@ -399,8 +418,6 @@ internal readonly unsafe struct ExpoJsiApi
       || this.FunctionCallWithThis is null
       || this.FunctionCallAsConstructor is null
       || this.CreateHostFunction is null
-      || this.GetArgumentsCount is null
-      || this.GetArgumentValue is null
       || this.ReleasePromise is null
       || this.ReleaseValue is null
       || this.CreateString is null
@@ -438,6 +455,11 @@ internal readonly unsafe struct ExpoJsiApi
       || this.WeakObjectLock is null
       || this.WeakObjectRelease is null
       || this.ObjectSetExternalMemoryPressure is null
+      || this.SchemaRegister is null
+      || this.ObjectReadFields is null
+      || this.ObjectWriteFields is null
+      || this.ArrayReadNumbers is null
+      || this.ArrayCreateFromNumbers is null
     )
     {
       throw new InvalidOperationException("Expo JSI API table is missing required functions.");
@@ -591,7 +613,7 @@ internal readonly unsafe struct ExpoJsiApi
 
     try
     {
-      return StrictUtf8.GetString(new ReadOnlySpan<byte>(result.Data, result.Length));
+      return DecodeUtf8(result.Data, checked((uint)result.Length));
     }
     finally
     {
@@ -601,6 +623,35 @@ internal readonly unsafe struct ExpoJsiApi
       }
     }
   }
+
+  public static string DecodeUtf8(byte* data, uint length) =>
+      StrictUtf8.GetString(new ReadOnlySpan<byte>(data, checked((int)length)));
+
+  // Gives false when the text does not fit. Throws for text that is not valid UTF-16, because native
+  // does not check the bytes of a slot.
+  // @ref docs/specs/runtime-and-abi.md "UTF-8 String Contract"
+  public static bool TryEncodeUtf8(string text, Span<byte> destination, out int length) =>
+      StrictUtf8.TryGetBytes(text, destination, out length);
+
+  // @ref docs/specs/runtime-and-abi.md "UTF-8 String Contract"
+  // Native does not check the bytes of a result, so text that is not valid UTF-16 throws here.
+  public static void WriteStringResult(string text, ExpoJsiHostFunctionResult* result)
+  {
+    var length = StrictUtf8.GetByteCount(text);
+    if (length > 0)
+    {
+      var data = (byte*)NativeMemory.Alloc((nuint)length);
+      StrictUtf8.GetBytes(text, new Span<byte>(data, length));
+      result->Slot.Utf8 = data;
+      result->Slot.Length = (uint)length;
+      result->Release = &ReleaseStringResult;
+    }
+    result->Slot.Tag = ExpoJsiSlotTag.String;
+  }
+
+  [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
+  private static void ReleaseStringResult(byte* data, nuint length, nuint capacity) =>
+      NativeMemory.Free(data);
 
   private static void ThrowNativeError(ExpoJsiError error, string fallback)
   {
@@ -854,13 +905,17 @@ internal readonly unsafe struct ExpoJsiApi
   public ExpoJsiValueResult CreateHostFunctionValue(
     ExpoJsiRuntimeHandle runtimeHandle,
     ReadOnlySpan<byte> name,
-    uint parameterCount,
+    uint length,
+    ExpoJsiSignature* signature,
     delegate* unmanaged[Cdecl]<
       nint,
       ExpoJsiRuntimeHandle,
       ExpoJsiValueHandle,
-      ExpoJsiArgumentsHandle,
-      ExpoJsiValueResult> callback,
+      ExpoJsiSlot*,
+      uint,
+      uint,
+      ExpoJsiHostFunctionResult*,
+      ExpoJsiHostFunctionStatus> callback,
     nint callbackContext,
     delegate* unmanaged[Cdecl]<nint, void> releaseCallbackContext
   )
@@ -871,7 +926,8 @@ internal readonly unsafe struct ExpoJsiApi
         runtimeHandle,
         namePtr,
         name.Length,
-        parameterCount,
+        length,
+        signature,
         callback,
         callbackContext,
         releaseCallbackContext
@@ -910,24 +966,6 @@ internal readonly unsafe struct ExpoJsiApi
         callbackContext,
         releaseCallbackContext
     );
-  }
-
-  public uint GetArgumentCount(
-    ExpoJsiRuntimeHandle runtimeHandle,
-    ExpoJsiArgumentsHandle argumentsHandle,
-    ExpoJsiError* error
-  )
-  {
-    return GetArgumentsCount(runtimeHandle, argumentsHandle, error);
-  }
-
-  public ExpoJsiValueResult GetArgument(
-    ExpoJsiRuntimeHandle runtimeHandle,
-    ExpoJsiArgumentsHandle argumentsHandle,
-    uint index
-  )
-  {
-    return GetArgumentValue(runtimeHandle, argumentsHandle, index);
   }
 
   public void ReleasePromiseHandle(
@@ -1011,30 +1049,106 @@ internal readonly unsafe struct ExpoJsiApi
       ExpoJsiValueHandle valueHandle
   ) => ArrayBufferTryGetMutableBuffer(runtimeHandle, valueHandle);
 
-  public ExpoJsiMutableBufferResult AllocateMutableBuffer(int byteLength) =>
-    MutableBufferAllocate(byteLength);
-
-  public ExpoJsiMutableBufferResult CopyMutableBuffer(ReadOnlySpan<byte> bytes)
-  {
-    fixed (byte* data = bytes)
-    {
-      return MutableBufferCopy(data, bytes.Length);
-    }
-  }
-
-  public ExpoJsiMutableBufferResult CloneMutableBuffer(ExpoJsiMutableBufferHandle handle) =>
-    MutableBufferCloneHandle(handle);
-
-  public ExpoJsiByteSpanResult GetMutableBufferBytes(ExpoJsiMutableBufferHandle handle) =>
-    MutableBufferGetBytes(handle);
-
   public ExpoJsiValueResult ConvertMutableBufferToValue(
       ExpoJsiRuntimeHandle runtimeHandle,
       ExpoJsiMutableBufferHandle handle
   ) => MutableBufferAsValue(runtimeHandle, handle);
 
-  public void ReleaseMutableBuffer(ExpoJsiMutableBufferHandle handle) => MutableBufferRelease(handle);
+  // Gives 0 when the bridge rejects a field.
+  public uint RegisterSchema(ReadOnlySpan<ExpoJsiFieldDescription> fields)
+  {
+    uint schemaId = 0;
+    fixed (ExpoJsiFieldDescription* fieldsPtr = fields)
+    {
+      return SchemaRegister(fieldsPtr, (uint)fields.Length, &schemaId) != 0 ? schemaId : 0;
+    }
+  }
+
+  public ExpoJsiFieldsStatus ReadObjectFields(
+      ExpoJsiRuntimeHandle runtimeHandle,
+      ExpoJsiValueHandle objectHandle,
+      uint schemaId,
+      uint firstField,
+      Span<ExpoJsiSlot> slots,
+      Span<byte> text,
+      out uint nextField,
+      out ExpoJsiError error)
+  {
+    nextField = firstField;
+    error = default;
+    fixed (ExpoJsiSlot* slotsPtr = slots)
+    fixed (byte* textPtr = text)
+    fixed (uint* nextFieldPtr = &nextField)
+    fixed (ExpoJsiError* errorPtr = &error)
+    {
+      return ObjectReadFields(
+          runtimeHandle, objectHandle, schemaId, firstField, slotsPtr, (uint)slots.Length, textPtr, (uint)text.Length,
+          nextFieldPtr, errorPtr);
+    }
+  }
+
+  public ExpoJsiFieldsStatus WriteObjectFields(
+      ExpoJsiRuntimeHandle runtimeHandle,
+      ref ExpoJsiValueHandle objectHandle,
+      uint schemaId,
+      uint firstField,
+      ReadOnlySpan<ExpoJsiSlot> slots,
+      out uint nextField,
+      out ExpoJsiError error)
+  {
+    nextField = firstField;
+    error = default;
+    fixed (ExpoJsiValueHandle* objectPtr = &objectHandle)
+    fixed (ExpoJsiSlot* slotsPtr = slots)
+    fixed (uint* nextFieldPtr = &nextField)
+    fixed (ExpoJsiError* errorPtr = &error)
+    {
+      return ObjectWriteFields(
+          runtimeHandle, objectPtr, schemaId, firstField, slotsPtr, (uint)slots.Length, nextFieldPtr, errorPtr);
+    }
+  }
+
+  // A null range accepts each number. `stopped` is the element that ended the read, or 0.
+  public ExpoJsiFieldsStatus ReadArrayNumbers(
+      ExpoJsiRuntimeHandle runtimeHandle,
+      ExpoJsiValueHandle arrayHandle,
+      uint firstIndex,
+      ExpoJsiNumberRange* range,
+      Span<double> values,
+      out uint count,
+      out ExpoJsiValueHandle stopped,
+      out ExpoJsiError error)
+  {
+    count = 0;
+    stopped = 0;
+    error = default;
+    fixed (double* valuesPtr = values)
+    fixed (uint* countPtr = &count)
+    fixed (ExpoJsiValueHandle* stoppedPtr = &stopped)
+    fixed (ExpoJsiError* errorPtr = &error)
+    {
+      return ArrayReadNumbers(
+          runtimeHandle, arrayHandle, firstIndex, range, valuesPtr, (uint)values.Length, countPtr, stoppedPtr, errorPtr);
+    }
+  }
+
+  // The array is 0 with the status OK when a setter ended the runtime.
+  public ExpoJsiFieldsStatus CreateArrayFromNumbers(
+      ExpoJsiRuntimeHandle runtimeHandle,
+      ReadOnlySpan<double> values,
+      out ExpoJsiValueHandle array,
+      out ExpoJsiError error)
+  {
+    array = 0;
+    error = default;
+    fixed (double* valuesPtr = values)
+    fixed (ExpoJsiValueHandle* arrayPtr = &array)
+    fixed (ExpoJsiError* errorPtr = &error)
+    {
+      return ArrayCreateFromNumbers(runtimeHandle, valuesPtr, (uint)values.Length, arrayPtr, errorPtr);
+    }
+  }
 
   public static uint ExpectedSize => (uint)sizeof(ExpoJsiApi);
-  public const uint ExpectedVersion = 27;
+  public const uint ExpectedVersion = 31;
 }

@@ -11,22 +11,27 @@ public sealed class HandleCountTests
   // Derivation for one `m.take12(r12)` call, from the generated record decoder and the bridge. The
   // counters are reset after the script that builds r12 and before the call, and the call script
   // ends in `undefined`.
-  //   Borrowed: the decoder reads the argument once through get_argument_value, which returns a
-  //     borrowed handle. That is 1.
-  //   Linked owned: AsObject() on the argument calls value_retain_as and returns an owned object, 1.
-  //     GetProperty("s1".."s6") calls object_get_property and returns an owned string each, 6. That
-  //     is 7.
-  //   Unlinked owned: GetProperty("n1".."n6") returns an owned number each, 6. The binding returns
-  //     CreateUndefined(), which calls create_primitive_value, 1. The Run call evaluates a script
-  //     whose completion value is `undefined`, and evaluate_script counts that owned handle, 1. That
-  //     is 8.
-  //   Return handles: the CreateUndefined() result goes back to native as the host function result,
-  //     and native frees it with delete, not release_value. That is 1. Every other owned handle is
+  //   Borrowed: the bridge makes the borrowed handle of the argument itself, without an entry of the
+  //     table, so it is not counted. That is 0.
+  //   Linked owned: the read entry returns the strings "s1".."s6" as text, without a handle. That is
+  //     0. With the all-value slots test switch, it returns an owned handle for each of them, 6. With
+  //     the no-batch entries test switch, AsObject() on the argument calls value_retain_as and
+  //     returns an owned object, 1, and GetProperty("s1".."s6") calls object_get_property and
+  //     returns an owned string each, 6. That is 7.
+  //   Unlinked owned: the read entry returns the numbers "n1".."n6" without a handle. With each
+  //     switch, each of them has an owned handle, 6. The Run call evaluates a script whose completion
+  //     value is `undefined`, and evaluate_script counts that owned handle, 1. The result of the call
+  //     adds ReturnHandles.
+  //   Return handles: an undefined result has no handle. That is 0. With the all-value slots test
+  //     switch, the binding returns CreateUndefined(), which calls create_primitive_value, and native
+  //     frees the handle with delete, not release_value. That is 1. Every other owned handle is
   //     released through release_value, including the script result, which Run disposes.
-  private const uint ExpectedLinked12 = 7;
-  private const uint ExpectedUnlinked12 = 8;
-  private const uint ExpectedBorrowed12 = 1;
-  private const uint ReturnHandles = 1;
+  private static readonly uint ExpectedLinked12 =
+      BoundaryMode.PlainFieldsHaveNoHandle ? 0u : BoundaryMode.BatchEntries ? 6u : 7u;
+  private static readonly uint ExpectedUnlinked12 = 6 * HandlesOfNumberField + 1 + ReturnHandles;
+  private const uint ExpectedBorrowed12 = 0;
+  private const uint ReturnHandles = BoundaryMode.PlainSlots ? 0 : 1;
+  private static uint HandlesOfNumberField => BoundaryMode.PlainFieldsHaveNoHandle ? 0u : 1u;
 
   private const string Record12Script =
       "globalThis.r12 = { n1: 1, n2: 2, n3: 3, n4: 4, n5: 5, n6: 6, " +
@@ -50,7 +55,7 @@ public sealed class HandleCountTests
   }
 
   [Fact]
-  public void OneMoreNumberFieldCreatesExactlyOneMoreUnlinkedOwnedHandle()
+  public void OneMoreNumberFieldCreatesOneMoreHandleOnlyWithoutPlainFields()
   {
     using var fixture = HandleCountFixture.Create();
     fixture.Run(Record12Script);
@@ -66,7 +71,7 @@ public sealed class HandleCountTests
     var c13 = fixture.Fixture.Counters;
 
     Assert.Equal(c12.OwnedValuesCreatedLinked, c13.OwnedValuesCreatedLinked);
-    Assert.Equal(c12.OwnedValuesCreatedUnlinked + 1, c13.OwnedValuesCreatedUnlinked);
+    Assert.Equal(c12.OwnedValuesCreatedUnlinked + HandlesOfNumberField, c13.OwnedValuesCreatedUnlinked);
     Assert.Equal(c12.BorrowedValuesCreated, c13.BorrowedValuesCreated);
   }
 

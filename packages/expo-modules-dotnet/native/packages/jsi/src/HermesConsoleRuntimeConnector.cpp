@@ -60,6 +60,12 @@ bool HermesConsoleRuntimeExecutor::isRuntimeValid() const noexcept
   return state_ == State::Running && runtime_ != nullptr;
 }
 
+std::shared_ptr<const std::atomic<bool>> HermesConsoleRuntimeExecutor::runtimeValidFlag()
+  const noexcept
+{
+  return valid_;
+}
+
 bool HermesConsoleRuntimeExecutor::isOnRuntimeThread() const noexcept
 {
   std::lock_guard<std::mutex> lock(mutex_);
@@ -228,6 +234,7 @@ void HermesConsoleRuntimeExecutor::shutdown() noexcept
     std::lock_guard<std::mutex> lock(mutex_);
     if (state_ != State::Stopped) {
       state_ = State::Stopping;
+      valid_->store(false, std::memory_order_release);
       paused_ = false;
       // Queued work has not started, so it is released rather than invoked.
       // A running task is allowed to finish on the executor thread below.
@@ -263,6 +270,7 @@ void HermesConsoleRuntimeExecutor::threadMain()
       std::lock_guard<std::mutex> lock(mutex_);
       runtime_ = std::move(runtime);
       state_ = State::Running;
+      valid_->store(true, std::memory_order_release);
     }
     idleChanged_.notify_all();
     workAvailable_.notify_all();
@@ -348,6 +356,7 @@ void HermesConsoleRuntimeExecutor::threadMain()
       std::lock_guard<std::mutex> lock(mutex_);
       startupException_ = std::current_exception();
       state_ = State::Stopped;
+      valid_->store(false, std::memory_order_release);
       failedRuntime = std::move(runtime_);
       releaseQueuedTasksLocked();
     }
@@ -461,6 +470,11 @@ std::shared_ptr<JsiRuntimeExecutor> HermesConsoleRuntimeConnector::runtimeExecut
 bool HermesConsoleRuntimeConnector::isRuntimeValid() const
 {
   return runtimeExecutor_->isRuntimeValid();
+}
+
+std::shared_ptr<const std::atomic<bool>> HermesConsoleRuntimeConnector::runtimeValidFlag() const
+{
+  return runtimeExecutor_->runtimeValidFlag();
 }
 
 void HermesConsoleRuntimeConnector::waitUntilIdle()
