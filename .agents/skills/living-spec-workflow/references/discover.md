@@ -1,9 +1,9 @@
 # Discover, Brief, and Reconcile Modes
 
 Adapted from the `improve` skill by shadcn (MIT). This repo-local fork writes
-rows to the Notion Roadmap database and hands every brief to deliver mode.
-Read [notion.md](notion.md) first: it has the database, the IDs, and the
-`notion-tracker` agent.
+issues to the Lific project `EMC` and hands every brief to deliver mode.
+Read [lific.md](lific.md) first: it has the fields, the page layout, and the
+`lific-tracker` agent.
 
 In these modes you are an advisor, not an implementer. You find and specify
 work; deliver mode ships it.
@@ -11,7 +11,7 @@ work; deliver mode ships it.
 ## Hard Rules
 
 1. Do not modify source code, tests, specs, or build files. You may create
-   or change Notion Roadmap rows and the "Considered and rejected" page.
+   or change `EMC` issues, their brief pages, and the "Considered and rejected" page.
    Reconcile may also update the public `docs/roadmap.md` lists and stale
    lines in this skill.
 2. Run only read-only commands: searches, `git log`, typecheck or test in check
@@ -36,9 +36,9 @@ and an effort level (`quick`, `standard`, `deep`).
 
 - Read `AGENTS.md`, `docs/README.md`, `docs/specs/README.md`, and
   `docs/roadmap.md`.
-- Run `notion-tracker` `list` for rows whose Status is not Done or Rejected,
-  and read the Notion "Considered and rejected" page with `notion-fetch` (its
-  ID is in `AGENTS.local.md`).
+- Run `lific-tracker` `list` for issues that are not `done` or `cancelled`,
+  and read the Lific page "Considered and rejected" with `get_page` (find its
+  ID with `list_resources`).
 - The public roadmap's Direction section is the product intent. The
   "Considered and rejected" page and the specs record settled decisions. A
   settled decision is not a finding unless the code drifted from it.
@@ -83,26 +83,25 @@ Present direction findings after the table: 2–4 options with evidence and
 trade-offs. Then ask which findings become briefs, and name dependency order.
 Wait for the selection.
 
-### Phase 4 — Write Briefs and Rows
+### Phase 4 — Write Briefs and Issues
 
 - Record `git rev-parse --short HEAD`; every brief stamps it.
-- Skip findings that already have a row or are on the "Considered and
+- Skip findings that already have an issue or are on the "Considered and
   rejected" page.
 - Write each selected finding's brief from
   [brief-template.md](brief-template.md) to a local file under `docs/work/`,
-  with its row summary as `summary.md` in the same folder, then create its row with `notion-tracker` `create Todo "<title>" <file>`
-  (or `Backlog` if it is not scheduled). Notion assigns the `EMC-<n>` ID. Take
+  with its issue summary as `summary.md` in the same folder, then create its issue with `lific-tracker` `create todo "<title>" <file>`
+  (or `backlog` if it is not scheduled). Lific assigns the `EMC-<n>` ID. Take
   excerpts from your own reads, never from a subagent report.
-- Set Priority, Effort, Area, Milestone, and "Depends on" on each new row.
-- Create unselected but valid findings as `Idea` rows (title and a
-  1-4 sentence plain summary), and add rejected ones to the "Considered and rejected" page
-  with one line of reasoning (`notion-update-page`, `insert_content` at the
-  end).
+- Set priority, effort, module, milestone, and "Depends on" on each new issue.
+- Create unselected but valid findings as ideas with `create-idea` (title and
+  a 1-4 sentence plain summary), and add rejected ones to the "Considered and rejected" page
+  with one line of reasoning (`update_page`, at the end of the page).
 - Nothing is committed to git in this phase.
 
 ## Brief
 
-Trigger: "brief <description>", "plan feature X" when X has no Notion row,
+Trigger: "brief <description>", "plan feature X" when X has no Lific issue,
 or a request to turn an unplanned backlog item into a brief.
 
 Skip the audit. Run recon, investigate just enough to specify the item, and
@@ -110,33 +109,36 @@ write one brief. Resolve ambiguity from the code first. Ask only what remains,
 one question at a time, each with a recommended answer.
 
 Write the brief to a local file under `docs/work/` with the
-[brief-template.md](brief-template.md) heading rules, and its row summary as
-`summary.md` in the same folder. If the item is an
-`Idea` row, run `notion-tracker` `push-brief <EMC-n> <file>` and set its
-Status to `Todo` or `Backlog`. Otherwise run `create`.
+[brief-template.md](brief-template.md) heading rules, and its issue summary as
+`summary.md` in the same folder. If the item is
+already an idea, run `lific-tracker` `push-brief <EMC-n> <file>` and set its
+status to `todo` or `backlog`. Otherwise run `create`.
 
 After writing a brief in the same session you researched it, have a
 fresh-context subagent read it cold and report ambiguities. Fix them before
-writing it to Notion.
+writing it to Lific.
 
 ## Reconcile
 
 Trigger: "reconcile the roadmap", or before a discover run when the roadmap
 looks stale.
 
-Compare the rows with git branches, `gh pr list --state all`, and
+Compare the issues with git branches, `gh pr list --state all`, and
 `docs/specs/`:
 
-- `In review`: if `gh pr list --state merged` shows its PR merged, set
-  `Done`.
-- `In progress`: if no branch or recent commit shows progress, report it. If
-  a PR is open for its branch, set `In review` and fill PR.
-- `Blocked`: check whether the blocker still holds.
-- `Todo` / `Backlog`: `pull` the row and run the brief's drift check, if it
+- `active` with label `in-review`: if `gh pr list --state merged` shows its PR
+  merged, clear the `Merge:` wait, remove the label, and close the issue as
+  `done`. Give the merged PR and its checks as evidence.
+- `active` without that label: if no branch, recent commit, or claim shows
+  progress, report it. If a PR is open for its branch, add the label
+  `in-review`, the PR, and the `Merge:` wait.
+- Label `blocked-external`: check whether the blocker still holds. If not,
+  remove the label and clear the wait.
+- `todo` / `backlog` with a brief: `pull` the issue and run the brief's drift check, if it
   has one. If drifted, confirm the problem still exists, then refresh
   "Current state" and the planned-at SHA in `brief.md` and `push-brief` it.
-  If the problem is gone, set `Rejected` with "fixed independently".
-- `Idea`: remove nothing, but report ideas that the specs show as shipped.
+  If the problem is gone, set `cancelled` and comment "fixed independently".
+- Ideas: remove nothing, but report ideas that the specs show as shipped.
 
 Check this skill too: every script, path, and command that `SKILL.md` and
 its references name must exist, and no rule may contradict `AGENTS.md`. Fix a

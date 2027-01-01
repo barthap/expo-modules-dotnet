@@ -7,17 +7,17 @@ start deliver mode without this session. It is not an implementation plan:
 deliver mode brainstorms the design, writes the delta spec, and writes the
 step-by-step local plan. Do not write ordered implementation steps in a brief.
 
-A brief is the `Agent brief` child page of a Notion Roadmap row. The row
-title is the brief's title, so the brief has no title line, and its headings
-start at `###`. The row page body holds a short summary for the owner,
-written from the brief (see "Row summary" below). See [notion.md](notion.md)
-for the page layout.
+A brief is a Lific page in the folder `Briefs`, named in the description of
+its issue. The page title is `Brief: <item title>`, so the brief has no title
+line, and its headings start at `###`. The issue description holds a short
+summary for the owner, written from the brief (see "Issue summary" below). See
+[lific.md](lific.md) for the page layout.
 
 ## Template
 
-Row title: an imperative phrase that says what will be true after this
-lands. Set Priority, Effort, Area, Milestone, and "Depends on" as row
-properties too.
+Item title: an imperative phrase that says what will be true after this
+lands. Set priority, effort, module, milestone, and "Depends on" on the issue
+too.
 
 ```markdown
 **Drift check (run first)**: `git diff --stat <planned-at SHA>..HEAD -- <in-scope paths>`
@@ -26,7 +26,7 @@ A mismatch is a STOP condition.
 
 ### Status
 
-- **Priority**: P1 | P2 | P3
+- **Priority**: high | medium | low
 - **Effort**: S | M | L
 - **Risk**: LOW | MED | HIGH, with one line why
 - **Depends on**: `EMC-<n>` IDs, or "none"
@@ -73,7 +73,7 @@ Machine-checkable. All must hold:
 - [ ] `scripts/format.sh --check --all` passes
 - [ ] <item-specific command> → <expected result>
 - [ ] Accepted behavior is merged into `docs/specs/<capability>.md`
-- [ ] The PR is open and the row is `In review`
+- [ ] The PR is open and the issue has the label `in-review`
 
 ### STOP conditions
 
@@ -87,7 +87,7 @@ Stop and report instead of improvising if:
 
 What later work interacts with this, what a reviewer should check, and any
 follow-up deliberately deferred (with reason). Deferred follow-ups also
-become new rows (`Idea`, or `Backlog` with a brief) that depend on this one.
+become new `backlog` issues, with or without a brief, that this one blocks.
 ```
 
 ## Quality Bar
@@ -104,11 +104,11 @@ become new rows (`Idea`, or `Backlog` with a brief) that depend on this one.
 - Does `summary.md` tell the owner what, why, and what is open, with no file
   references?
 
-## Row summary
+## Issue summary
 
-The brief is for agents. The owner reads the row summary instead, so write
+The brief is for agents. The owner reads the issue summary instead, so write
 `summary.md` next to `brief.md` for every brief. `push-brief` and `create`
-put it under `## Summary` on the row page. The reader knows the project and
+put it at the start of the issue description. The reader knows the project and
 C#, but wants to know in about one minute what this is, why it matters, and
 what is still open.
 
@@ -137,7 +137,7 @@ Use these bold labels. Leave out a label that has no content.
 **Depends on / risk:** One line, only for a dependency or a MED/HIGH risk.
 ```
 
-For an `Idea` row, the summary is 1-4 plain sentences with no labels.
+For an idea, the summary is 1-4 plain sentences with no labels.
 
 Rules:
 
@@ -147,7 +147,7 @@ Rules:
   condition", "planned at", diagnostic numbers, or instructions to an agent.
 - Backticks only for names a module author types or sees, such as an
   attribute (`[Constant]`), a type, or a package name.
-- Write "upstream Android" and "upstream iOS" in words. Write other rows as
+- Write "upstream Android" and "upstream iOS" in words. Write other items as
   the ID plus a few words (`EMC-30`, TypeScript generation).
 
 Check before pushing (must print nothing):

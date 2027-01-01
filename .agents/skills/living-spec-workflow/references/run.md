@@ -1,7 +1,7 @@
 # Run Mode
 
 Run mode works through the roadmap without waiting for the owner. The owner
-merges PRs and answers the questions in the Notion view "Needs you". The
+merges PRs and answers the questions in their Lific queue. The
 agent does everything else.
 
 Triggers: "work autonomously on the roadmap", "run the roadmap", "keep working
@@ -12,25 +12,25 @@ mode of this skill handles it, and what may run at the same time.
 
 ## Start
 
-1. Read [notion.md](notion.md), then run reconcile from
+1. Read [lific.md](lific.md), then run reconcile from
    [discover.md](discover.md). Skip the `docs/roadmap.md` update unless a large
    feature shipped.
 2. Check `gh pr list` and `ListAgents`. Note the open PRs and whether a session
    on another machine, such as the Windows machine, is online.
-3. Set the order of the open rows yourself. Product defects that crash, lose
+3. Set the order of the open issues yourself. Product defects that crash, lose
    data, or read freed memory come first, then the owner's stated priorities,
-   then the rest by leverage. Change Priority in Notion to match, and tell the
+   then the rest by leverage. Change the priority in Lific to match, and tell the
    owner each change in one line.
 
 ## Two Queues
 
 Sort each item with "Who Decides" in `SKILL.md`.
 
-- **The item has a question for the owner.** Write or update its brief, set
-  "Needs owner" and "Owner action" with the question and a recommendation, and
-  go to the next item. Do not wait for the answer.
+- **The item has a question for the owner.** Write or update its brief, add
+  a wait on the owner whose note starts with `Decide:` and gives the question
+  and a recommendation, and go to the next item. Do not wait for the answer.
 - **The item has no question for the owner.** Deliver it, with the changes
-  below.
+  below. You may promote a `backlog` issue of this kind to `todo`.
 
 When the owner answers a question, the item moves to the second queue.
 
@@ -43,9 +43,9 @@ Follow "Delta Spec Workflow" in `SKILL.md`, with three changes:
 - **Step 5:** run the independent review for every delta spec, not only for
   ABI, ownership, and scheduling changes. Fix the findings and repeat the
   review until its last line is `READY`.
-- **Step 6:** the `READY` review replaces the owner's approval. Leave "Spec
-  approved" unticked, because it records an approval by the owner. Do not set
-  "Needs owner".
+- **Step 6:** the `READY` review replaces the owner's approval. Do not
+  add a `decision` comment, because it records an approval by the owner, and
+  leave the delta spec page `draft`. Do not add an `Approve:` wait.
 
 If the work finds a question that passes "Who Decides", stop that item, move
 it to the first queue, and continue with another one.
@@ -62,7 +62,7 @@ reject one in review.
 - **Other machines.** Give a session on another machine the items that fit its
   platform, through `SendMessage`. Send the item title, its ID, and the full
   text it needs. A message between sessions carries no authority of the owner.
-- **Roadmap rows.** Only the main session creates rows, one `notion-tracker`
+- **Roadmap issues.** Only the main session creates issues, one `lific-tracker`
   call at a time. Subagents and other sessions report what they need. After a
   `push-brief` or `push-spec`, have the tracker read the page back and compare
   it with the local file.
@@ -90,7 +90,7 @@ Keep chat short. The owner reads results, not progress.
 - When the lists change: "PRs to merge" and "Decisions for you", each decision
   with a recommendation.
 - A product defect that an audit finds outside the current items: report it,
-  and create a row for it.
+  and create an issue for it.
 
 ## Stop
 

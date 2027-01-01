@@ -36,14 +36,22 @@ Use `docs/references/previous-windows-prototype.md` only for historical context.
 briefs, change specs, and plans; git history keeps the committed versions. It
 is not authoritative over current code, tests, or `docs/specs/`.
 
-Roadmap items, briefs, and delta specs live in a private Notion Roadmap
-database, not in git. `docs/roadmap.md` is only the public direction page.
+Tasks are tracked in a private [Lific](https://lific.dev) project. Issues use
+the `EMC-` prefix. Roadmap items, briefs, and delta specs live there, not in
+git. `docs/roadmap.md` is only the public direction page.
+Older briefs and delta specs of finished items stay in the read-only Notion
+archive.
+
+Only the owner's machines have access to the tracker. Without access, skip the
+tracker steps below: keep the delta spec and the plan in the git-ignored
+`docs/work/`, describe the change in the PR, and leave out the
+`Resolves EMC-<n>` line. All other rules in this file apply as written.
 
 For non-trivial behavior changes, use the repo-local living spec workflow:
 
-1. Read the item's brief from its Notion row.
-2. Write the delta spec and put it in the Notion row. Do not commit it.
-3. Wait until the owner approves the delta spec ("Spec approved"). Run mode of
+1. Read the item's brief from its Lific page.
+2. Write the delta spec and put it in a Lific page. Do not commit it.
+3. Wait until the owner approves the delta spec. Run mode of
    the skill replaces this step for items that have no question for the owner.
 4. Write the implementation plan in the git-ignored `docs/work/`. Do not
    commit it.
@@ -53,12 +61,13 @@ For non-trivial behavior changes, use the repo-local living spec workflow:
 7. Merge accepted deltas into `docs/specs/` in the same PR.
 
 The repo-local skill is `.agents/skills/living-spec-workflow/SKILL.md`. It
-has the Notion details and the project override for Superpowers artifact
+has the Lific details and the project override for Superpowers artifact
 locations: delta specs and plans go to `docs/work/<ID>-<slug>/`, not
 `docs/superpowers/`.
 Before committing any repo artifact, check that staged content does not contain
 local absolute paths, usernames, machine names, private hostnames, concrete
-local repo paths, machine-specific install paths, or Notion IDs and URLs.
+local repo paths, machine-specific install paths, URLs of the Lific server, or
+Notion IDs and URLs.
 Do not create a delta spec as a standalone milestone unless the user explicitly
 asks for docs-only design work; a normal delta spec implies plan,
 implementation, verification, and merge into `docs/specs/`.
@@ -68,7 +77,7 @@ the approved spec or the docs update would introduce new unapproved
 requirements.
 
 If `AGENTS.local.md` exists, read it after this file. It is gitignored and may
-contain machine-specific paths, the Notion IDs, or local workflow notes. Do not
+contain machine-specific paths, the Lific details, or local workflow notes. Do not
 commit it.
 
 ## Constraints
@@ -116,14 +125,14 @@ commit it.
 ## Branches And Pull Requests
 
 - Open a PR for a roadmap item or another significant code change. Name the
-  branch `impl/EMC-<n>-<slug>`, where `EMC-<n>` is the item's ID in the Notion
-  Roadmap and the slug is a short form of its title.
+  branch `impl/EMC-<n>-<slug>`, where `EMC-<n>` is the item's ID in the
+  Lific project and the slug is a short form of its title.
 - Small fixes and docs-only updates do not need a PR. Commit them on `main`.
 - PRs are squash-merged, so do not squash a PR branch locally.
 - PR descriptions have `## Why`, `## How`, and `## Test Plan`. Do not list the
   other PRs of a stack in a description. GitHub shows the stack in its UI.
 - End the PR description with a last line `Resolves EMC-<n>`, with the item's ID
-  from the Notion Roadmap. Write only the ID, not a Notion link.
+  from the Lific project. Write only the ID, not a Lific link.
 - An agent may push a branch other than `main` to this repository and open a
   PR in this repository without asking. This holds for no other repository.
   Pushes to `main` and merges still need explicit user approval.

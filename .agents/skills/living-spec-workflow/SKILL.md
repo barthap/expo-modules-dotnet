@@ -1,6 +1,6 @@
 ---
 name: living-spec-workflow
-description: "Use for repo-local planning and spec-driven work in expo-modules-csharp: auditing the codebase, finding improvements, deciding what to build next, writing roadmap briefs, reconciling the Notion Roadmap, working through the roadmap autonomously, implementing a roadmap item (EMC-<n>), creating or updating living specs, writing delta specs, planning implementation, validating code against specs, or maintaining the Superpowers/OpenSpec-style workflow for the portable C# / JSI bridge. Applies to ABI changes, Expo.JSI wrapper semantics, ownership/scoped refs, host functions, promises, scheduler/runtime behavior, Hermes testhost work, Expo.ModulesCore planning, and NativeAOT/HostFXR work."
+description: "Use for repo-local planning and spec-driven work in expo-modules-csharp: auditing the codebase, finding improvements, deciding what to build next, writing roadmap briefs, reconciling the Lific roadmap, working through the roadmap autonomously, implementing a roadmap item (EMC-<n>), creating or updating living specs, writing delta specs, planning implementation, validating code against specs, or maintaining the Superpowers/OpenSpec-style workflow for the portable C# / JSI bridge. Applies to ABI changes, Expo.JSI wrapper semantics, ownership/scoped refs, host functions, promises, scheduler/runtime behavior, Hermes testhost work, Expo.ModulesCore planning, and NativeAOT/HostFXR work."
 ---
 
 # Living Spec Workflow
@@ -9,10 +9,10 @@ Use this skill to plan work and keep code, tests, and docs/specs aligned. It
 owns the whole chain, from finding work to closing it:
 
 ```text
-discover/brief -> Notion row + brief -> brainstorm -> delta spec (Notion) ->
-independent review (ABI, ownership, scheduling) -> Spec approved ->
+discover/brief -> Lific issue + brief -> brainstorm -> delta spec (Lific) ->
+independent review (ABI, ownership, scheduling) -> owner approval ->
 plan (local) -> implement -> verify -> merge into docs/specs ->
-PR (In review) -> merged (Done)
+PR (`in-review`) -> merged (`done`)
 ```
 
 The delivery half is the repo-local wrapper around the normal Superpowers flow.
@@ -23,10 +23,13 @@ OpenSpec or Superspec commands.
 ## Dependencies
 
 - Required: this repo's `AGENTS.md` rules and `docs/specs/`.
-- Required for tracking: the Notion MCP and the "Notion tracking" section of
+- Required for tracking: the `lific` MCP server and the "Lific tracking" section of
   the git-ignored `AGENTS.local.md`. Read
-  [references/notion.md](references/notion.md) before any mode that reads or
-  writes roadmap items. If Notion is not connected, stop and tell the owner.
+  [references/lific.md](references/lific.md) before any mode that reads or
+  writes roadmap items. If Lific is not connected, stop and tell the owner.
+- Expected for tracking: the user-level `lific` skill. It has the common
+  workflow: briefing, claims, handoff, waits, and closing with evidence. This
+  skill adds only what is specific to this project.
 - Expected for normal feature work: global Superpowers skills. Use them for
   brainstorming, plan writing, TDD, code review, and verification when
   available. When they are unavailable, follow the equivalent workflow
@@ -39,18 +42,19 @@ used only to shape the initial living-spec migration.
 
 ## Roadmap And Briefs
 
-The Notion Roadmap database is the only backlog and status tracker. Do not
+The Lific project `EMC` is the only backlog and status tracker. Do not
 track items in git: no status tables, no brief files, no `plans/README.md`.
 The committed `docs/roadmap.md` is a short public page (direction, shipped,
 planned) with no IDs or statuses.
 
-- Every planned item is one Notion row, `EMC-<n>`. The row page body has a
-  short `## Summary` for the owner. The brief is the row's `Agent brief`
-  child page, and the delta spec its `Delta spec` child page.
-- Ideas without a brief are rows with Status `Idea`.
+- Every planned item is one Lific issue, `EMC-<n>`. The issue description has
+  a short summary for the owner. The brief is a page in the folder `Briefs`,
+  and the delta spec a page in the folder `Delta specs`. The description names
+  both pages.
+- An idea is a `backlog` issue whose description has no `Brief:` line.
 - A brief says what and why. The step-by-step plan is the local, git-ignored
   `docs/work/EMC-<n>-<slug>/plan.md`, written in deliver mode.
-- Use the `notion-tracker` agent for large reads and writes, so page content
+- Use the `lific-tracker` agent for large reads and writes, so page content
   stays out of the main context.
 
 ## Modes
@@ -58,10 +62,10 @@ planned) with no IDs or statuses.
 Pick the mode from the request:
 
 - **Discover**: "audit", "what next", "find improvements", optionally with a
-  focus or `quick`/`deep`. Read-only on source; writes Notion rows.
-- **Brief**: "brief <description>", or "plan X" when X has no row. Writes one
-  row with its brief.
-- **Reconcile**: refresh the Notion rows against code, specs, branches, and
+  focus or `quick`/`deep`. Read-only on source; writes Lific issues.
+- **Brief**: "brief <description>", or "plan X" when X has no issue. Writes
+  one issue with its brief.
+- **Reconcile**: refresh the Lific issues against code, specs, branches, and
   PRs, and refresh the public `docs/roadmap.md` lists.
 - **Deliver**: "implement X", "start EMC-<n>", "work on X from the roadmap", or
   any behavior change. Runs the delta spec workflow below.
@@ -74,9 +78,9 @@ For discover, brief, and reconcile, read
 playbook and the brief template. For run, read
 [references/run.md](references/run.md) first.
 
-If the request is to implement something with no row, ask whether to write a
+If the request is to implement something with no issue, ask whether to write a
 brief first. A small, well-scoped change can go straight to deliver mode;
-create its row (Status `In progress`) when you start.
+create its issue and claim it when you start.
 
 ## Source Priority
 
@@ -85,7 +89,7 @@ When sources conflict, prefer:
 1. Current code and ABI.
 2. Current tests.
 3. Current living specs in `docs/specs/`.
-4. Closed specs, plans, and spike results: Notion Done rows and git history
+4. Closed specs, plans, and spike results: `done` issues and git history
    (older local copies may sit in the git-ignored `docs/archive/`).
 5. Learning guides and historical references.
 
@@ -107,37 +111,41 @@ For non-trivial behavior changes, run this sequence. `<ID>` is `EMC-<n>` and
 `<dir>` is `docs/work/EMC-<n>-<slug>/`.
 
 1. **Start.** Read `AGENTS.md`, `AGENTS.local.md`, `docs/specs/README.md`,
-   and the relevant `docs/specs/<capability>.md`. Run `notion-tracker`
+   and the relevant `docs/specs/<capability>.md`. Run `lific-tracker`
    `pull <ID>`, then read `<dir>brief.md`. Run the brief's drift check if it
-   has one. A row with no brief (a small change started directly in deliver
+   has one. An issue with no brief (a small change started directly in deliver
    mode) skips the pull and the drift check. Treat the brief's open design
    questions as brainstorming input, not as approved decisions.
 2. **Branch.** Work on `impl/EMC-<n>-<slug>`, created from `main`. Do not use
-   worktrees unless explicitly asked. Run `notion-tracker`
-   `set <ID> "Status=In progress" "Branch=impl/EMC-<n>-<slug>"`.
+   worktrees unless explicitly asked. Claim the issue with
+   `update_issue(identifier="<ID>", claim=true)`, which makes it `active`, and
+   renew the claim while you work. Run `lific-tracker`
+   `set <ID> "Branch=impl/EMC-<n>-<slug>"`.
 3. **Brainstorm.** Use Superpowers brainstorming to refine the feature unless
    the user explicitly says the design is already approved.
 4. **Delta spec.** Write the approved design as `<dir>spec.md`, framed as a
    delta against the current living specs. Use no title line, start the top
    headings at `###`, and do not hard-wrap paragraphs (see
-   [references/notion.md](references/notion.md)). Run `notion-tracker`
+   [references/lific.md](references/lific.md)). Run `lific-tracker`
    `push-spec <ID> <dir>spec.md`. The delta spec is never committed.
 5. **Independent review.** Run this step when the delta spec changes the C
    ABI, handle ownership or lifetime, or runtime scheduling, or when the owner
    asks for it. Other delta specs skip it. See "Independent Delta Spec
    Review" below. Push the delta spec again if the review changed it.
-6. **Approval gate.** The owner approves in chat or ticks "Spec approved" in
-   Notion. On approval in chat, run `set <ID> "Spec approved=__YES__"`. Do not
-   plan while it is unticked. If the delta spec later changes in a material
-   way, untick it and ask again. While the item waits for the owner, set
-   "Needs owner" and "Owner action" (see "Owner Attention" below). Run mode
+6. **Approval gate.** The owner approves in chat or with a comment of kind
+   `decision` on the issue. On approval in chat, record it with
+   `add_comment(identifier="<ID>", kind="decision", ...)`. Then set the delta
+   spec page from `draft` to `active`. Do not plan before the owner's decision
+   is on the issue. If the delta spec later changes in a material way, set the
+   page back to `draft` and ask again. While the item waits for the owner, add
+   a wait whose note starts with `Approve:` (see "Owner Attention" below). Run mode
    replaces this gate for items with no question for the owner; see
    [references/run.md](references/run.md).
 7. **Refresh.** Run `pull <ID>` again before planning. The owner may have
-   edited the page. Notion wins on any difference.
+   edited the page. Lific wins on any difference.
 8. **Plan.** Use Superpowers writing-plans and save the plan as
    `<dir>plan.md`. The plan stays local; never commit it or copy it to
-   Notion.
+   Lific.
 9. **Implement.** Use TDD or the closest practical equivalent for the change.
    Commit in plan/task slices as work becomes verified instead of waiting to
    split the entire tree retroactively.
@@ -149,16 +157,18 @@ For non-trivial behavior changes, run this sequence. `<ID>` is `EMC-<n>` and
     `scripts/check-spec-refs.sh`; the rules are in `docs/specs/README.md`.
 12. **PR.** Push the branch and open the PR; `AGENTS.md` allows both without
     asking. If the owner did not ask for this PR explicitly, its description
-    starts with the agent line from `AGENTS.md`. Its description ends with the line `Resolves <ID>` (the ID only, no Notion
+    starts with the agent line from `AGENTS.md`. Its description ends with the line `Resolves <ID>` (the ID only, no Lific
     link), so the owner can find the roadmap item from the PR. Then run
-    `set <ID> "Status=In review" "PR=<url>"`. Add deferred follow-ups as new rows
-    (`Idea`, or `Backlog` with a brief) that depend on this one.
-13. **Done.** The owner merges on GitHub. Reconcile mode, or the owner, sets
-    Status to `Done`. The local `<dir>` can be deleted after that.
+    `set <ID> "PR=<url>" "Add label=in-review"`, add a wait on the owner whose
+    note starts with `Merge:` and gives the PR, and release your claim. The
+    issue stays `active`. Add deferred follow-ups as new `backlog` issues, with
+    or without a brief, that this one blocks.
+13. **Done.** The owner merges on GitHub. Reconcile mode, or the owner, closes
+    the issue as `done` with evidence. The local `<dir>` can be deleted after that.
 
 Before any commit, check staged content for local absolute paths, usernames,
-machine names, private hostnames, machine-specific install paths, and Notion
-IDs or URLs.
+machine names, private hostnames, machine-specific install paths, URLs of the
+Lific server, and Notion IDs or URLs.
 
 For an approved implementation slice, merging the accepted delta into
 `docs/specs/` is part of the work, not a separate branch-finishing choice. Do it
@@ -177,8 +187,8 @@ conversation.
 
 Artifact meanings:
 
-- Delta spec (`<dir>spec.md`, Notion `Delta spec` child page): the Superpowers
-  design artifact. It SHOULD include goal, scope, accepted design, and delta
+- Delta spec (`<dir>spec.md`, Lific page `Delta spec: <item title>`): the
+  Superpowers design artifact. It SHOULD include goal, scope, accepted design, and delta
   requirements/scenarios against `docs/specs/*.md`. Use `ADDED`, `MODIFIED`,
   and `REMOVED` headings when they make the delta easier to merge, but do not
   create separate OpenSpec proposal/task files.
@@ -211,23 +221,28 @@ code shape. Where upstream Expo has an answer, follow upstream.
 
 ## Owner Attention
 
-The owner finds work that waits for them in the Notion view "Needs you", not
-in chat. Keep that view true:
+The owner finds work that waits for them in their Lific queue, not in chat.
+Each wait on the owner puts an item there. Keep that queue true:
 
-- When an item waits for the owner, run
-  `set <ID> "Needs owner=__YES__" "Owner action=<what to do>"`. Examples: a
-  delta spec to approve, an open owner decision, a question that blocks the
-  plan, or an item the owner deferred.
-- Write the owner action as one or two plain sentences: what to read and what
-  to answer. Name the open questions, not only the page.
-- Flag an item only for a question that passes "Who Decides" above, or for a
-  delta spec to approve.
-- In chat, name an item by its title and link its Notion page. Do not write a
-  bare `EMC-<n>`.
-- When the owner answers, run `set <ID> "Needs owner=__NO__" "Owner action="`
-  before you continue the item.
-- An open PR does not need the flag. The PR list shows it.
-- Report the flagged items in the final chat report too, but the flag comes
+- When an item waits for the owner, add a wait:
+  `link_issues(target="<ID>", relation_type="blocks", user="<owner username>",
+  note="<what to do>")`. The username is in `AGENTS.local.md`; `me` does not
+  work there. Examples: a delta spec to approve, an open owner decision, a
+  question that blocks the plan, or an item the owner deferred.
+- Start the note with `Decide:`, `Approve:`, `Push:`, or `Merge:`. Then write
+  one or two plain sentences: what to read and what to answer. Name the open
+  questions, not only the page.
+- A question for the owner is a wait, not an assignee.
+- Add a wait only for a question that passes "Who Decides" above, a delta spec
+  to approve, a push that needs approval, or a PR to merge. The owner does not
+  want to read each implementation decision.
+- In chat, name an item by its title and link it with the link that the Lific
+  tools return. Do not write a bare `EMC-<n>`.
+- When the owner answers, record the answer as a comment of kind `decision`
+  and clear the wait with
+  `unlink_issues(target="<ID>", user="<owner username>")` before you continue
+  the item.
+- Report the waiting items in the final chat report too, but the wait comes
   first.
 
 ## Independent Delta Spec Review
@@ -246,14 +261,14 @@ The session that wrote a delta spec is not an independent reviewer of it.
   skip this and say that only one model family reviewed.
 - Fix the findings you agree with. Report every finding to the owner with what
   you did about it, including the ones you did not act on.
-- Reviewers advise and the owner decides. A `READY` line does not tick "Spec
-  approved".
+- Reviewers advise and the owner decides. A `READY` line is not the
+  owner's approval.
 - Never report a review that did not run, and never count a failed or partial
   response as a review.
 
 ## Reasons In Living Specs
 
-The delta spec and the brief stay in Notion, so `docs/specs/` is the only
+The delta spec and the brief stay in Lific, so `docs/specs/` is the only
 place a later reader finds why a requirement is the way it is.
 
 - For each decision in the delta spec that a later reader could undo or
@@ -262,14 +277,14 @@ place a later reader finds why a requirement is the way it is.
 - Where a rejected option looks attractive, name it and say why it lost.
 - Write reasons as current state: no item IDs, no change history, no "we
   decided".
-- Everything else from the delta spec stays in Notion.
+- Everything else from the delta spec stays in Lific.
 
 ## Superpowers Integration Rules
 
 Use Superpowers normally, with these repo overrides:
 
 - If brainstorming says to write the design under `docs/superpowers/specs/`,
-  write it as `docs/work/EMC-<n>-<slug>/spec.md` and push it to Notion
+  write it as `docs/work/EMC-<n>-<slug>/spec.md` and push it to Lific
   instead. Do not commit it.
 - If writing-plans says to save plans under `docs/superpowers/plans/`, save the
   plan as `docs/work/EMC-<n>-<slug>/plan.md` instead. Do not commit it.
@@ -277,7 +292,7 @@ Use Superpowers normally, with these repo overrides:
   follow `AGENTS.md` and user instructions instead. In this repo, do not use
   worktrees, merges, comments, or publishing without explicit approval.
 - Preserve Superpowers review gates: get user approval for the delta spec before
-  planning (the "Spec approved" checkbox), and verify before claiming
+  planning (the `decision` comment), and verify before claiming
   completion.- After implementation, do not leave the delta spec as the only source of
   truth. Merge accepted requirements into `docs/specs/`.
 - Invoke branch-finishing choices only after implementation, verification,
